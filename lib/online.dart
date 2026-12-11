@@ -176,6 +176,17 @@ class _OnlineHomeState extends State<OnlineHome> {
     ])))));
   }
 
+  String relativeTime(dynamic value) {
+    final date=DateTime.tryParse(value.toString());
+    if(date==null) return '';
+    final age=DateTime.now().difference(date);
+    if(age.inMinutes<1) return 'baru saja';
+    if(age.inHours<1) return '${age.inMinutes}m';
+    if(age.inDays<1) return '${age.inHours}j';
+    if(age.inDays<7) return '${age.inDays}h';
+    return '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}';
+  }
+
   Widget feedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
@@ -183,10 +194,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     final comments=feedComments[id]??[];
     final likes=feedLikes[id]??[];
     final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
-    return Card(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      ListTile(leading:avatar(label,uid:uid),title:Text(label,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first??'')),
-      Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Text(p['body'].toString(),style:const TextStyle(fontSize:16,height:1.5))),
-      const Divider(height:1),
+    return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12))]),
+      const SizedBox(height:4), Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Komentar', ()=>setState(()=>expanded.contains(id)?expanded.remove(id):expanded.add(id))),
         actionIcon(Icons.repeat, null, 'Repost (belum tersedia)', null),
@@ -202,7 +212,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
         TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
       ])),
-    ]));
+    ])),])), const Divider(height:1, thickness:0.6)]));
   }
 
   final Map<String, String> avatarUrls = {};
@@ -355,12 +365,11 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
-                heading('Beranda', 'RUANG SILATURAHMI KITA'),
-                Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(color: Colors.white, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    TextField(controller: post, minLines: 2, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
+                    TextField(controller: post, minLines: 1, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
                     const Divider(height: 16),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
                       Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
@@ -374,6 +383,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   ])),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
+                const Divider(height: 1, thickness: 0.6),
                 for (final p in posts) feedCard(p),
               ],
               if (approved && tab == 1) ...[
