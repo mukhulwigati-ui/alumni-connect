@@ -168,6 +168,13 @@ class _OnlineHomeState extends State<OnlineHome> {
       if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p,reply,all,depth:depth+1),
     ]));
   }
+  Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
+    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
+      Icon(icon,size:19,color:active?green:action==null?Colors.grey.shade400:Colors.grey.shade700),
+      if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active?green:Colors.grey.shade700)))],
+    ])))));
+  }
+
   Widget feedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
@@ -180,9 +187,15 @@ class _OnlineHomeState extends State<OnlineHome> {
       Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Text(p['body'].toString(),style:const TextStyle(fontSize:16,height:1.5))),
       const Divider(height:1),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-        TextButton.icon(onPressed:busy?null:()=>run(()=>toggleLike(p)),icon:Icon(liked?Icons.thumb_up:Icons.thumb_up_outlined,size:19),label:Text('${likes.length}')),
-        TextButton.icon(onPressed:()=>setState(()=>expanded.contains(id)?expanded.remove(id):expanded.add(id)),icon:const Icon(Icons.chat_bubble_outline,size:19),label:Text('${comments.length}')),
-        IconButton(tooltip:'Salin postingan',onPressed:()=>Clipboard.setData(ClipboardData(text:p['body'].toString())),icon:const Icon(Icons.share_outlined,size:19)),
+        actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Komentar', ()=>setState(()=>expanded.contains(id)?expanded.remove(id):expanded.add(id))),
+        actionIcon(Icons.repeat, null, 'Repost (belum tersedia)', null),
+        actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
+        actionIcon(Icons.bar_chart, null, 'Tayangan (belum tersedia)', null),
+        actionIcon(Icons.bookmark_border, null, 'Simpan (belum tersedia)', null),
+        actionIcon(Icons.ios_share, null, 'Bagikan', () async {
+          await Clipboard.setData(ClipboardData(text:p['body'].toString()));
+          if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
+        }),
       ]),
       if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
