@@ -18,6 +18,32 @@ class _OnlineHomeState extends State<OnlineHome> {
   final city = TextEditingController();
   final profession = TextEditingController();
   String search = '';
+  String activeSearch = '';
+  bool moreDirectory = false;
+  static const pageSize = 30;
+
+  Future<List<Map<String, dynamic>>> directoryPage(String id, int offset) async {
+    var q = db.from('memberships').select('user_id,display_name,graduation_year,city,profession').eq('school_id', id).eq('status', 'approved');
+    final term = activeSearch.trim();
+    if (term.isNotEmpty) {
+      final safe = term.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
+      if (safe.isNotEmpty) {
+        final y = int.tryParse(safe);
+        q = q.or('display_name.ilike.%$safe%,city.ilike.%$safe%,profession.ilike.%$safe%${y != null && y >= 1900 && y <= 2100 ? ',graduation_year.eq.$y' : ''}');
+      }
+    }
+    return await q.order('display_name').order('user_id').range(offset, offset + pageSize - 1);
+  }
+
+  Future<void> refreshDirectory({bool append = false}) async {
+    final id = school;
+    final uid = db.auth.currentUser?.id;
+    if (id == null || uid == null) return;
+    if (!append) activeSearch = search;
+    final rows = await directoryPage(id, append ? directory.length : 0);
+    if (!mounted || school != id || db.auth.currentUser?.id != uid) return;
+    setState(() { directory = append ? [...directory, ...rows] : rows; moreDirectory = rows.length == pageSize; });
+  }
   List<Map<String, dynamic>> directory = [];
   String? school;
   bool busy = false;
@@ -62,10 +88,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     final selected = s.any((r) => r['id'] == school) ? school : null;
     final next = selected ?? (s.isEmpty ? null : s.first['id'] as String);
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
-    final d = approved ? await db.from('memberships').select('user_id,display_name,graduation_year,city,profession').eq('school_id', next!).eq('status', 'approved').order('display_name').limit(500) : <Map<String,dynamic>>[];
+    final d = approved ? await directoryPage(next!, 0) : <Map<String,dynamic>>[];
     final p = approved ? await db.from('posts').select('id,body,created_at,author_id').eq('school_id', next!).order('created_at', ascending: false).limit(100) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; directory = d; loadedUser = uid; });
+    setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
   }
 
   @override
@@ -78,7 +104,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         appBar: AppBar(title: const Text('ALUMNI CONNECT'), actions: [
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; school = null; loadedUser = null; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: ListView(padding: const EdgeInsets.all(20), children: [
@@ -111,7 +137,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 initialValue: school,
                 decoration: const InputDecoration(labelText: 'Almamater'),
                 items: schools.map((s) => DropdownMenuItem(value: s['id'] as String, child: Text(s['name'] as String))).toList(),
-                onChanged: busy ? null : (v) { setState(() { school = v; posts = []; directory = []; search = ''; }); run(load); },
+                onChanged: busy ? null : (v) { setState(() { school = v; posts = []; directory = []; search = ''; activeSearch = ''; }); run(load); },
               ),
               if (school != null && membership == null) ...[
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama alumni')),
@@ -137,8 +163,10 @@ class _OnlineHomeState extends State<OnlineHome> {
                 for (final p in posts) Card(child: ListTile(title: Text(p['body'] as String), subtitle: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni'))),
                 const Divider(),
                 const Text('Direktori alumni', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                TextField(key: ValueKey('search-$school'), onChanged: (v) => setState(() => search = v.toLowerCase()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
-                for (final d in directory.where((d) => d.values.join(' ').toLowerCase().contains(search))) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(d['display_name'].toString()), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • '))),
+                TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
+                OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
+                for (final d in directory) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(d['display_name'].toString()), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • '))),
+                if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
             ],
           ],
