@@ -102,68 +102,93 @@ class _OnlineHomeState extends State<OnlineHome> {
     final p = approved ? await db.from('posts').select('id,body,created_at,author_id').eq('school_id', next!).order('created_at', ascending: false).limit(100) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
+    if (approved) await loadInteractions(p);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
   }
 
-  Future<void> discussion(Map<String,dynamic> p) async {
-    final controller = TextEditingController();
-    String? parent;
-    String replyName = '';
-    String? error;
-    bool sending = false;
-    List<Map<String,dynamic>> comments = [];
-    List<Map<String,dynamic>> likes = [];
-    Map<String,String> names = {};
-    Future<void> fetch() async {
-      comments = await db.from('post_comments').select().eq('post_id', p['id']).order('created_at');
-      likes = await db.from('post_likes').select().eq('post_id', p['id']);
-      final ids = comments.map((c) => c['author_id'].toString()).toSet().toList();
-      if (ids.isNotEmpty) {
-        final rows = await db.from('memberships').select('user_id,display_name').eq('school_id', school!).inFilter('user_id', ids);
-        names = {for (final row in rows) row['user_id'].toString(): row['display_name'].toString()};
+  final Map<String,List<Map<String,dynamic>>> feedComments = {};
+  final Map<String,List<Map<String,dynamic>>> feedLikes = {};
+  final Map<String,String> feedNames = {};
+  final Set<String> expanded = {};
+  final Set<String> expandedReplies = {};
+  Future<void> loadInteractions(List<Map<String,dynamic>> rows) async {
+    final uid = db.auth.currentUser?.id;
+    final ids = rows.map((p) => p['id'].toString()).toList();
+    if (ids.isEmpty) return;
+    final cs = await db.from('post_comments').select().inFilter('post_id',ids).order('created_at');
+    final ls = await db.from('post_likes').select().inFilter('post_id',ids);
+    final authors = [...rows.map((p)=>p['author_id'].toString()), ...cs.map((c)=>c['author_id'].toString())].toSet().toList();
+    final names = await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',authors);
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() {
+      for (final id in ids) {
+        feedComments[id] = cs.where((c)=>c['post_id']==id).toList();
+        feedLikes[id] = ls.where((l)=>l['post_id']==id).toList();
       }
+      for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); }
+    });
+    await loadAvatars(authors);
+  }
+  Future<void> toggleLike(Map<String,dynamic> p) async {
+    final id = p['id'].toString();
+    final uid = db.auth.currentUser!.id;
+    if ((feedLikes[id] ?? []).any((l)=>l['user_id']==uid)) {
+      await db.from('post_likes').delete().eq('post_id',id).eq('user_id',uid);
+    } else {
+      await db.from('post_likes').insert({'post_id':id});
     }
-    try { await fetch(); } catch (_) { error = 'Interaksi belum tersedia. Periksa koneksi atau konfigurasi database.'; }
-    if (!mounted) { controller.dispose(); return; }
-    try {
-      await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
-        final liked = likes.any((l) => l['user_id'] == db.auth.currentUser?.id);
-        Future<void> act(Future<void> Function() fn) async {
-          if (sending) return;
-          update(() { sending = true; error = null; });
-          try { await fn(); await fetch(); } catch (_) { error = 'Gagal memuat atau menyimpan interaksi.'; }
-          if (ctx.mounted) update(() => sending = false);
-        }
-        return AlertDialog(
-          title: const Text('Diskusi alumni'),
-          content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['body'].toString()),
-            TextButton.icon(onPressed: sending ? null : () => act(() async {
-              if (liked) { await db.from('post_likes').delete().eq('post_id', p['id']).eq('user_id', db.auth.currentUser!.id); }
-              else { await db.from('post_likes').insert({'post_id':p['id']}); }
-            }), icon: Icon(liked ? Icons.favorite : Icons.favorite_border), label: Text('${likes.length} Suka')),
-            const Divider(),
-            if (comments.isEmpty) const Text('Belum ada komentar.'),
-            for (final c in comments) Padding(padding: EdgeInsets.only(left: c['parent_id'] == null ? 0 : 20, bottom: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(names[c['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)),
-              if (c['parent_id'] != null) Text('Membalas ${names[comments.where((v) => v['id'] == c['parent_id']).firstOrNull?['author_id']] ?? "Alumni"}', style: const TextStyle(fontSize: 11)),
-              Text(c['body'].toString()),
-              TextButton(onPressed: sending ? null : () => update(() { parent = c['id'].toString(); replyName = names[c['author_id']] ?? 'Alumni'; }), child: const Text('Balas')),
-            ])),
-            if (parent != null) TextButton(onPressed: () => update(() { parent = null; replyName = ''; }), child: Text('Membalas $replyName · Batal')),
-            TextField(controller: controller, enabled: !sending, maxLength: 4000, maxLines: 3, decoration: const InputDecoration(hintText: 'Tulis komentar...')),
-            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
-            FilledButton(onPressed: sending ? null : () => act(() async {
-              final body = controller.text.trim();
-              if (body.isEmpty) return;
-              await db.from('post_comments').insert({'post_id':p['id'], 'parent_id':parent, 'body':body});
-              controller.clear(); parent = null; replyName = '';
-            }), child: const Text('Kirim')),
-          ]))),
-          actions: [TextButton(onPressed: sending ? null : () => Navigator.pop(ctx), child: const Text('Tutup'))],
-        );
-      }));
-    } finally { controller.dispose(); }
+    await loadInteractions([p]);
+  }
+  Future<void> writeComment(Map<String,dynamic> p, {String? parent}) async {
+    String draft = '';
+    final value = await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title: Text(parent==null?'Tulis komentar':'Balas komentar'),
+      content: TextField(autofocus:true,maxLength:4000,maxLines:4,onChanged:(v)=>draft=v,decoration:const InputDecoration(hintText:'Tulis sesuatu...')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,draft.trim()),child:const Text('Kirim'))],
+    ));
+    if (value==null || value.isEmpty || !mounted) return;
+    await run(() async {
+      await db.from('post_comments').insert({'post_id':p['id'],'parent_id':parent,'body':value});
+      if (mounted) setState(() { expanded.add(p['id'].toString()); if(parent!=null) expandedReplies.add(parent); });
+      await loadInteractions([p]);
+    });
+  }
+  Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, List<Map<String,dynamic>> all, {int depth=0}) {
+    final id=c['id'].toString();
+    final uid=c['author_id'].toString();
+    final label=feedNames[uid]??'Alumni';
+    final replies=all.where((v)=>v['parent_id']==id).toList();
+    return Padding(padding:EdgeInsets.only(left:depth==0?0:12,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[avatar(label,radius:17,uid:uid),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13)),
+        Text(c['body'].toString()),
+        TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')),
+        if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
+      ]))]),
+      if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p,reply,all,depth:depth+1),
+    ]));
+  }
+  Widget feedCard(Map<String,dynamic> p) {
+    final id=p['id'].toString();
+    final uid=p['author_id'].toString();
+    final label=feedNames[uid]??directory.where((d)=>d['user_id']==uid).firstOrNull?['display_name']?.toString()??'Alumni';
+    final comments=feedComments[id]??[];
+    final likes=feedLikes[id]??[];
+    final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
+    return Card(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      ListTile(leading:avatar(label,uid:uid),title:Text(label,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first??'')),
+      Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:Text(p['body'].toString(),style:const TextStyle(fontSize:16,height:1.5))),
+      const Divider(height:1),
+      Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+        TextButton.icon(onPressed:busy?null:()=>run(()=>toggleLike(p)),icon:Icon(liked?Icons.thumb_up:Icons.thumb_up_outlined,size:19),label:Text('${likes.length}')),
+        TextButton.icon(onPressed:()=>setState(()=>expanded.contains(id)?expanded.remove(id):expanded.add(id)),icon:const Icon(Icons.chat_bubble_outline,size:19),label:Text('${comments.length}')),
+        IconButton(tooltip:'Salin postingan',onPressed:()=>Clipboard.setData(ClipboardData(text:p['body'].toString())),icon:const Icon(Icons.share_outlined,size:19)),
+      ]),
+      if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
+        TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
+      ])),
+    ]));
   }
 
   final Map<String, String> avatarUrls = {};
@@ -240,7 +265,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: RefreshIndicator(onRefresh: () => run(load), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
@@ -293,7 +318,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 }), child: const Text('Publikasikan')),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
-                for (final p in posts) Card(color: Colors.white, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(leading: avatar(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', uid: p['author_id'].toString()), title: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first ?? '')), Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: Text(p['body'] as String, style: const TextStyle(fontSize: 16, height: 1.55))), const Divider(height: 1), Wrap(alignment: WrapAlignment.spaceEvenly, children: [TextButton.icon(onPressed: () => discussion(p), icon: const Icon(Icons.favorite_border, size: 18), label: const Text('Suka')), TextButton.icon(onPressed: () => discussion(p), icon: const Icon(Icons.chat_bubble_outline, size: 18), label: const Text('Komentar')), TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: p['body'] as String)); if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teks disalin'))); }, icon: const Icon(Icons.copy_outlined, size: 18), label: const Text('Salin'))])])),
+                for (final p in posts) feedCard(p),
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
