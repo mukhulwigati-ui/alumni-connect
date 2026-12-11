@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -60,8 +61,43 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> posts = [];
   String? loadedUser;
 
+  Timer? notificationTimer;
+  List<Map<String,dynamic>> notifications = [];
+  String? notificationUser;
+  bool notificationLoading = false;
+  bool notificationError = false;
+  int get unread => notificationUser == db.auth.currentUser?.id ? notifications.where((n) => n['read_at'] == null).length : 0;
+  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: const Color(0xFF1D9BF0), label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Future<void> loadNotifications() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    notificationLoading = true;
+    try {
+      final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
+      final ids = rows.map((n) => n['post_comments']['author_id'].toString()).toSet().toList();
+      final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',ids);
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() { notificationUser = uid; notificationError = false; notifications = rows; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
+    } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
+  }
+  Future<void> openNotification(Map<String,dynamic> n) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return;
+    await run(() async {
+      final c = n['post_comments'];
+      final p = await db.from('posts').select('id,body,created_at,author_id').eq('id',c['post_id']).eq('school_id',school!).single();
+      await loadInteractions([p]);
+      await db.from('reply_notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('recipient_id',uid).eq('comment_id',n['comment_id']);
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() { expanded.add(p['id'].toString()); for (final v in feedComments[p['id'].toString()] ?? []) { if (v['parent_id'] != null) expandedReplies.add(v['parent_id'].toString()); } });
+      await loadNotifications();
+      if (mounted && db.auth.currentUser?.id == uid) await showDialog<void>(context:context,builder:(ctx)=>Dialog(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:600),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Align(alignment:Alignment.centerLeft,child:IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))),feedCard(p)])))));
+    });
+  }
   @override
   void dispose() {
+    notificationTimer?.cancel();
+    composerFocus.dispose();
     email.dispose();
     password.dispose();
     name.dispose();
@@ -102,6 +138,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final p = approved ? await db.from('posts').select('id,body,created_at,author_id').eq('school_id', next!).order('created_at', ascending: false).limit(100) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
+    if (approved) { await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
     if (approved) await loadInteractions(p);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
   }
@@ -347,19 +384,19 @@ class _OnlineHomeState extends State<OnlineHome> {
       SizedBox(width: 244, child: ListView(padding: const EdgeInsets.all(18), children: [
         const Row(children: [CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w800))), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
         const SizedBox(height: 24),
-        for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil')].indexed)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
+        for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi')].indexed)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
       Expanded(child: Column(children: [
-        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya'][tab], style: const TextStyle(fontSize: 19,fontWeight: FontWeight.w700,color:Color(0xFF17211D)))),
+        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya','Notifikasi'][tab], style: const TextStyle(fontSize: 19,fontWeight: FontWeight.w700,color:Color(0xFF17211D)))),
         const Divider(height: 1, thickness: 1, color: Color(0xFFEFF3F4)),
         Expanded(child: center),
       ])),
@@ -393,12 +430,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       final desktop = approved && MediaQuery.sizeOf(context).width >= 1050;
       return Scaffold(
         backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
-        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil')]) : null,
+        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi')]) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -466,6 +503,17 @@ class _OnlineHomeState extends State<OnlineHome> {
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
                 for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
+              ],
+              if (approved && tab == 3) ...[
+                if (!desktop) heading('Notifikasi', 'AKTIVITAS ALUMNI'),
+                if (notificationError) const Padding(padding: EdgeInsets.all(16), child: Text('Notifikasi belum dapat dimuat. Tarik untuk mencoba lagi.')),
+                if (!notificationError && notifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada balasan baru.')),
+                for (final n in notifications)
+                  ListTile(tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
+                    leading: const Icon(Icons.chat_bubble_outline, color: Color(0xFF1D9BF0)),
+                    title: Text('${feedNames[n['post_comments']['author_id'].toString()] ?? 'Alumni'} membalas percakapan Anda'),
+                    subtitle: Text('${n['post_comments']['body']} · ${relativeTime(n['post_comments']['created_at'])}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                    onTap: busy ? null : () => openNotification(n)),
               ],
               if (approved && tab == 2) ...[
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
