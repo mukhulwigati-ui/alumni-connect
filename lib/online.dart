@@ -95,7 +95,7 @@ class _OnlineHomeState extends State<OnlineHome> {
             if (loadedUser == user.id) ...[
               if (schools.isEmpty) const Text('Belum ada sekolah terdaftar. Hubungi pengelola.'),
               if (schools.isNotEmpty) DropdownButtonFormField<String>(
-                value: school,
+                initialValue: school,
                 decoration: const InputDecoration(labelText: 'Almamater'),
                 items: schools.map((s) => DropdownMenuItem(value: s['id'] as String, child: Text(s['name'] as String))).toList(),
                 onChanged: busy ? null : (v) { setState(() { school = v; posts = []; }); run(load); },
