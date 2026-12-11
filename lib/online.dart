@@ -82,7 +82,10 @@ class _OnlineHomeState extends State<OnlineHome> {
           }), icon: const Icon(Icons.logout))
         ]),
         body: ListView(padding: const EdgeInsets.all(20), children: [
-          const Text('Terhubung Tanpa Batas', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          const Text('FAM', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: Color(0xFF194D2C))),
+          const Text('Forum Alumni Al Muttaqin', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const Text('Pondok Pesantren Al Muttaqin • Jepara'),
+          const Text('Merajut Ukhuwah, Menjaga Silaturahmi', style: TextStyle(color: Color(0xFF946B10))),
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message)),
           if (user == null) ...[
