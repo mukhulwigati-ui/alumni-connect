@@ -1,3 +1,4 @@
+import 'push.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -138,7 +139,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final p = approved ? await db.from('posts').select('id,body,created_at,author_id').eq('school_id', next!).order('created_at', ascending: false).limit(100) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
-    if (approved) { await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
+    if (approved) { await Push.register(); await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
     if (approved) await loadInteractions(p);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
   }
@@ -390,7 +391,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
-        ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await db.auth.signOut();
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
             if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           })),
       ])),
@@ -434,7 +435,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
-            await db.auth.signOut();
+            await Push.unregister(); await db.auth.signOut();
             if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
