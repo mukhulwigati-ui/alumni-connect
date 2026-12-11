@@ -306,16 +306,22 @@ class _OnlineHomeState extends State<OnlineHome> {
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
                 heading('Beranda', 'RUANG SILATURAHMI KITA'),
-                Card(color: Colors.white, child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-                Row(children: [avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id), const SizedBox(width: 12), Expanded(child: TextField(controller: post, minLines: 1, maxLines: 5, decoration: const InputDecoration(hintText: 'Apa yang Anda pikirkan?')))]),
-                const SizedBox(height: 12),
-                const Divider(height: 1),
-                FilledButton(onPressed: busy ? null : () => run(() async {
-                  if (post.text.trim().isEmpty) return;
-                  await db.from('posts').insert({'school_id': school, 'body': post.text.trim()});
-                  post.clear();
-                  await load();
-                }), child: const Text('Publikasikan')),
+                Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    TextField(controller: post, minLines: 2, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
+                    const Divider(height: 16),
+                    ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
+                      Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      const Spacer(),
+                      FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : () => run(() async {
+                        await db.from('posts').insert({'school_id': school, 'body': post.text.trim()});
+                        post.clear();
+                        await load();
+                      }), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Posting')),
+                    ])),
+                  ])),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
                 for (final p in posts) feedCard(p),
