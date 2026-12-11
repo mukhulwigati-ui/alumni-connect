@@ -23,7 +23,7 @@ class AlumniConnectApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1749A0)),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF194D2C)),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),
         ),
@@ -130,7 +130,7 @@ class _AlumniHomeState extends State<AlumniHome> {
         padding: const EdgeInsets.all(16),
         children: [
           Card(
-            color: const Color(0xFF1749A0),
+            color: const Color(0xFF194D2C),
             child: Padding(
               padding: const EdgeInsets.all(22),
               child: Column(
