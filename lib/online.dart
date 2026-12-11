@@ -142,11 +142,45 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   Future<void> writeComment(Map<String,dynamic> p, {String? parent}) async {
     String draft = '';
-    final value = await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
-      title: Text(parent==null?'Tulis komentar':'Balas komentar'),
-      content: TextField(autofocus:true,maxLength:4000,maxLines:4,onChanged:(v)=>draft=v,decoration:const InputDecoration(hintText:'Tulis sesuatu...')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,draft.trim()),child:const Text('Kirim'))],
-    ));
+    final target = parent == null ? p : (feedComments[p['id'].toString()] ?? []).where((c) => c['id'] == parent).firstOrNull ?? p;
+    final author = target['author_id'].toString();
+    final authorName = feedNames[author] ?? 'Alumni';
+    final uid = db.auth.currentUser?.id;
+    final myName = members.where((m) => m['user_id'] == uid && m['school_id'] == school).firstOrNull?['display_name']?.toString() ?? 'Alumni';
+    final value = await showDialog<String>(context: context, barrierColor: Colors.black38, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 600), child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        IconButton(tooltip: 'Tutup', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Column(children: [avatar(authorName, uid: author, radius: 21), const SizedBox(height: 5), Expanded(child: Container(width: 2, color: const Color(0xFFE4E9E7))), const SizedBox(height: 5)]),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Flexible(child: Text(authorName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15), overflow: TextOverflow.ellipsis)), const SizedBox(width: 6), Text('· ${relativeTime(target['created_at'])}', style: const TextStyle(color: Colors.grey, fontSize: 12))]),
+            const SizedBox(height: 4),
+            Text(target['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
+            const SizedBox(height: 16),
+            Text.rich(TextSpan(text: 'Membalas ', style: const TextStyle(color: Colors.grey), children: [TextSpan(text: authorName, style: const TextStyle(color: green))])),
+            const SizedBox(height: 16),
+          ])),
+        ])),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          avatar(myName, uid: uid, radius: 21),
+          const SizedBox(width: 12),
+          Expanded(child: TextField(autofocus: true, minLines: 2, maxLines: 6, maxLength: 4000, onChanged: (v) => update(() => draft = v), decoration: const InputDecoration(hintText: 'Posting balasan Anda', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 8), counterText: ''))),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          const Spacer(),
+          Text('${draft.length}/4000', style: const TextStyle(color: Colors.grey, fontSize: 11)),
+          const SizedBox(width: 12),
+          FilledButton(onPressed: draft.trim().isEmpty ? null : () => Navigator.pop(ctx, draft.trim()), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Balas')),
+        ]),
+      ]))),
+    )));
     if (value==null || value.isEmpty || !mounted) return;
     await run(() async {
       await db.from('post_comments').insert({'post_id':p['id'],'parent_id':parent,'body':value});
