@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 final db = Supabase.instance.client;
@@ -97,6 +98,23 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
   }
 
+  Widget avatar(String label, {double radius = 22}) => CircleAvatar(radius: radius, backgroundColor: const Color(0xFFDCEFE6), foregroundColor: green, child: Text(label.trim().isEmpty ? 'A' : label.trim().substring(0, 1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)));
+
+  Widget banner(String title, String subtitle) => Container(
+    margin: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.all(22),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), gradient: const LinearGradient(colors: [Color(0xFF052C23), Color(0xFF087758)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('F A M   /   J E P A R A', style: TextStyle(color: gold, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2)),
+      const SizedBox(height: 14),
+      Text(title, style: const TextStyle(color: Colors.white, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      Text(subtitle, style: const TextStyle(color: Color(0xFFDCEFE6), height: 1.5)),
+    ]),
+  );
+
+  Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
+
   @override
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
     stream: db.auth.onAuthStateChange,
@@ -108,20 +126,18 @@ class _OnlineHomeState extends State<OnlineHome> {
       final membership = members.where((r) => r['school_id'] == school && r['user_id'] == user?.id).firstOrNull;
       final approved = membership?['status'] == 'approved';
       return Scaffold(
-        backgroundColor: const Color(0xFFF0F2F5),
+        backgroundColor: const Color(0xFFF3F6F5),
         bottomNavigationBar: approved ? NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil')]) : null,
-        appBar: AppBar(backgroundColor: Colors.white, foregroundColor: green, title: const Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 25)), actions: [
+        appBar: AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+          if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: RefreshIndicator(onRefresh: () => run(load), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
           if (!approved) ...[
-          const Text('FAM', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: Color(0xFF194D2C))),
-          const Text('Forum Alumni Al Muttaqin', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const Text('Pondok Pesantren Al Muttaqin • Jepara'),
-          const Text('Merajut Ukhuwah, Menjaga Silaturahmi', style: TextStyle(color: Color(0xFF946B10))),
+          banner('Satu almamater.\nSejuta cerita.'.replaceAll(r'\n', '\n'), 'Forum Alumni Al Muttaqin • Merajut ukhuwah, menjaga silaturahmi'),
           ],
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message)),
@@ -156,26 +172,30 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
-                const ListTile(leading: CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 11))), title: Text('Forum Alumni Al Muttaqin', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('Merajut ukhuwah, menjaga silaturahmi')),
+                heading('Beranda', 'RUANG SILATURAHMI KITA'),
                 Card(color: Colors.white, child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-                TextField(controller: post, minLines: 1, maxLines: 5, decoration: const InputDecoration(prefixIcon: Icon(Icons.person_outline), hintText: 'Apa yang Anda pikirkan?', border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24))))),
+                Row(children: [avatar(membership?['display_name']?.toString() ?? 'Alumni'), const SizedBox(width: 12), Expanded(child: TextField(controller: post, minLines: 1, maxLines: 5, decoration: const InputDecoration(hintText: 'Apa yang Anda pikirkan?')))]),
+                const SizedBox(height: 12),
+                const Divider(height: 1),
                 FilledButton(onPressed: busy ? null : () => run(() async {
                   if (post.text.trim().isEmpty) return;
                   await db.from('posts').insert({'school_id': school, 'body': post.text.trim()});
                   post.clear();
                   await load();
-                }), child: const Text('Posting')),
+                }), child: const Text('Publikasikan')),
                 ]))),
-                for (final p in posts) Card(color: Colors.white, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first ?? '')), Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: Text(p['body'] as String, style: const TextStyle(fontSize: 16)))])),
+                if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
+                for (final p in posts) Card(color: Colors.white, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(leading: avatar(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni'), title: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first ?? '')), Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: Text(p['body'] as String, style: const TextStyle(fontSize: 16, height: 1.55))), const Divider(height: 1), Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: p['body'] as String)); if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teks disalin'))); }, icon: const Icon(Icons.copy_outlined, size: 18), label: const Text('Salin')))])),
               ],
               if (approved && tab == 1) ...[
-                const Text('Direktori alumni', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                heading('Temukan alumni', 'JARINGAN FAM'),
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(d['display_name'].toString()), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • '))),
+                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 2) ...[
+                banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
                 Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), const CircleAvatar(radius: 42, backgroundColor: green, child: Icon(Icons.person, color: Colors.white, size: 42)), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
             ],
