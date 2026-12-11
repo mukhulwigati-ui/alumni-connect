@@ -33,6 +33,10 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect .
 
+      - name: Enable Android internet access
+        run: |
+          python3 -c "from pathlib import Path; p=Path('android/app/src/main/AndroidManifest.xml'); s=p.read_text(); p.write_text(s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\" />\\n    <application', 1) if 'android.permission.INTERNET' not in s else s)"
+
       - name: Get dependencies
         run: flutter pub get
 
