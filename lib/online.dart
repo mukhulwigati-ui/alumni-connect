@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -268,10 +267,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     final membership = members.where((r) => r['school_id'] == sid && r['user_id'] == uid).firstOrNull;
     if (uid == null || sid == null || membership == null) return;
-    String n = membership?['display_name']?.toString() ?? '';
-    String y = membership?['graduation_year']?.toString() ?? '';
-    String c = membership?['city']?.toString() ?? '';
-    String p = membership?['profession']?.toString() ?? '';
+    String n = membership['display_name']?.toString() ?? '';
+    String y = membership['graduation_year']?.toString() ?? '';
+    String c = membership['city']?.toString() ?? '';
+    String p = membership['profession']?.toString() ?? '';
     final key = GlobalKey<FormState>();
     final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Edit profil'),
@@ -349,7 +348,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const Row(children: [CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w800))), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil')].indexed)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: Icon(item.$2.$1), title: Text(item.$2.$2, style: const TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
