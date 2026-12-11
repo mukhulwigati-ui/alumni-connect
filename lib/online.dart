@@ -212,7 +212,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
         TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
       ])),
-    ])),])), const Divider(height:1, thickness:0.6)]));
+    ])),])), const Divider(height:1, thickness:0.6, color: Color(0xFFEFF3F4))]));
   }
 
   final Map<String, String> avatarUrls = {};
@@ -310,35 +310,38 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   final FocusNode composerFocus = FocusNode();
   Widget desktopLayout(Widget center, String uid, String label) {
-    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1440), child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(width: 236, child: ListView(padding: const EdgeInsets.all(18), children: [
-        const Text('FAM', style: TextStyle(color: green, fontSize: 30, fontWeight: FontWeight.w900)),
+    return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1280), child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(width: 244, child: ListView(padding: const EdgeInsets.all(18), children: [
+        const Row(children: [CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w800))), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil')].indexed)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: const Color(0xFFDCEFE6), leading: Icon(item.$2.$1), title: Text(item.$2.$2, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)), onTap: () => setState(() => tab = item.$1))),
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: Icon(item.$2.$1), title: Text(item.$2.$2, style: const TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
         const SizedBox(height: 12),
-        FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, child: const Text('Posting')),
+        FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await db.auth.signOut();
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+          })),
       ])),
-      const VerticalDivider(width: 1),
+      const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
       Expanded(child: Column(children: [
-        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya'][tab], style: const TextStyle(fontSize: 20,fontWeight: FontWeight.w800,color:green))),
-        const Divider(height: 1),
+        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya'][tab], style: const TextStyle(fontSize: 19,fontWeight: FontWeight.w700,color:Color(0xFF17211D)))),
+        const Divider(height: 1, thickness: 1, color: Color(0xFFEFF3F4)),
         Expanded(child: center),
       ])),
-      const VerticalDivider(width: 1),
-      SizedBox(width: 300, child: ListView(padding: const EdgeInsets.all(16), children: [
-        TextField(key: const ValueKey('desktop-search'), onChanged: (v) => search = v, onSubmitted: (_) { setState(() => tab = 1); run(() => refreshDirectory()); }, decoration: InputDecoration(hintText: 'Cari alumni', prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(tooltip:'Cari', icon:const Icon(Icons.arrow_forward), onPressed: () { setState(() => tab = 1); run(() => refreshDirectory()); }))),
+      const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
+      SizedBox(width: 340, child: ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(key: const ValueKey('desktop-search'), onChanged: (v) => search = v, onSubmitted: (_) { setState(() => tab = 1); run(() => refreshDirectory()); }, decoration: InputDecoration(hintText: 'Cari alumni', filled: true, fillColor: const Color(0xFFF5F7F7), border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(tooltip:'Cari', icon:const Icon(Icons.arrow_forward), onPressed: () { setState(() => tab = 1); run(() => refreshDirectory()); }))),
         const SizedBox(height: 16),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Card(elevation: 0, color: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFEFF3F4))), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Kenali alumni', style: TextStyle(fontSize: 19,fontWeight: FontWeight.bold)),
           for (final d in directory.where((d) => d['user_id'] != uid).take(5))
             ListTile(contentPadding: EdgeInsets.zero, leading: avatar(d['display_name'].toString(),uid:d['user_id'].toString(),radius:18), title: Text(d['display_name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis), subtitle: Text(d['city']?.toString() ?? 'Anggota FAM')),
           TextButton(onPressed: () => setState(() => tab = 1), child: const Text('Lihat direktori alumni')),
         ]))),
         const SizedBox(height: 12),
-        banner('Satu almamater.', 'Forum Alumni Al Muttaqin • Jepara'),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: 16), child: Text('Satu almamater. Sejuta cerita.\nForum Alumni Al Muttaqin • Jepara', style: TextStyle(color: Color(0xFF68766F), height: 1.6))),
         const Text('ALUMNI CONNECT • FAM',style:TextStyle(color:Colors.grey,fontSize:12)),
       ])),
     ])));
@@ -356,9 +359,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       final approved = membership?['status'] == 'approved';
       final desktop = approved && MediaQuery.sizeOf(context).width >= 1050;
       return Scaffold(
-        backgroundColor: const Color(0xFFF3F6F5),
+        backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil')]) : null,
-        appBar: AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
@@ -408,7 +411,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
-                    const Divider(height: 16),
+                    const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
                       Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       const Spacer(),
@@ -421,7 +424,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   ])),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
-                const Divider(height: 1, thickness: 0.6),
+                const Divider(height: 1, thickness: 0.6, color: Color(0xFFEFF3F4)),
                 for (final p in posts) feedCard(p),
               ],
               if (approved && tab == 1) ...[
