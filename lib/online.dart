@@ -98,6 +98,67 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
   }
 
+  Future<void> discussion(Map<String,dynamic> p) async {
+    final controller = TextEditingController();
+    String? parent;
+    String replyName = '';
+    String? error;
+    bool sending = false;
+    List<Map<String,dynamic>> comments = [];
+    List<Map<String,dynamic>> likes = [];
+    Map<String,String> names = {};
+    Future<void> fetch() async {
+      comments = await db.from('post_comments').select().eq('post_id', p['id']).order('created_at');
+      likes = await db.from('post_likes').select().eq('post_id', p['id']);
+      final ids = comments.map((c) => c['author_id'].toString()).toSet().toList();
+      if (ids.isNotEmpty) {
+        final rows = await db.from('memberships').select('user_id,display_name').eq('school_id', school!).inFilter('user_id', ids);
+        names = {for (final row in rows) row['user_id'].toString(): row['display_name'].toString()};
+      }
+    }
+    try { await fetch(); } catch (_) { error = 'Interaksi belum tersedia. Periksa koneksi atau konfigurasi database.'; }
+    if (!mounted) { controller.dispose(); return; }
+    try {
+      await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
+        final liked = likes.any((l) => l['user_id'] == db.auth.currentUser?.id);
+        Future<void> act(Future<void> Function() fn) async {
+          if (sending) return;
+          update(() { sending = true; error = null; });
+          try { await fn(); await fetch(); } catch (_) { error = 'Gagal memuat atau menyimpan interaksi.'; }
+          if (ctx.mounted) update(() => sending = false);
+        }
+        return AlertDialog(
+          title: const Text('Diskusi alumni'),
+          content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(p['body'].toString()),
+            TextButton.icon(onPressed: sending ? null : () => act(() async {
+              if (liked) { await db.from('post_likes').delete().eq('post_id', p['id']).eq('user_id', db.auth.currentUser!.id); }
+              else { await db.from('post_likes').insert({'post_id':p['id']}); }
+            }), icon: Icon(liked ? Icons.favorite : Icons.favorite_border), label: Text('${likes.length} Suka')),
+            const Divider(),
+            if (comments.isEmpty) const Text('Belum ada komentar.'),
+            for (final c in comments) Padding(padding: EdgeInsets.only(left: c['parent_id'] == null ? 0 : 20, bottom: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(names[c['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (c['parent_id'] != null) Text('Membalas ${names[comments.where((v) => v['id'] == c['parent_id']).firstOrNull?['author_id']] ?? "Alumni"}', style: const TextStyle(fontSize: 11)),
+              Text(c['body'].toString()),
+              TextButton(onPressed: sending ? null : () => update(() { parent = c['id'].toString(); replyName = names[c['author_id']] ?? 'Alumni'; }), child: const Text('Balas')),
+            ])),
+            if (parent != null) TextButton(onPressed: () => update(() { parent = null; replyName = ''; }), child: Text('Membalas $replyName · Batal')),
+            TextField(controller: controller, enabled: !sending, maxLength: 4000, maxLines: 3, decoration: const InputDecoration(hintText: 'Tulis komentar...')),
+            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+            FilledButton(onPressed: sending ? null : () => act(() async {
+              final body = controller.text.trim();
+              if (body.isEmpty) return;
+              await db.from('post_comments').insert({'post_id':p['id'], 'parent_id':parent, 'body':body});
+              controller.clear(); parent = null; replyName = '';
+            }), child: const Text('Kirim')),
+          ]))),
+          actions: [TextButton(onPressed: sending ? null : () => Navigator.pop(ctx), child: const Text('Tutup'))],
+        );
+      }));
+    } finally { controller.dispose(); }
+  }
+
   Widget avatar(String label, {double radius = 22}) => CircleAvatar(radius: radius, backgroundColor: const Color(0xFFDCEFE6), foregroundColor: green, child: Text(label.trim().isEmpty ? 'A' : label.trim().substring(0, 1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)));
 
   Widget banner(String title, String subtitle) => Container(
@@ -185,7 +246,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 }), child: const Text('Publikasikan')),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
-                for (final p in posts) Card(color: Colors.white, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(leading: avatar(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni'), title: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first ?? '')), Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: Text(p['body'] as String, style: const TextStyle(fontSize: 16, height: 1.55))), const Divider(height: 1), Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: p['body'] as String)); if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teks disalin'))); }, icon: const Icon(Icons.copy_outlined, size: 18), label: const Text('Salin')))])),
+                for (final p in posts) Card(color: Colors.white, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(leading: avatar(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni'), title: Text(directory.where((d) => d['user_id'] == p['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(DateTime.tryParse(p['created_at'].toString())?.toLocal().toString().split('.').first ?? '')), Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: Text(p['body'] as String, style: const TextStyle(fontSize: 16, height: 1.55))), const Divider(height: 1), Wrap(alignment: WrapAlignment.spaceEvenly, children: [TextButton.icon(onPressed: () => discussion(p), icon: const Icon(Icons.favorite_border, size: 18), label: const Text('Suka')), TextButton.icon(onPressed: () => discussion(p), icon: const Icon(Icons.chat_bubble_outline, size: 18), label: const Text('Komentar')), TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: p['body'] as String)); if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teks disalin'))); }, icon: const Icon(Icons.copy_outlined, size: 18), label: const Text('Salin'))])])),
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
