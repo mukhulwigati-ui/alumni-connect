@@ -1,3 +1,4 @@
+import 'push.dart';
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'online.dart';
@@ -9,6 +10,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: 'https://wkcqdolvkggokbpiyelc.supabase.co', anonKey: 'sb_publishable_FK6YYlRkh-B6uuOHnEGgLA_fjpKLbjs');
   final prefs = await SharedPreferences.getInstance();
+  await Push.initialize();
   runApp(AlumniConnectApp(prefs: prefs));
 }
 
