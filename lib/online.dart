@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -205,6 +206,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   final Map<String, String> avatarUrls = {};
+  final Map<String, Uint8List> avatarBytes = {};
   Future<void> loadAvatars(Iterable<String> ids) async {
     final uid = db.auth.currentUser?.id;
     final unique = ids.where((id) => id.isNotEmpty).toSet();
@@ -235,14 +237,16 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (mounted && db.auth.currentUser?.id == uid) {
       final old = avatarUrls.remove(uid);
       if (old != null) await NetworkImage(old).evict();
-      await loadAvatars([uid]);
+      final signed = await db.storage.from('fam-avatars').createSignedUrl('$uid/avatar', 3600);
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() { avatarUrls[uid] = signed; avatarBytes[uid] = bytes; });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil berhasil disimpan.')));
     }
   }
 
   Widget avatar(String label, {double radius = 22, String? uid}) {
     final url = avatarUrls[uid];
-    return CircleAvatar(radius: radius, backgroundColor: const Color(0xFFDCEFE6), foregroundColor: green, child: ClipOval(child: url == null ? Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)) : Image.network(url, width: radius*2, height: radius*2, fit: BoxFit.cover, errorBuilder: (_, error, stack) => const Icon(Icons.person))));
+    return CircleAvatar(radius: radius, backgroundColor: const Color(0xFFDCEFE6), foregroundColor: green, child: ClipOval(child: avatarBytes[uid] != null ? Image.memory(avatarBytes[uid]!, width: radius*2, height: radius*2, fit: BoxFit.cover) : url == null ? Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)) : Image.network(url, width: radius*2, height: radius*2, fit: BoxFit.cover, errorBuilder: (_, error, stack) => const Icon(Icons.person))));
   }
 
 
@@ -278,7 +282,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           if (user != null) IconButton(onPressed: busy ? null : () => run(() async {
             await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: RefreshIndicator(onRefresh: () => run(load), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
@@ -286,7 +290,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           banner('Satu almamater.\nSejuta cerita.'.replaceAll(r'\n', '\n'), 'Forum Alumni Al Muttaqin • Merajut ukhuwah, menjaga silaturahmi'),
           ],
           if (busy) const LinearProgressIndicator(),
-          if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message)),
+          if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message, style: const TextStyle(color: Colors.red))),
           if (user == null) ...[
             const Text('Masuk atau daftar dengan email'),
             TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email')),
@@ -348,7 +352,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 2) ...[
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
-                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: const Text('Ganti foto profil')), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
+                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
             ],
           ],
