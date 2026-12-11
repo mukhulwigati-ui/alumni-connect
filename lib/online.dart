@@ -219,6 +219,38 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (mounted && db.auth.currentUser?.id == uid) setState(() => avatarUrls.addAll(result));
   }
 
+  Future<void> editProfile() async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null || membership == null) return;
+    String n = membership?['display_name']?.toString() ?? '';
+    String y = membership?['graduation_year']?.toString() ?? '';
+    String c = membership?['city']?.toString() ?? '';
+    String p = membership?['profession']?.toString() ?? '';
+    final key = GlobalKey<FormState>();
+    final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Edit profil'),
+      content: SizedBox(width: 440, child: Form(key: key, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(initialValue: n, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama lengkap'), onChanged: (v) => n = v, validator: (v) => (v ?? '').trim().length < 2 ? 'Masukkan nama lengkap' : null),
+        const SizedBox(height: 12),
+        TextFormField(initialValue: y, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahun kelulusan'), onChanged: (v) => y = v, validator: (v) { final t = (v ?? '').trim(); final a = int.tryParse(t); return t.isNotEmpty && (a == null || a < 1900 || a > DateTime.now().year) ? 'Tahun kelulusan tidak valid' : null; }),
+        const SizedBox(height: 12),
+        TextFormField(initialValue: c, maxLength: 100, decoration: const InputDecoration(labelText: 'Kota domisili'), onChanged: (v) => c = v),
+        const SizedBox(height: 12),
+        TextFormField(initialValue: p, maxLength: 100, decoration: const InputDecoration(labelText: 'Profesi'), onChanged: (v) => p = v),
+      ])))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')), FilledButton(onPressed: () { if (key.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Simpan perubahan'))],
+    ));
+    if (result != true || !mounted || db.auth.currentUser?.id != uid) return;
+    await run(() async {
+      final updated = await db.from('memberships').update({'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim()}).eq('school_id', sid).eq('user_id', uid).select().single();
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() { membership = updated; });
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil diperbarui.')));
+    });
+  }
+
   Future<void> uploadAvatar() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
@@ -352,7 +384,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 2) ...[
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
-                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
+                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
             ],
           ],
