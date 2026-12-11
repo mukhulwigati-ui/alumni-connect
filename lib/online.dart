@@ -77,6 +77,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { busy = true; message = ''; });
     try {
       await action();
+    } on StorageException catch (e) {
+      if (mounted) setState(() => message = 'Penyimpanan foto: ${e.message}');
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => message = 'Pemilih foto: ${e.message ?? e.code}');
     } on AuthException catch (e) {
       if (mounted) setState(() => message = e.message);
     } catch (_) {
@@ -178,7 +182,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> uploadAvatar() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
-    final image = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 768, maxHeight: 768, imageQuality: 85);
+    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (image == null || !mounted || db.auth.currentUser?.id != uid) return;
     final bytes = await image.readAsBytes();
     if (bytes.length > 2097152) {
@@ -194,6 +198,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       final old = avatarUrls.remove(uid);
       if (old != null) await NetworkImage(old).evict();
       await loadAvatars([uid]);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil berhasil disimpan.')));
     }
   }
 
