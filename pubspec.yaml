@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   supabase_flutter: 2.10.3
+  image_picker: ^1.1.2
   shared_preferences: ^2.3.0
 
 flutter:
