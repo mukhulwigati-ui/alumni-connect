@@ -222,6 +222,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> editProfile() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
+    final membership = members.where((r) => r['school_id'] == sid && r['user_id'] == uid).firstOrNull;
     if (uid == null || sid == null || membership == null) return;
     String n = membership?['display_name']?.toString() ?? '';
     String y = membership?['graduation_year']?.toString() ?? '';
@@ -245,7 +246,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     await run(() async {
       final updated = await db.from('memberships').update({'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim()}).eq('school_id', sid).eq('user_id', uid).select().single();
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { membership = updated; });
+      setState(() { members = members.map((r) => r['school_id'] == sid && r['user_id'] == uid ? updated : r).toList(); });
       await load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil diperbarui.')));
     });
