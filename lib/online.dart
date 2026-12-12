@@ -835,18 +835,34 @@ class _OnlineHomeState extends State<OnlineHome> {
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (index, option) in options.indexed)
-          OutlinedButton(
-            onPressed: closed || selected != null || busy || !pollResults.containsKey(id) ? null : () => run(() async {
-              try {
-                await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
-              } on PostgrestException catch (error) {
-                if (error.code != '23505') rethrow;
-              }
-              await loadPollResults([p]);
-            }),
-            child: Text(closed || selected != null
-              ? '$option · ${results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] ?? 0}${selected == index + 1 ? ' ✓' : ''}'
-              : option),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: closed || selected != null
+              ? Builder(builder: (context) {
+                  final votes = (results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] as num?)?.toInt() ?? 0;
+                  final fraction = total == 0 ? 0.0 : (votes / total).clamp(0.0, 1.0).toDouble();
+                  return ClipRRect(borderRadius: BorderRadius.circular(8), child: Stack(children: [
+                    Positioned.fill(child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: fraction,
+                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFD0E9DC) : const Color(0xFFF0F2F1)))),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
+                      Expanded(child: Text(option, style: const TextStyle(color: Color(0xFF202522), fontWeight: FontWeight.w600))),
+                      if (selected == index + 1) const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_outline, size: 17, color: green)),
+                      Text('${(fraction * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ])),
+                  ]));
+                })
+              : OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(42), shape: const StadiumBorder(), side: const BorderSide(color: green)),
+                onPressed: busy || !pollResults.containsKey(id) ? null : () => run(() async {
+                  try {
+                    await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
+                  } on PostgrestException catch (error) {
+                    if (error.code != '23505') rethrow;
+                  }
+                  await loadPollResults([p]);
+                }),
+                child: Text(option),
+              ),
           ),
         Text('$total suara · ${closed ? 'Selesai' : 'Berakhir $day, $time'}',
           style: const TextStyle(color: Colors.grey, fontSize: 12)),
@@ -1899,13 +1915,17 @@ class _OnlineHomeState extends State<OnlineHome> {
                     const Spacer(),
                     PopupMenuButton<String>(
                       tooltip: 'Menu akun',
+                      offset: const Offset(0, -210),
+                      constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
                       onSelected: (value) {
                         if (value == 'profile') { returnToCommunityTab(2); }
                         if (value == 'logout' && !busy) { returnToCommunityTab(0); run(signOut); }
                       },
                       itemBuilder: (_) => [
+                        PopupMenuItem(enabled: false, child: Row(children: [avatar(label, uid: uid), const SizedBox(width: 12), Expanded(child: Text(label, style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w700))), const Icon(Icons.check, color: green)])),
+                        const PopupMenuDivider(),
                         const PopupMenuItem(value: 'profile', child: Text('Profil saya')),
-                        PopupMenuItem(value: 'logout', enabled: !busy, child: const Text('Keluar')),
+                        PopupMenuItem(value: 'logout', enabled: !busy, child: Text('Keluar dari $label')),
                       ],
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6),
@@ -2443,14 +2463,30 @@ class _PollEditorState extends State<PollEditor> {
   late int hours = widget.hours;
   String? error;
 
+  Future<void> confirmDiscard() async {
+    if (question == widget.question && options.where((s) => s.isNotEmpty).join('|') == widget.options.join('|') && hours == widget.hours) {
+      Navigator.pop(context);
+      return;
+    }
+    final discard = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Buang perubahan polling?'),
+      content: const Text('Perubahan yang belum disimpan akan hilang.'),
+      actions: [
+        OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batalkan')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red, shape: const StadiumBorder()), onPressed: () => Navigator.pop(context, true), child: const Text('Buang')),
+      ],
+    ));
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Row(children: [
-      const Expanded(child: Text('Buat polling', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21))),
-      IconButton(tooltip: 'Tutup', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+      IconButton(tooltip: 'Tutup', onPressed: () => confirmDiscard(), icon: const Icon(Icons.close)),
+      const Expanded(child: Text('Buat polling', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20))),
     ]),
     scrollable: true,
-    content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    content: SizedBox(width: 600, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextFormField(initialValue: question, autofocus: true, minLines: 2, maxLines: 5, maxLength: 2000,
         decoration: const InputDecoration(hintText: 'Ajukan pertanyaan', counterText: '', border: InputBorder.none),
         style: const TextStyle(fontSize: 19), onChanged: (value) => question = value),
@@ -2476,7 +2512,7 @@ class _PollEditorState extends State<PollEditor> {
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     ])),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      TextButton(onPressed: confirmDiscard, child: const Text('Batal')),
       FilledButton(onPressed: () {
         if (question.trim().isEmpty) {
           setState(() => error = 'Tuliskan pertanyaan polling terlebih dahulu.');
