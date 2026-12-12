@@ -362,6 +362,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     pushForeground?.cancel();
     notificationTimer?.cancel();
     viewTimer?.cancel();
+    commentViewTimer?.cancel();
     composerFocus.dispose();
     email.dispose();
     password.dispose();
@@ -746,18 +747,59 @@ class _OnlineHomeState extends State<OnlineHome> {
       await Future.wait([loadMetrics([p]), loadComments(p['id'] as String)]);
     });
   }
+  final Set<String> pendingCommentViews = {};
+  final Set<String> recordedCommentViews = {};
+  final Map<String, int> commentViewCounts = {};
+  Timer? commentViewTimer;
+  String? commentViewDay;
+
+  void queueCommentView(String id) {
+    if (legacyBackend || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
+    if (commentViewDay != today) {
+      recordedCommentViews.clear();
+      commentViewDay = today;
+    }
+    if (recordedCommentViews.contains(id) || !pendingCommentViews.add(id)) return;
+    if (commentViewTimer?.isActive != true) {
+      commentViewTimer = Timer(const Duration(milliseconds: 600), flushCommentViews);
+    }
+  }
+
+  Future<void> flushCommentViews() async {
+    final uid = db.auth.currentUser?.id;
+    if (!mounted || uid == null || uid != loadedUser || pendingCommentViews.isEmpty) return;
+    final batch = pendingCommentViews.take(25).toList();
+    pendingCommentViews.removeAll(batch);
+    try {
+      final rows = await db.rpc('fam_record_comment_views', params: {'ids': batch}) as List;
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() {
+        recordedCommentViews.addAll(batch);
+        for (final row in rows) {
+          commentViewCounts[row['comment_id'] as String] = (row['view_count'] as num).toInt();
+        }
+      });
+    } catch (_) {
+      // Older backends may not expose this RPC yet.
+    }
+    if (mounted && pendingCommentViews.isNotEmpty && commentViewTimer?.isActive != true) {
+      commentViewTimer = Timer(const Duration(milliseconds: 600), flushCommentViews);
+    }
+  }
+
   Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, Map<String?, List<Map<String,dynamic>>> children, {int depth=0}) {
     final id=c['id'].toString();
     final uid=c['author_id'].toString();
     final label=feedNames[uid]??'Alumni';
     final replies = children[id] ?? [];
     return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
         mentionText(c['body'].toString()),
-        TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')),
+        Row(children: [TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')), if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null)]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
-      ]))]),
+      ]))])),
       if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p, reply, children, depth: depth + 1),
     ]));
   }
@@ -950,6 +992,11 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   void resetViews() {
     viewTimer?.cancel();
+    commentViewTimer?.cancel();
+    pendingCommentViews.clear();
+    recordedCommentViews.clear();
+    commentViewCounts.clear();
+    commentViewDay = null;
     pendingViews.clear();
     recordedViews.clear();
     viewCounts.clear();
