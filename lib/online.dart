@@ -270,7 +270,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12))]),
       const SizedBox(height:4), Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-        actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Komentar', ()=>setState(()=>expanded.contains(id)?expanded.remove(id):expanded.add(id))),
+        actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
         actionIcon(Icons.repeat, null, 'Repost (belum tersedia)', null),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
         actionIcon(Icons.bar_chart, null, 'Tayangan (belum tersedia)', null),
@@ -280,6 +280,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
+      if(comments.isNotEmpty) Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => setState(() => expanded.contains(id) ? expanded.remove(id) : expanded.add(id)), child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat ${comments.length} komentar'))),
       if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
         TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
