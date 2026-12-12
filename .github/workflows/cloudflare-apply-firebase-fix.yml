@@ -45,12 +45,13 @@ jobs:
           assert code.count(b'FIREBASE_SERVICE_ACCOUNT_JSON')==2 and b'/push/send' in code, 'Unexpected source content'
           Path('patched.mjs').write_bytes(code.replace(b'FIREBASE_SERVICE_ACCOUNT_JSON',b'FIREBASE_SERVICE_ACCOUNT'))
           Path('module-name').write_text(name)
-          metadata={'main_module':name,'bindings':[{'name':b['name'],'type':'inherit'} for b in bindings],'compatibility_date':settings['compatibility_date'],'compatibility_flags':settings.get('compatibility_flags',[]),'keep_bindings':['secret_text','plain_text','r2_bucket']}
+          metadata={'main_module':name,'bindings':[({'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')}) for b in bindings],'compatibility_date':settings['compatibility_date'],'compatibility_flags':settings.get('compatibility_flags',[]),'keep_bindings':['secret_text','plain_text','r2_bucket']}
           Path('metadata.json').write_text(json.dumps(metadata))
           PY
           node --check patched.mjs
           name=$(cat module-name)
-          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "$name=@patched.mjs;type=application/javascript+module" "$base" -o result.json
+          curl -sS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "$name=@patched.mjs;type=application/javascript+module" "$base" -o result.json
+          jq '{success,errors:[.errors[]? | {code,message}]}' result.json
           jq -e '.success == true' result.json
           echo "Worker repair accepted."
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
