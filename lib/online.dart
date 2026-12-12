@@ -443,7 +443,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       await run(() async {
         if (register) {
-          final result = await db.auth.signUp(email: email.text.trim(), password: password.text);
+          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: 'https://mukhulwigati-ui.github.io/alumni-connect/');
           if (result.session != null) { await load(); }
           else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
         } else {
@@ -516,7 +516,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               await load();
             }), child: const Text('Masuk')),
             OutlinedButton(onPressed: busy ? null : () => run(() async {
-              final result = await db.auth.signUp(email: email.text.trim(), password: password.text);
+              final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: 'https://mukhulwigati-ui.github.io/alumni-connect/');
               if (result.session != null) { await load(); }
               else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
             }), child: const Text('Daftar')),
