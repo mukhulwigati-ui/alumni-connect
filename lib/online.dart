@@ -83,6 +83,8 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String,dynamic>> savedPosts = [];
   List<Map<String,dynamic>> foundPosts = [];
   String postSearch = '';
+  final postSearchEditor = TextEditingController();
+  List<Map<String, dynamic>> trending = [];
   int savedOffset = 0;
   bool moreSaved = false;
   bool moreFound = false;
@@ -117,9 +119,11 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     if (uid == null || school == null) return;
     if (!append) activePostSearch = postSearch.trim();
+    final hashtag = RegExp(r'^#([\p{L}\p{N}_]{1,64})$', unicode: true).firstMatch(activePostSearch);
     final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
     if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
-    var q = db.from('posts').select(postFields).eq('school_id',school!).ilike('body','%$term%');
+    var q = db.from('posts').select(postFields).eq('school_id', school!);
+    q = hashtag == null ? q.ilike('body', '%$term%') : q.contains('hashtags', [hashtag[1]!.toLowerCase()]);
     if (append && foundPosts.isNotEmpty) {
       final last = foundPosts.last;
       q = q.or('created_at.lt.${last['created_at']},and(created_at.eq.${last['created_at']},id.lt.${last['id']})');
@@ -133,7 +137,40 @@ class _OnlineHomeState extends State<OnlineHome> {
   void selectTab(int value) {
     setState(() => tab = value);
     if (value == 4) run(() => loadSaved());
+    if (value == 5) run(loadTrending);
   }
+
+  Future<void> loadTrending() async {
+    final sid = school;
+    final uid = db.auth.currentUser?.id;
+    if (sid == null || uid == null) return;
+    final result = await db.rpc('fam_trending', params: {'sid': sid}) as List;
+    if (mounted && school == sid && db.auth.currentUser?.id == uid) {
+      setState(() => trending = result.cast<Map<String, dynamic>>());
+    }
+  }
+
+  Widget trendingPanel() => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Tren FAM · 7 hari', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        if (trending.isEmpty) const Text('Belum ada hashtag yang sedang tren.'),
+        for (final item in trending)
+          ListTile(
+            dense: true, contentPadding: EdgeInsets.zero,
+            title: Text('#${item['tag']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${item['total']} postingan'),
+            onTap: busy ? null : () {
+              postSearch = '#${item['tag']}';
+              postSearchEditor.text = postSearch;
+              setState(() => tab = 5);
+              run(() => searchPosts());
+            },
+          ),
+      ]),
+    ),
+  );
 
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,'
       'original:posts!posts_original_post_id_fkey(id,body,author_id)';
@@ -225,6 +262,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     password.dispose();
     name.dispose();
     post.dispose();
+    postSearchEditor.dispose();
     year.dispose();
     city.dispose();
     profession.dispose();
@@ -263,7 +301,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; });
     await checkAdmin(next, uid);
     if (approved) { await Push.register(); await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
-    if (approved) await loadInteractions(p);
+    if (approved) await Future.wait([loadInteractions(p), loadTrending()]);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
   }
 
@@ -778,12 +816,12 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
       Expanded(child: Column(children: [
-        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya','Notifikasi'][tab], style: const TextStyle(fontSize: 19,fontWeight: FontWeight.w700,color:Color(0xFF17211D)))),
+        Container(color: Colors.white, width: double.infinity, padding: const EdgeInsets.all(16), child: Text(['Beranda','Direktori alumni','Profil saya','Notifikasi','Tersimpan','Cari'][tab], style: const TextStyle(fontSize: 19,fontWeight: FontWeight.w700,color:Color(0xFF17211D)))),
         const Divider(height: 1, thickness: 1, color: Color(0xFFEFF3F4)),
         Expanded(child: center),
       ])),
@@ -791,6 +829,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       SizedBox(width: 340, child: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(key: const ValueKey('desktop-search'), onChanged: (v) => search = v, onSubmitted: (_) { setState(() => tab = 1); run(() => refreshDirectory()); }, decoration: InputDecoration(hintText: 'Cari alumni', filled: true, fillColor: const Color(0xFFF5F7F7), border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(tooltip:'Cari', icon:const Icon(Icons.arrow_forward), onPressed: () { setState(() => tab = 1); run(() => refreshDirectory()); }))),
         const SizedBox(height: 16),
+        trendingPanel(),
         Card(elevation: 0, color: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFEFF3F4))), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Kenali alumni', style: TextStyle(fontSize: 19,fontWeight: FontWeight.bold)),
           for (final d in directory.where((d) => d['user_id'] != uid).take(5))
@@ -884,7 +923,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -960,7 +999,8 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 5) ...[
                 heading('Cari postingan', 'JELAJAHI FAM'),
-                TextField(onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
+                if (!desktop) trendingPanel(),
+                TextField(controller: postSearchEditor, onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
                 TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
                 for (final p in foundPosts) feedCard(p),
                 if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
