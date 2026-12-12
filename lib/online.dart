@@ -1837,7 +1837,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     child: Row(children: [
                       famLogo(36),
                       const SizedBox(width: 8),
-                      const Expanded(child: Text('alumni connect',
+                      const Expanded(child: Text('FAM FALUJA',
                         style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
                     ]),
                   ),
@@ -1879,7 +1879,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 ],
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
+            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             Expanded(
               child: SizedBox(
                 key: const ValueKey('community-desktop-content'),
@@ -1890,12 +1890,12 @@ class _OnlineHomeState extends State<OnlineHome> {
                     child: Text(tabs[tab].$3,
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
-                  const Divider(height: 1, color: Color(0xFFE3EBE6)),
+                  const Divider(height: 1, color: Color(0xFFF0F2F1)),
                   Expanded(child: center),
                 ]),
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
+            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
               width: (MediaQuery.sizeOf(context).width * 400 / 1262).clamp(320.0, 400.0).toDouble(),
@@ -1926,7 +1926,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     elevation: 0,
                     color: const Color(0xFFF7FAF8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: Color(0xFFE3EBE6))),
+                      side: const BorderSide(color: Color(0xFFF0F2F1))),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1953,13 +1953,13 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   Widget loginPage(BuildContext context) {
-    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 850;
+    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
       width: double.infinity,
-      padding: EdgeInsets.all(wide ? 56 : 28),
+      padding: const EdgeInsets.all(40),
       decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF062D25), Color(0xFF087354)])),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        famLogo(76),
+      child: Center(child: SingleChildScrollView(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        famLogo(88),
         const SizedBox(height: 24),
         const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, letterSpacing: 2, fontWeight: FontWeight.w600)),
         const SizedBox(height: 20),
@@ -1967,8 +1967,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 18),
         const Text('Merajut ukhuwah, menjaga silaturahmi.', style: TextStyle(color: Colors.white70, fontSize: 18)),
         const SizedBox(height: 24),
-        const Text('FAM / JEPARA', style: TextStyle(color: gold, letterSpacing: 3)),
-      ]),
+        const Text('FAM FALUJA / JEPARA', style: TextStyle(color: gold, letterSpacing: 3)),
+      ]))),
     );
     Future<void> authenticate(bool register) async {
       if (!email.text.trim().contains('@') || password.text.isEmpty) {
@@ -1986,10 +1986,10 @@ class _OnlineHomeState extends State<OnlineHome> {
         }
       });
     }
-    final form = Center(child: SingleChildScrollView(padding: const EdgeInsets.all(28), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Icon(Icons.groups_rounded, color: green, size: 54),
+    final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: famLogo(92)),
       const SizedBox(height: 16),
-      const Text('Masuk ke alumni connect', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
+      const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
       const SizedBox(height: 28),
@@ -2041,9 +2041,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       final approved = membership?['status'] == 'approved';
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
-        backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
+        backgroundColor: Colors.white,
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
@@ -2503,7 +2503,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
                   decoration: BoxDecoration(
                     color: const Color(0xFFF3F7F5),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE3EBE6)),
+                    border: Border.all(color: const Color(0xFFF0F2F1)),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Icon(icon, size: 18, color: const Color(0xFF164D30)),
