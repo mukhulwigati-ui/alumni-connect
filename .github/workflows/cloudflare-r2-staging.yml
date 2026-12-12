@@ -1,0 +1,87 @@
+name: Initialize private R2 staging
+on:
+  push:
+    branches: [development/admin-batch]
+    paths: ['.github/workflows/cloudflare-r2-staging.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fam-media-staging-initialize
+  cancel-in-progress: false
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Provision and verify a private staging bucket
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$CF_TOKEN" && test -n "$CF_ACCOUNT"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          r2="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets"
+          bucket="fam-media-staging"
+          request() {
+            curl -sS --max-time 30 -H "Authorization: Bearer $CF_TOKEN" "$@"
+          }
+          code=$(request -w '%{http_code}' -o "$work/bucket.json" "$r2/$bucket")
+          case "$code" in
+            200) jq -e --arg bucket "$bucket" '.success and (.result.name == $bucket)' "$work/bucket.json" >/dev/null ;;
+            404)
+              code=$(request -w '%{http_code}' -o "$work/bucket.json" -X POST \
+                -H 'Content-Type: application/json' --data '{"name":"fam-media-staging"}' "$r2")
+              if ! jq -e --arg bucket "$bucket" '.success and (.result.name == $bucket)' "$work/bucket.json" >/dev/null; then
+                echo "::error title=Staging bucket creation blocked::Cloudflare HTTP $code. No Worker was published."
+                jq -c '[.errors[]? | .code]' "$work/bucket.json"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error title=Staging bucket access blocked::Cloudflare HTTP $code. No bucket or Worker was changed."
+              jq -c '[.errors[]? | .code]' "$work/bucket.json"
+              exit 1
+              ;;
+          esac
+          request --fail "$r2/$bucket/domains/managed" > "$work/managed.json"
+          request --fail "$r2/$bucket/domains/custom" > "$work/custom.json"
+          jq -e '.success and (.result.enabled == false)' "$work/managed.json" >/dev/null
+          jq -e '.success and (.result.domains == [])' "$work/custom.json" >/dev/null
+          echo "::notice title=R2 staging bucket verified::fam-media-staging has no managed or custom public domain."
+      - name: Publish only the new staging Worker with uploads disabled
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          worker="fam-media-staging"
+          settings="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$worker/settings"
+          code=$(curl -sS --max-time 30 -w '%{http_code}' -o "$work/settings.json" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$settings")
+          case "$code" in
+            200)
+              jq -e '.success and any(.result.bindings[]?; .name == "MEDIA_BUCKET" and .type == "r2_bucket" and .bucket_name == "fam-media-staging")' \
+                "$work/settings.json" >/dev/null
+              echo "::notice title=Existing staging Worker retained::Its private staging bucket binding was verified."
+              ;;
+            404)
+              npx --yes wrangler@4.173.1 deploy --config cloudflare/wrangler.media-staging.toml
+              curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$settings" | \
+                jq -e '.success and any(.result.bindings[]?; .name == "MEDIA_BUCKET" and .type == "r2_bucket" and .bucket_name == "fam-media-staging")' >/dev/null
+              ;;
+            *)
+              echo "::error title=Staging Worker access blocked::Cloudflare HTTP $code. No Worker was published."
+              jq -c '[.errors[]? | .code]' "$work/settings.json"
+              exit 1
+              ;;
+          esac
