@@ -185,6 +185,18 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { foundPosts = append ? [...foundPosts,...rows] : rows; moreFound = rows.length == 20; });
   }
 
+  Widget searchModeSelector() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: SegmentedButton<int>(
+      segments: const [
+        ButtonSegment(value: 5, label: Text('Postingan'), icon: Icon(Icons.article_outlined)),
+        ButtonSegment(value: 1, label: Text('Alumni'), icon: Icon(Icons.people_outline)),
+      ],
+      selected: {tab},
+      onSelectionChanged: (values) => selectTab(values.first),
+    ),
+  );
+
   void selectTab(int value) {
     setState(() => tab = value);
     if (value == 4) run(() => loadSaved());
@@ -1375,11 +1387,32 @@ class _OnlineHomeState extends State<OnlineHome> {
       final desktop = approved && MediaQuery.sizeOf(context).width >= 1050;
       return Scaffold(
         backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
-        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan'), const NavigationDestination(icon: Icon(Icons.search), label: 'Cari')]) : null,
+        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
-          if (approved && isAdmin) IconButton(tooltip: 'Admin FAM', icon: const Icon(Icons.admin_panel_settings_outlined), onPressed: openAdmin),
-          if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
-          IconButton(onPressed: busy ? null : () => run(signOut), icon: const Icon(Icons.logout))
+          if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
+          PopupMenuButton<String>(
+            tooltip: 'Menu FAM',
+            icon: const Icon(Icons.menu_rounded, size: 28),
+            onSelected: (value) {
+              switch (value) {
+                case 'admin': openAdmin(); break;
+                case 'announcement': openBulletin(); break;
+                case 'agenda': openBulletin(agenda: true); break;
+                case 'profile': selectTab(2); break;
+                case 'saved': selectTab(4); break;
+                case 'logout': run(signOut); break;
+              }
+            },
+            itemBuilder: (_) => [
+              if (approved) const PopupMenuItem(value: 'profile', child: ListTile(leading: Icon(Icons.person_outline), title: Text('Profil saya'))),
+              if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
+              if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),
+              if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
+              if (approved && isAdmin) const PopupMenuItem(value: 'admin', child: ListTile(leading: Icon(Icons.admin_panel_settings_outlined), title: Text('Admin FAM'))),
+              const PopupMenuDivider(),
+              PopupMenuItem(value: 'logout', enabled: !busy, child: const ListTile(leading: Icon(Icons.logout), title: Text('Keluar'))),
+            ],
+          )
         ]),
         body: Builder(builder: (context) {
           final items = <Widget>[
@@ -1457,7 +1490,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (moreSaved) TextButton(onPressed: busy ? null : () => run(() => loadSaved(append:true)), child: const Text('Muat berikutnya')),
               ],
               if (approved && tab == 5) ...[
-                heading('Cari postingan', 'JELAJAHI FAM'),
+                heading('Pencarian', 'JELAJAHI FAM'),
+                searchModeSelector(),
                 if (!desktop && !legacyBackend) trendingPanel(),
                 TextField(controller: postSearchEditor, onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
                 TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
@@ -1466,6 +1500,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
+                searchModeSelector(),
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
                 for (final d in directory) Card(child: ListTile(
