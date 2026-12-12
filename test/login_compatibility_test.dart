@@ -13,9 +13,13 @@ const userId = '20000000-0000-4000-8000-000000000001';
 const authorId = '20000000-0000-4000-8000-000000000002';
 const schoolId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
 const postId = '30000000-0000-4000-8000-000000000001';
+const commentId = '40000000-0000-4000-8000-000000000001';
 
 void main() {
   final requests = <Uri>[];
+  final comments = <Map<String, dynamic>>[];
+  var liked = false;
+  String? readAt;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +34,11 @@ void main() {
       'id': postId, 'school_id': schoolId, 'author_id': authorId,
       'body': 'Postingan dari skema lama', 'created_at': now.toIso8601String(),
     };
+    comments.add({
+      'id': commentId, 'author_id': authorId, 'post_id': postId,
+      'body': 'Komentar pada notifikasi', 'created_at': now.toIso8601String(),
+      'parent_id': null,
+    });
     await Supabase.initialize(
       url: 'https://example.invalid',
       anonKey: 'test-publishable-key',
@@ -72,15 +81,32 @@ void main() {
             if (select.contains('post_comments(count)')) {
               return json([{
                 'id': postId,
-                'post_comments': [{'count': 1}],
-                'post_likes': [{'count': 0}],
-                'viewer_likes': [],
+                'post_comments': [{'count': comments.length}],
+                'post_likes': [{'count': liked ? 1 : 0}],
+                'viewer_likes': [if (liked) {'user_id': userId}],
                 'post_bookmarks': [],
               }]);
             }
-            return json([post]);
+            return json(request.url.queryParameters['id'] == 'eq.$postId' ? post : [post]);
           case '/rest/v1/reply_notifications':
-            return json([]);
+            if (request.method == 'PATCH') {
+              readAt = (jsonDecode(request.body) as Map)['read_at'] as String;
+              return http.Response('', 204, request: request);
+            }
+            return json([{'comment_id': commentId, 'read_at': readAt, 'post_comments': comments.first}]);
+          case '/rest/v1/post_likes':
+            liked = request.method == 'POST';
+            return http.Response('', 204, request: request);
+          case '/rest/v1/post_comments':
+            if (request.method == 'POST') {
+              comments.insert(1, {
+                ...(jsonDecode(request.body) as Map<String, dynamic>),
+                'id': '40000000-0000-4000-8000-000000000002',
+                'author_id': userId, 'created_at': now.toIso8601String(),
+              });
+              return http.Response('', 204, request: request);
+            }
+            return json(comments);
           case '/rest/v1/rpc/fam_is_admin':
             return json(false);
           case '/storage/v1/object/sign/fam-avatars':
@@ -135,4 +161,63 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+  testWidgets('notification detail remains interactive and refreshes in place', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Notifikasi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alumni penulis uji membalas percakapan Anda'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(readAt, isNotNull);
+    final detail = find.byType(Dialog);
+    final like = find.descendant(of: detail, matching: find.byTooltip('Suka'));
+    expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite_border)), findsOneWidget);
+    await tester.tap(like);
+    await tester.pumpAndSettle();
+    expect(liked, isTrue);
+    expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite)), findsOneWidget);
+
+    await tester.tap(find.text('Sembunyikan komentar'));
+    await tester.pumpAndSettle();
+    final comment = find.descendant(
+      of: detail, matching: find.text('Komentar pada notifikasi', findRichText: true),
+    );
+    expect(comment, findsNothing);
+    await tester.tap(find.text('Lihat 1 komentar'));
+    await tester.pumpAndSettle();
+    expect(comment, findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Balas'));
+    await tester.pumpAndSettle();
+    final editor = find.widgetWithText(TextField, 'Posting balasan Anda');
+    await tester.enterText(editor, 'Balasan uji');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Balas'));
+    await tester.pumpAndSettle();
+    expect(comments.last['parent_id'], commentId);
+    expect(find.text('Balasan uji', findRichText: true), findsOneWidget);
+    expect(find.text('Detail postingan'), findsOneWidget);
+
+    await tester.binding.setSurfaceSize(const Size(390, 760));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    expect(find.text('Alumni penulis uji membalas percakapan Anda'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
 }

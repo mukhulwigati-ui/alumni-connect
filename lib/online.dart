@@ -307,33 +307,109 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() { notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
-  Future<void> openNotification(Map<String,dynamic> n, {bool mention = false}) async {
+  final postDetailChanges = ChangeNotifier();
+  Map<String, dynamic>? notificationPost;
+
+  void updatePostDetail(VoidCallback change) {
+    setState(change);
+    postDetailChanges.notifyListeners();
+  }
+
+  Future<void> openNotification(Map<String, dynamic> n, {bool mention = false}) async {
     final uid = db.auth.currentUser?.id;
-    if (uid == null) return;
+    final sid = school;
+    if (uid == null || sid == null || busy) return;
+
+    Map<String, dynamic>? loadedPost;
     await run(() async {
-      final c = n['post_comments'];
-      final p = await db.from('posts').select(activePostFields).eq('id', mention ? n['post_id'] : c['post_id']).eq('school_id',school!).single();
+      final postId = mention ? n['post_id'] : n['post_comments']['post_id'];
+      final p = await db.from('posts').select(activePostFields)
+          .eq('id', postId).eq('school_id', sid).single();
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
       notificationComment = null;
       await Future.wait([
         loadInteractions([p]),
         loadComments(p['id'] as String, firstCommentId: n['comment_id'] as String?),
       ]);
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
       final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
       if (mention) {
         await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
       } else {
-        await db.from('reply_notifications').update(readAt).eq('recipient_id', uid).eq('comment_id', n['comment_id']);
+        await db.from('reply_notifications').update(readAt)
+            .eq('recipient_id', uid).eq('comment_id', n['comment_id']);
       }
-      if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { expanded.add(p['id'].toString()); for (final v in feedComments[p['id'].toString()] ?? []) { if (v['parent_id'] != null) expandedReplies.add(v['parent_id'].toString()); } });
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      setState(() {
+        expanded.add(p['id'] as String);
+        for (final comment in feedComments[p['id']] ?? []) {
+          if (comment['parent_id'] != null) expandedReplies.add(comment['parent_id'] as String);
+        }
+      });
+      loadedPost = p;
       await loadNotifications();
-      if (mounted && db.auth.currentUser?.id == uid) await showDialog<void>(context:context,builder:(ctx)=>Dialog(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:600),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Align(alignment:Alignment.centerLeft,child:IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))),
-        if (notificationComment != null) ListTile(
-          title: Text(feedNames[notificationComment!['author_id']] ?? 'Alumni'),
-          subtitle: mentionText(notificationComment!['body'].toString()),
-        ),
-        feedCard(p)])))));
     });
+
+    final p = loadedPost;
+    if (p == null || !mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    notificationPost = p;
+    final target = notificationComment;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: SizedBox(
+          width: 600,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                leading: IconButton(
+                  tooltip: 'Tutup detail postingan',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close),
+                ),
+                title: const Text('Detail postingan'),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: StreamBuilder<AuthState>(
+                    stream: db.auth.onAuthStateChange,
+                    builder: (context, snapshot) => ListenableBuilder(
+                      listenable: postDetailChanges,
+                      builder: (context, child) {
+                        if (!identical(notificationPost, p) ||
+                            db.auth.currentUser?.id != uid || school != sid) {
+                          return const ListTile(title: Text('Postingan tidak tersedia.'));
+                        }
+                        return Column(
+                          children: [
+                            if (busy) const LinearProgressIndicator(),
+                            if (message.isNotEmpty) ListTile(
+                              title: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                            ),
+                            if (target != null && !(feedComments[p['id']] ?? []).any((c) => c['id'] == target['id']))
+                              ListTile(
+                                title: Text(feedNames[target['author_id']] ?? 'Alumni'),
+                                subtitle: mentionText(target['body'].toString()),
+                              ),
+                            feedCard(p),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (identical(notificationPost, p)) notificationPost = null;
   }
   StreamSubscription<void>? pushTap;
   StreamSubscription<void>? pushForeground;
@@ -363,6 +439,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     notificationTimer?.cancel();
     viewTimer?.cancel();
     commentViewTimer?.cancel();
+    postDetailChanges.dispose();
     composerFocus.dispose();
     email.dispose();
     password.dispose();
@@ -377,7 +454,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
-    setState(() { busy = true; message = ''; });
+    updatePostDetail(() { busy = true; message = ''; });
     try {
       await action();
     } on StorageException catch (e) {
@@ -389,7 +466,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     } catch (_) {
       if (mounted) setState(() => message = 'Operasi gagal. Periksa koneksi dan izin akses.');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) updatePostDetail(() => busy = false);
     }
   }
 
@@ -400,6 +477,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void clearAccount() {
+    notificationPost = null;
     notificationTimer?.cancel();
     notificationTimer = null;
     pendingInbox = false;
@@ -669,7 +747,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> toggleComments(String id) async {
     if (expanded.contains(id)) {
-      setState(() => expanded.remove(id));
+      updatePostDetail(() => expanded.remove(id));
     } else {
       await run(() async {
         await loadComments(id);
@@ -774,7 +852,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       final rows = await db.rpc('fam_record_comment_views', params: {'ids': batch}) as List;
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() {
+      updatePostDetail(() {
         recordedCommentViews.addAll(batch);
         for (final row in rows) {
           commentViewCounts[row['comment_id'] as String] = (row['view_count'] as num).toInt();
@@ -798,7 +876,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
         mentionText(c['body'].toString()),
         Row(children: [TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')), if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null)]),
-        if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
+        if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))])),
       if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p, reply, children, depth: depth + 1),
     ]));
@@ -833,6 +911,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       await db.rpc('fam_manage_post',params:{'pid':p['id'],'action':action,'new_body':edit?body.trim():null});
       if (!mounted) return;
       setState(() {
+        if (edit) {
+          p['body'] = body.trim();
+        } else if (notificationPost?['id'] == p['id']) {
+          notificationPost = null;
+        }
         for(final list in [posts,savedPosts,foundPosts]) {
           if(edit) {
             for(final row in list.where((v)=>v['id']==p['id'])) { row['body']=body.trim(); }
@@ -865,6 +948,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       } on PostgrestException catch (error) {
         if (error.code != '23505') rethrow;
       }
+      if (notificationPost?['author_id'] == target) notificationPost = null;
       await load();
       if (tab == 4) await loadSaved();
       if (tab == 5) await searchPosts();
@@ -1024,7 +1108,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       final rows = await db.rpc('fam_record_post_views', params: {'ids': batch}) as List;
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() {
+      updatePostDetail(() {
         recordedViews.addAll(batch);
         for (final row in rows) {
           viewCounts[row['post_id'] as String] = (row['view_count'] as num).toInt();
