@@ -1,4 +1,5 @@
 import 'push.dart';
+import 'fam_bulletin.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -70,6 +71,14 @@ class _OnlineHomeState extends State<OnlineHome> {
       try { allowed = await db.rpc('fam_is_admin',params:{'sid':sid}) == true; } catch (_) {}
     }
     if (mounted && db.auth.currentUser?.id == uid && school == sid) setState(() => isAdmin = allowed);
+  }
+
+  Future<void> openAnnouncements() async {
+    final sid = school;
+    if (sid == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FamBulletinPage(sid: sid, isAdmin: isAdmin),
+    ));
   }
 
   Future<void> openAdmin() async {
@@ -859,6 +868,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi'),(Icons.bookmark_border,'Tersimpan'),(Icons.search,'Cari')].indexed)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => selectTab(item.$1))),
+        ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), onTap: openAnnouncements),
         if (isAdmin) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Admin FAM'), onTap: openAdmin),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
@@ -998,6 +1008,8 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
+                if (!desktop) ListTile(leading: const Icon(Icons.campaign_outlined),
+                  title: const Text('Pengumuman FAM'), onTap: openAnnouncements),
                 Container(color: Colors.white, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),
