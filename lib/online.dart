@@ -20,6 +20,8 @@ class OnlineHome extends StatefulWidget {
 class _OnlineHomeState extends State<OnlineHome> {
   final email = TextEditingController();
   final password = TextEditingController();
+  bool showPassword = false;
+  bool legacyBackend = false;
   final name = TextEditingController();
   final post = TextEditingController();
   final year = TextEditingController();
@@ -30,8 +32,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool moreDirectory = false;
   static const pageSize = 30;
 
-  Future<List<Map<String, dynamic>>> directoryPage(String id, int offset) async {
-    var q = db.from('memberships').select('user_id,display_name,graduation_year,city,profession,mention_handle').eq('school_id', id).eq('status', 'approved');
+  Future<List<Map<String, dynamic>>> directoryPage(String id, int offset, {bool? legacy}) async {
+    const fields = 'user_id,display_name,graduation_year,city,profession';
+    final columns = (legacy ?? legacyBackend) ? fields : '$fields,mention_handle';
+    var q = db.from('memberships').select(columns).eq('school_id', id).eq('status', 'approved');
     final term = activeSearch.trim();
     if (term.isNotEmpty) {
       final safe = term.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
@@ -104,7 +108,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     if (uid == null || school == null) return;
     final offset = append ? savedOffset : 0;
-    final rows = await db.from('post_bookmarks').select('post_id,posts!inner($postFields)').eq('user_id',uid).eq('posts.school_id',school!).order('created_at',ascending:false).order('post_id').range(offset,offset+19);
+    final rows = await db.from('post_bookmarks').select('post_id,posts!inner($activePostFields)').eq('user_id',uid).eq('posts.school_id',school!).order('created_at',ascending:false).order('post_id').range(offset,offset+19);
     final values = rows.map((r) => Map<String,dynamic>.from(r['posts'] as Map)).toList();
     await loadInteractions(values);
     if (!mounted || db.auth.currentUser?.id != uid) return;
@@ -132,8 +136,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final hashtag = RegExp(r'^#([\p{L}\p{N}_]{1,64})$', unicode: true).firstMatch(activePostSearch);
     final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
     if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
-    var q = db.from('posts').select(postFields).eq('school_id', school!);
-    q = hashtag == null ? q.ilike('body', '%$term%') : q.contains('hashtags', [hashtag[1]!.toLowerCase()]);
+    var q = db.from('posts').select(activePostFields).eq('school_id', school!);
+    q = hashtag == null || legacyBackend ? q.ilike('body', '%$term%') : q.contains('hashtags', [hashtag[1]!.toLowerCase()]);
     if (append && foundPosts.isNotEmpty) {
       final last = foundPosts.last;
       q = q.or('created_at.lt.${last['created_at']},and(created_at.eq.${last['created_at']},id.lt.${last['id']})');
@@ -147,7 +151,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   void selectTab(int value) {
     setState(() => tab = value);
     if (value == 4) run(() => loadSaved());
-    if (value == 5) run(loadTrending);
+    if (value == 5 && !legacyBackend) run(loadTrending);
   }
 
   Future<void> loadTrending() async {
@@ -182,14 +186,17 @@ class _OnlineHomeState extends State<OnlineHome> {
     ),
   );
 
+  static const legacyPostFields = 'id,body,created_at,author_id,school_id';
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,photo_attached,'
       'original:original_post(id,body,author_id,photo_attached)';
+  String get activePostFields => legacyBackend ? legacyPostFields : postFields;
   static const feedPageSize = 20;
   bool moreFeed = false;
   bool feedLoading = false;
   bool feedError = false;
-  Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor}) async {
-    var q = db.from('posts').select(postFields).eq('school_id', id);
+  Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor, bool? legacy}) async {
+    final fields = (legacy ?? legacyBackend) ? legacyPostFields : postFields;
+    var q = db.from('posts').select(fields).eq('school_id', id);
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
@@ -233,7 +240,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
-      final mentions = await db.from('alumni_mentions').select('id,actor_id,post_id,comment_id,read_at,created_at')
+      final mentions = legacyBackend ? <Map<String, dynamic>>[] : await db.from('alumni_mentions').select('id,actor_id,post_id,comment_id,read_at,created_at')
           .order('read_at', nullsFirst: true).order('created_at', ascending: false).limit(100);
       final ids = {
         for (final n in rows) n['post_comments']['author_id'].toString(),
@@ -249,7 +256,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (uid == null) return;
     await run(() async {
       final c = n['post_comments'];
-      final p = await db.from('posts').select(postFields).eq('id', mention ? n['post_id'] : c['post_id']).eq('school_id',school!).single();
+      final p = await db.from('posts').select(activePostFields).eq('id', mention ? n['post_id'] : c['post_id']).eq('school_id',school!).single();
       notificationComment = null;
       await Future.wait([
         loadInteractions([p]),
@@ -383,6 +390,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     isAdmin = false;
     tab = 0;
     password.clear();
+    showPassword = false;
+    legacyBackend = false;
   }
 
   Future<void> load() async {
@@ -396,11 +405,26 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (!mounted || db.auth.currentUser?.id != uid) return;
     final next = s.any((r) => r['id'] == famId) ? famId : null;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
-    final [d, p] = approved
-        ? await Future.wait([directoryPage(next!, 0), feedPage(next)])
-        : [<Map<String, dynamic>>[], <Map<String, dynamic>>[]];
+    var useLegacy = false;
+    var d = <Map<String, dynamic>>[];
+    var p = <Map<String, dynamic>>[];
+    if (approved) {
+      final schoolId = next!;
+      Future<List<List<Map<String, dynamic>>>> pages(bool legacy) => Future.wait([
+        directoryPage(schoolId, 0, legacy: legacy),
+        feedPage(schoolId, legacy: legacy),
+      ]);
+      try {
+        [d, p] = await pages(false);
+      } on PostgrestException catch (error) {
+        if (!{'42703', 'PGRST204', 'PGRST200'}.contains(error.code)) rethrow;
+        useLegacy = true;
+        [d, p] = await pages(true);
+      }
+    }
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; });
+    setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy;
+      showPassword = false; password.clear(); });
     if (!approved) {
       notificationTimer?.cancel();
       notificationTimer = null;
@@ -418,7 +442,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       checkAdmin(next, uid),
       loadNotifications(),
       loadInteractions(p),
-      loadTrending(),
+      if (!useLegacy) loadTrending(),
       loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
     ]);
   }
@@ -513,16 +537,32 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     final ids = rows.map((p) => p['id'] as String).toList();
     if (uid == null || ids.isEmpty) return;
-    final result = await db.rpc('fam_post_metrics', params: {'ids': ids}) as List;
+    final result = legacyBackend ? await loadLegacyMetrics(ids, uid)
+        : (await db.rpc('fam_post_metrics', params: {'ids': ids}) as List).cast<Map<String, dynamic>>();
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() {
       savedIds.removeAll(ids);
-      for (final row in result.cast<Map<String, dynamic>>()) {
+      for (final row in result) {
         final id = row['post_id'] as String;
         feedMetrics[id] = row;
         if (row['bookmarked'] == true) savedIds.add(id);
       }
     });
+  }
+
+  Future<List<Map<String, dynamic>>> loadLegacyMetrics(List<String> ids, String uid) async {
+    final rows = await db.from('posts').select(
+      'id,post_comments(count),post_likes(count),viewer_likes:post_likes(user_id),post_bookmarks(user_id)',
+    ).inFilter('id', ids).eq('viewer_likes.user_id', uid).eq('post_bookmarks.user_id', uid);
+    return [
+      for (final row in rows) {
+        'post_id': row['id'],
+        'comments': (row['post_comments'] as List).firstOrNull?['count'] ?? 0,
+        'likes': (row['post_likes'] as List).firstOrNull?['count'] ?? 0,
+        'liked': (row['viewer_likes'] as List).isNotEmpty,
+        'bookmarked': (row['post_bookmarks'] as List).isNotEmpty,
+      },
+    ];
   }
 
   Future<void> loadInteractions(List<Map<String, dynamic>> rows) async {
@@ -533,7 +573,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       for (final p in rows)
         if (p['original'] != null) p['original']['author_id'] as String,
     ]),
-    loadPollResults(rows),
+    if (!legacyBackend) loadPollResults(rows),
     ]);
   }
 
@@ -630,7 +670,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
+          if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
             onPressed: () async {
               await insertMention(replyDraft, 4000);
               if (ctx.mounted) update(() => draft = replyDraft.text);
@@ -861,7 +901,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void queueView(String id) {
-    if (!mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (legacyBackend || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (viewDay != today) {
       recordedViews.clear();
@@ -924,8 +964,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         }
       },itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) ...[
         const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),
-        const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
-        const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
+        if (!legacyBackend) const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
+        if (!legacyBackend) const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
       ],
       if (PostPhotoClient.enabled && uid == db.auth.currentUser?.id &&
           p['is_repost'] != true && p['photo_attached'] != true)
@@ -941,9 +981,9 @@ class _OnlineHomeState extends State<OnlineHome> {
         originalPost(p['original'] as Map<String, dynamic>?),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '$totalComments', 'Balas postingan', busy ? null : () => writeComment(p)),
-        actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
+        if (!legacyBackend) actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null ? null:()=>run(()=>toggleLike(p)), active:liked),
-        actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
+        if (!legacyBackend) actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
           final original = p['original'] as Map<String, dynamic>?;
@@ -1137,8 +1177,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi'),(Icons.bookmark_border,'Tersimpan'),(Icons.search,'Cari')].indexed)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => selectTab(item.$1))),
-        ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
-        ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
+        if (!legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
+        if (!legacyBackend) ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
         if (isAdmin) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Admin FAM'), onTap: openAdmin),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
@@ -1156,7 +1196,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       SizedBox(width: 340, child: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(key: const ValueKey('desktop-search'), onChanged: (v) => search = v, onSubmitted: (_) { setState(() => tab = 1); run(() => refreshDirectory()); }, decoration: InputDecoration(hintText: 'Cari alumni', filled: true, fillColor: const Color(0xFFF5F7F7), border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none), prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(tooltip:'Cari', icon:const Icon(Icons.arrow_forward), onPressed: () { setState(() => tab = 1); run(() => refreshDirectory()); }))),
         const SizedBox(height: 16),
-        trendingPanel(),
+        if (!legacyBackend) trendingPanel(),
         Card(elevation: 0, color: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFEFF3F4))), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Kenali alumni', style: TextStyle(fontSize: 19,fontWeight: FontWeight.bold)),
           for (final d in directory.where((d) => d['user_id'] != uid).take(5))
@@ -1215,7 +1255,23 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: Colors.red))),
       TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: InputDecoration(labelText: 'Email', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
       const SizedBox(height: 14),
-      TextField(controller: password, obscureText: true, autofillHints: const [AutofillHints.password], onSubmitted: (_) { if (!busy) authenticate(false); }, decoration: InputDecoration(labelText: 'Kata sandi', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+      TextField(
+        controller: password,
+        obscureText: !showPassword,
+        autocorrect: false,
+        enableSuggestions: false,
+        autofillHints: const [AutofillHints.password],
+        onSubmitted: (_) { if (!busy) authenticate(false); },
+        decoration: InputDecoration(
+          labelText: 'Kata sandi',
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          suffixIcon: IconButton(
+            tooltip: showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi',
+            onPressed: () => setState(() => showPassword = !showPassword),
+            icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+          ),
+        ),
+      ),
       const SizedBox(height: 20),
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 24),
@@ -1273,9 +1329,9 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
-                if (!desktop) ListTile(leading: const Icon(Icons.campaign_outlined),
+                if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
-                if (!desktop) ListTile(leading: const Icon(Icons.event_outlined),
+                if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.event_outlined),
                   title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
                 Container(color: Colors.white, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
@@ -1293,9 +1349,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                       ),
                     const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
-                      IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
+                      if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
                         onPressed: busy ? null : () => insertMention(post, 2000)),
-                      IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
+                      if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
                         onPressed: busy ? null : editPoll),
                       Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       const Spacer(),
@@ -1327,7 +1383,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 5) ...[
                 heading('Cari postingan', 'JELAJAHI FAM'),
-                if (!desktop) trendingPanel(),
+                if (!desktop && !legacyBackend) trendingPanel(),
                 TextField(controller: postSearchEditor, onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
                 TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
                 for (final p in foundPosts) feedCard(p),
@@ -1338,13 +1394,13 @@ class _OnlineHomeState extends State<OnlineHome> {
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
                 for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  trailing: d['user_id'] == user.id ? null : PopupMenuButton<String>(
+                  trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
                     enabled: !busy, onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
                     itemBuilder: (_) => const [
                       PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
                       PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
                     ]),
-                  subtitle: Text(['@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
+                  subtitle: Text([if (!legacyBackend) '@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 3) ...[
@@ -1368,7 +1424,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 2) ...[
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
-                ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Blokir dan mute'),
+                if (!legacyBackend) ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Blokir dan mute'),
                   onTap: busy ? null : openMemberPreferences),
                 Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
