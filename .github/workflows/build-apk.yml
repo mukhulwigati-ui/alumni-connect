@@ -46,9 +46,11 @@ jobs:
         run: flutter analyze lib
 
       - name: Build installable APK
+        env:
+          MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --split-per-abi; then
+            if flutter build apk --release --split-per-abi --dart-define="MEDIA_API_URL=$MEDIA_API_URL"; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then

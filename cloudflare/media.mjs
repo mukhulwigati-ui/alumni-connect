@@ -1,0 +1,202 @@
+const maxBytes = 2 * 1024 * 1024;
+const photoPath = /^\/media\/photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const contentTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function error(status, code) {
+  return Response.json({ error: code }, { status });
+}
+
+function validSize(width, height) {
+  return width > 0 && height > 0 && width <= 4096 && height <= 4096;
+}
+
+function jpegSize(bytes, view) {
+  for (let offset = 2; offset + 4 <= bytes.length;) {
+    if (bytes[offset++] !== 255) return false;
+    while (bytes[offset] === 255) offset++;
+    const marker = bytes[offset++];
+    if (marker === 218 || marker === 217 || offset + 2 > bytes.length) return false;
+    const length = view.getUint16(offset);
+    if (length < 2 || offset + length > bytes.length) return false;
+    if ([192, 193, 194].includes(marker)) {
+      return length >= 8 && validSize(view.getUint16(offset + 5), view.getUint16(offset + 3));
+    }
+    offset += length;
+  }
+  return false;
+}
+
+function validPhoto(bytes, type) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const match = (offset, signature) => signature.every((value, index) => bytes[offset + index] === value);
+  switch (type) {
+    case 'image/jpeg':
+      return bytes.length > 4 && match(0, [0xff, 0xd8, 0xff]) &&
+        match(bytes.length - 2, [0xff, 0xd9]) && jpegSize(bytes, view);
+    case 'image/png':
+      return bytes.length >= 45 && match(0, [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])
+        && match(bytes.length - 12, [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+        && validSize(view.getUint32(16), view.getUint32(20));
+    case 'image/webp': {
+      if (bytes.length < 30 || !match(0, [82, 73, 70, 70]) || !match(8, [87, 69, 66, 80]) ||
+          view.getUint32(4, true) !== bytes.length - 8) return false;
+      if (match(12, [86, 80, 56, 32]) && match(23, [157, 1, 42])) {
+        return validSize(view.getUint16(26, true) & 16383, view.getUint16(28, true) & 16383);
+      }
+      if (match(12, [86, 80, 56, 76]) && bytes[20] === 47) {
+        const dimensions = view.getUint32(21, true);
+        return validSize(1 + (dimensions & 16383), 1 + ((dimensions >>> 14) & 16383));
+      }
+      if (match(12, [86, 80, 56, 88]) && (bytes[20] & 2) === 0) {
+        const dimension = offset => 1 + bytes[offset] + bytes[offset + 1] * 256 + bytes[offset + 2] * 65536;
+        return validSize(dimension(24), dimension(27));
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+async function readPhoto(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function settings(env) {
+  if (!env.MEDIA_BUCKET || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) return null;
+  let url;
+  try { url = new URL(env.SUPABASE_URL); } catch { return null; }
+  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) return null;
+  return url;
+}
+
+export function uploadEnabled(env) {
+  return env.MEDIA_UPLOADS === 'true' && settings(env) !== null;
+}
+
+async function servePhoto(request, env, db, postId) {
+  const upload = request.method === 'PUT';
+  const authorization = request.headers.get('Authorization');
+  if (!authorization || !/^Bearer \S+$/i.test(authorization)) return error(401, 'sign_in_required');
+  if (upload && env.MEDIA_UPLOADS !== 'true') return error(503, 'uploads_disabled');
+
+  const headers = { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization };
+  const userResponse = await fetch(new URL('/auth/v1/user', db), { headers });
+  if (userResponse.status === 401 || userResponse.status === 403) return error(401, 'sign_in_required');
+  if (!userResponse.ok) return error(503, 'auth_unavailable');
+  const user = await userResponse.json();
+
+  // Use the caller's JWT and the public client key so PostgREST enforces posts RLS.
+  const lookup = new URL('/rest/v1/posts', db);
+  lookup.search = new URLSearchParams({
+    select: 'id,author_id,is_repost,photo_attached', id: `eq.${postId}`, limit: '1',
+  });
+  const postResponse = await fetch(lookup, { headers });
+  if (!postResponse.ok) return error(503, 'post_lookup_unavailable');
+  const [post] = await postResponse.json();
+  if (!post) return error(404, 'photo_unavailable');
+  const key = `posts/${post.id}/photo`;
+
+  if (!upload) {
+    if (!post.photo_attached) return error(404, 'photo_unavailable');
+    const photo = await env.MEDIA_BUCKET.get(key);
+    if (!photo || !contentTypes.has(photo.httpMetadata?.contentType)) return error(404, 'photo_unavailable');
+    return new Response(photo.body, {
+      headers: {
+        'Content-Type': photo.httpMetadata.contentType,
+        'Content-Length': String(photo.size),
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  if (post.author_id !== user.id || post.is_repost) return error(403, 'not_post_author');
+  const type = request.headers.get('Content-Type')?.toLowerCase();
+  if (!contentTypes.has(type)) return error(415, 'unsupported_photo_type');
+  if (Number(request.headers.get('Content-Length')) > maxBytes) return error(413, 'photo_too_large');
+  const bytes = await readPhoto(request);
+  if (bytes === null) return error(413, 'photo_too_large');
+  if (!validPhoto(bytes, type)) return error(415, 'invalid_photo');
+
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    value => value.toString(16).padStart(2, '0')).join('');
+  const stored = await env.MEDIA_BUCKET.put(key, bytes, {
+    onlyIf: { etagDoesNotMatch: '*' },
+    httpMetadata: { contentType: type },
+    customMetadata: { sha256: hash },
+  });
+  if (!stored) {
+    const existing = await env.MEDIA_BUCKET.head(key);
+    if (!existing || existing.customMetadata?.sha256 !== hash) {
+      return error(409, 'different_photo_exists');
+    }
+  }
+  // Attach the existing object after retrying a request whose response or DB update was interrupted.
+  const update = new URL('/rest/v1/posts', db);
+  update.search = new URLSearchParams({ id: `eq.${post.id}`, select: 'id' });
+  const response = await fetch(update, {
+    method: 'PATCH',
+    headers: { ...headers, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify({ photo_attached: true }),
+  });
+  if (!response.ok || (await response.json()).length !== 1) return error(503, 'photo_attachment_pending');
+  return Response.json({ attached: true, created: stored !== null }, { status: stored ? 201 : 200 });
+}
+
+export async function handleMedia(request, env) {
+  const path = new URL(request.url).pathname;
+  if (path !== '/media/health' && !path.startsWith('/media/photos/')) return null;
+  const origin = request.headers.get('Origin');
+  const origins = (env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim());
+  if (origin && !origins.includes(origin)) return error(403, 'origin_denied');
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin' };
+  if (origin) headers['Access-Control-Allow-Origin'] = origin;
+  let response;
+  try {
+    const db = settings(env);
+    if (path === '/media/health' && request.method === 'GET') {
+      response = Response.json({ upload_enabled: uploadEnabled(env) });
+    } else if (request.method === 'OPTIONS') {
+      headers['Access-Control-Allow-Methods'] = 'GET, PUT, OPTIONS';
+      headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
+      response = new Response(null, { status: 204 });
+    } else {
+      const match = photoPath.exec(path);
+      if (!match) response = error(404, 'photo_unavailable');
+      else if (!['GET', 'PUT'].includes(request.method)) response = error(405, 'method_not_allowed');
+      else if (!db) response = error(503, 'media_unavailable');
+      else response = await servePhoto(request, env, db, match[1]);
+    }
+  } catch {
+    response = error(503, 'media_unavailable');
+  }
+  for (const [name, value] of Object.entries(headers)) {
+    if (!response.headers.has(name)) response.headers.set(name, value);
+  }
+  return response;
+}

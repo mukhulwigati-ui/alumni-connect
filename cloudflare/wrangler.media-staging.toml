@@ -1,0 +1,12 @@
+name = "fam-media-staging"
+main = "media-worker.mjs"
+compatibility_date = "2026-12-11"
+workers_dev = true
+
+[vars]
+MEDIA_UPLOADS = "false"
+MEDIA_ALLOWED_ORIGINS = "http://localhost:8080,http://127.0.0.1:8080"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "fam-media-staging"

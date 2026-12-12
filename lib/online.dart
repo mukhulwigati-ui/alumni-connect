@@ -1,3 +1,4 @@
+import 'post_photo.dart';
 import 'push.dart';
 import 'fam_bulletin.dart';
 import 'dart:async';
@@ -181,8 +182,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     ),
   );
 
-  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,'
-      'original:original_post(id,body,author_id)';
+  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,photo_attached,'
+      'original:original_post(id,body,author_id,photo_attached)';
   static const feedPageSize = 20;
   bool moreFeed = false;
   bool feedLoading = false;
@@ -839,6 +840,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         Text(feedNames[original['author_id']] ?? 'Alumni',
           style: const TextStyle(fontWeight: FontWeight.w700)),
         Text(original['body'].toString(), maxLines: 8, overflow: TextOverflow.ellipsis),
+        if (PostPhotoClient.enabled && original['photo_attached'] == true)
+          PostPhoto(id: original['id'] as String, readToken: () => db.auth.currentSession?.accessToken),
       ],
     ),
   );
@@ -914,6 +917,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
+          case 'photo': run(() => attachPostPhoto(p));
           case 'block':
           case 'mute': setMemberPreference(uid, label, v);
           default: managePost(p, v);
@@ -922,10 +926,16 @@ class _OnlineHomeState extends State<OnlineHome> {
         const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),
         const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
         const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
-      ],if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      ],
+      if (PostPhotoClient.enabled && uid == db.auth.currentUser?.id &&
+          p['is_repost'] != true && p['photo_attached'] != true)
+        const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
+      if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
       if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
+      if (PostPhotoClient.enabled && p['photo_attached'] == true)
+        PostPhoto(key: ValueKey(id), id: id, readToken: () => db.auth.currentSession?.accessToken),
       if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
         originalPost(p['original'] as Map<String, dynamic>?),
@@ -1027,6 +1037,49 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() { members = members.map((r) => r['school_id'] == sid && r['user_id'] == uid ? updated : r).toList(); });
       await load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil berhasil diperbarui.')));
+    });
+  }
+
+  Future<void> attachPostPhoto(Map<String, dynamic> postRow) async {
+    final user = db.auth.currentUser?.id;
+    final postId = postRow['id'] as String;
+    if (user == null || postRow['author_id'] != user) return;
+    final photo = await ImagePicker().pickImage(
+      source: ImageSource.gallery, maxWidth: 1280, maxHeight: 1280, imageQuality: 85,
+    );
+    if (photo == null || !mounted || db.auth.currentUser?.id != user) return;
+    if (await photo.length() > PostPhotoClient.maxBytes) {
+      if (mounted) setState(() => message = 'Foto maksimal 2 MB.');
+      return;
+    }
+    final bytes = await photo.readAsBytes();
+    final type = PostPhotoClient.mime(bytes);
+    if (type == null) {
+      if (mounted) setState(() => message = 'Gunakan foto JPG, PNG, atau WebP.');
+      return;
+    }
+    final session = db.auth.currentSession;
+    if (!mounted || session == null || session.user.id != user) return;
+    final status = await PostPhotoClient.put(postId, session.accessToken, bytes, type);
+    if (!mounted || db.auth.currentUser?.id != user) return;
+    if (status == 200 || status == 201) {
+      setState(() {
+        postRow['photo_attached'] = true;
+        for (final list in [posts, savedPosts, foundPosts]) {
+          for (final row in list.where((row) => row['id'] == postId)) {
+            row['photo_attached'] = true;
+          }
+        }
+      });
+      return;
+    }
+    setState(() => message = switch (status) {
+      401 => 'Sesi berakhir. Silakan masuk kembali.',
+      403 || 404 => 'Postingan ini tidak dapat menerima foto.',
+      409 => 'Foto lain sudah tersimpan. Muat ulang postingan.',
+      413 => 'Foto maksimal 2 MB.',
+      415 => 'Foto tidak valid. Gunakan JPG, PNG, atau WebP.',
+      _ => 'Foto belum terpasang. Coba kembali dari menu postingan.',
     });
   }
 

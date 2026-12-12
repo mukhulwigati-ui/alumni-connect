@@ -38,5 +38,6 @@ jobs:
         with:
           node-version: '22'
       - run: supabase/tests/run-postgres.sh
-      - run: supabase/tests/run-postgrest.sh
+      - run: npm ci --prefix cloudflare
+      - run: supabase/tests/run-postgrest.sh --media
       - run: node --test test/push_payload_test.mjs

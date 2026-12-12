@@ -41,3 +41,7 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 python3 supabase/tests/postgrest.py "$base/"
+
+if [[ "${1:-}" == "--media" ]]; then
+  ALUMNI_TEST_POSTGREST_URL="$base" node --test cloudflare/media.test.mjs
+fi

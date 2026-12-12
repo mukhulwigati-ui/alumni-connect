@@ -1,0 +1,104 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+class PostPhotoClient {
+  static const maxBytes = 2 * 1024 * 1024;
+  static final base = Uri.tryParse(const String.fromEnvironment('MEDIA_API_URL'));
+  static bool get enabled {
+    final uri = base;
+    return uri != null &&
+        uri.host.isNotEmpty &&
+        (uri.scheme == 'https' ||
+            (uri.scheme == 'http' && ['localhost', '127.0.0.1', '10.0.2.2'].contains(uri.host)));
+  }
+
+  static Uri _photoUri(String id) => base!.resolve('/media/photos/$id');
+
+  static String? mime(Uint8List bytes) {
+    if (bytes.length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) return 'image/jpeg';
+    if (bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71) return 'image/png';
+    if (bytes.length >= 12 &&
+        String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP') return 'image/webp';
+    return null;
+  }
+
+  static Future<int> put(String id, String token, Uint8List bytes, String type) async {
+    final response = await http.put(
+      _photoUri(id),
+      headers: {'Authorization': 'Bearer $token', 'Content-Type': type},
+      body: bytes,
+    ).timeout(const Duration(seconds: 20));
+    return response.statusCode;
+  }
+
+  static Future<Uint8List> get(String id, String token) async {
+    final response = await http.get(
+      _photoUri(id),
+      headers: {'Authorization': 'Bearer $token'},
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty || response.bodyBytes.length > maxBytes) {
+      throw const FormatException('Foto tidak tersedia');
+    }
+    return response.bodyBytes;
+  }
+}
+
+class PostPhoto extends StatefulWidget {
+  const PostPhoto({super.key, required this.id, required this.readToken});
+  final String id;
+  final String? Function() readToken;
+
+  @override
+  State<PostPhoto> createState() => _PostPhotoState();
+}
+
+class _PostPhotoState extends State<PostPhoto> {
+  late Future<Uint8List> photo = load();
+
+  Future<Uint8List> load() async {
+    final token = widget.readToken();
+    if (token == null) throw const FormatException('Sesi berakhir');
+    return PostPhotoClient.get(widget.id, token);
+  }
+
+  @override
+  void didUpdateWidget(covariant PostPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) photo = load();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: photo,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton.icon(
+          onPressed: () => setState(() => photo = load()),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Foto gagal dimuat. Coba lagi'),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const AspectRatio(aspectRatio: 2, child: Center(child: CircularProgressIndicator()));
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: Image.memory(
+              snapshot.data!,
+              fit: BoxFit.contain,
+              semanticLabel: 'Foto postingan',
+              errorBuilder: (_, error, stack) => const Text('Foto tidak dapat ditampilkan'),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
