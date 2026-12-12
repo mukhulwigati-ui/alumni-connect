@@ -2777,7 +2777,22 @@ class _DesktopScrollFrame extends StatefulWidget {
   State<_DesktopScrollFrame> createState() => _DesktopScrollFrameState();
 }
 class _DesktopScrollFrameState extends State<_DesktopScrollFrame> {
-  final controller = ScrollController();
+  late final ScrollController controller = ScrollController(
+    onAttach: (_) => scheduleSync(),
+    onDetach: (_) => scheduleSync(),
+  );
+  bool attached = false;
+  bool scheduled = false;
+  void scheduleSync() {
+    if (scheduled) return;
+    scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduled = false;
+      if (!mounted) return;
+      final ready = controller.positions.length == 1;
+      if (attached != ready) setState(() => attached = ready);
+    });
+  }
   @override
   void dispose() { controller.dispose(); super.dispose(); }
   @override
@@ -2785,13 +2800,15 @@ class _DesktopScrollFrameState extends State<_DesktopScrollFrame> {
     controller: controller,
     child: RawScrollbar(
       controller: controller,
-      thumbVisibility: true,
-      interactive: true,
+      thumbVisibility: attached && controller.positions.length == 1,
+      interactive: attached && controller.positions.length == 1,
       scrollbarOrientation: ScrollbarOrientation.right,
       thickness: 8,
       radius: const Radius.circular(8),
       thumbColor: const Color(0xFFB6BCB9),
-      notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.vertical,
+      notificationPredicate: (n) => controller.positions.length == 1 &&
+        n.depth == 0 && n.metrics.axis == Axis.vertical && n.context != null &&
+        identical(Scrollable.maybeOf(n.context!)?.position, controller.position),
       child: widget.child,
     ),
   );
