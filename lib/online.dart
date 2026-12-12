@@ -519,6 +519,41 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  Future<void> setMemberPreference(String target, String label, String kind) async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (sid == null || uid == null || uid == target) return;
+    final block = kind == 'block';
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(block ? 'Blokir $label?' : 'Mute $label?'),
+      content: Text(block
+        ? 'Anda dan alumni ini tidak akan melihat postingan atau berinteraksi satu sama lain.'
+        : 'Postingan dan notifikasi dari alumni ini disembunyikan untuk Anda.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(block ? 'Blokir' : 'Mute')),
+      ],
+    ));
+    if (!mounted || confirmed != true || db.auth.currentUser?.id != uid) return;
+    await run(() async {
+      try {
+        await db.from('member_preferences').insert({'school_id': sid, 'target_id': target, 'kind': kind});
+      } on PostgrestException catch (error) {
+        if (error.code != '23505') rethrow;
+      }
+      await load();
+      if (tab == 4) await loadSaved();
+      if (tab == 5) await searchPosts();
+    });
+  }
+
+  Future<void> openMemberPreferences() async {
+    final sid = school;
+    if (sid == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MemberPreferencesPage(sid: sid)));
+    if (mounted) await run(load);
+  }
+
   Future<void> reportPost(Map<String,dynamic> p) async {
     String reason = '';
     final ok = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Laporkan postingan'),content:TextField(maxLength:500,maxLines:3,onChanged:(v)=>reason=v,decoration:const InputDecoration(labelText:'Alasan laporan')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kirim'))]));
@@ -558,7 +593,8 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> sharePost(Map<String, dynamic> p) async {
     final sid = school;
-    final target = p['is_repost'] == true ? p['original']?['id'] : p['id'];
+    final original = p['original'] as Map<String, dynamic>?;
+    final target = p['is_repost'] == true ? original?['id'] : p['id'];
     final uid = db.auth.currentUser?.id;
     if (sid == null || uid == null || target == null) return;
     final action = await showModalBottomSheet<String>(
@@ -683,7 +719,18 @@ class _OnlineHomeState extends State<OnlineHome> {
     final likes=feedLikes[id]??[];
     final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
     return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>v=='report'?reportPost(p):managePost(p,v),itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+        switch (v) {
+          case 'report': reportPost(p);
+          case 'block':
+          case 'mute': setMemberPreference(uid, label, v);
+          default: managePost(p, v);
+        }
+      },itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) ...[
+        const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),
+        const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
+        const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
+      ],if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
       if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
@@ -697,7 +744,9 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
-          await Clipboard.setData(ClipboardData(text:(p['is_repost'] == true ? p['original']?['body'] ?? '' : p['body']).toString()));
+          final original = p['original'] as Map<String, dynamic>?;
+          final text = p['is_repost'] == true ? (original?['body'] ?? '') : p['body'];
+          await Clipboard.setData(ClipboardData(text: text.toString()));
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
@@ -1009,7 +1058,14 @@ class _OnlineHomeState extends State<OnlineHome> {
                 heading('Temukan alumni', 'JARINGAN FAM'),
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(['@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
+                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  trailing: d['user_id'] == user.id ? null : PopupMenuButton<String>(
+                    enabled: !busy, onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
+                      PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
+                    ]),
+                  subtitle: Text(['@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 3) ...[
@@ -1033,6 +1089,8 @@ class _OnlineHomeState extends State<OnlineHome> {
               ],
               if (approved && tab == 2) ...[
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
+                ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Blokir dan mute'),
+                  onTap: busy ? null : openMemberPreferences),
                 Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
             ],
@@ -1055,6 +1113,62 @@ class _OnlineHomeState extends State<OnlineHome> {
         }),
       );
     },
+  );
+}
+
+class MemberPreferencesPage extends StatefulWidget {
+  const MemberPreferencesPage({super.key, required this.sid});
+  final String sid;
+
+  @override
+  State<MemberPreferencesPage> createState() => _MemberPreferencesPageState();
+}
+
+class _MemberPreferencesPageState extends State<MemberPreferencesPage> {
+  List<Map<String, dynamic>> rows = [];
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load({Map<String, dynamic>? remove}) async {
+    setState(() { loading = true; error = null; });
+    try {
+      if (remove != null) {
+        await db.from('member_preferences').delete().eq('school_id', widget.sid)
+            .eq('target_id', remove['target_id']).eq('kind', remove['kind']);
+      }
+      final data = await db.rpc('fam_member_preferences', params: {'sid': widget.sid}) as List;
+      if (mounted) setState(() => rows = data.cast<Map<String, dynamic>>());
+    } catch (_) {
+      if (mounted) setState(() => error = 'Pengaturan gagal dimuat. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Blokir dan mute'), actions: [
+      IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
+    ]),
+    body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680),
+      child: ListView(padding: const EdgeInsets.all(16), children: [
+        if (loading) const LinearProgressIndicator(),
+        if (error != null) Text(error!),
+        if (!loading && error == null && rows.isEmpty) const Text('Belum ada alumni yang diblokir atau dimute.'),
+        for (final row in rows) ListTile(
+          title: Text(row['display_name'].toString()),
+          subtitle: Text(row['kind'] == 'block' ? 'Diblokir' : 'Dimute'),
+          trailing: TextButton(onPressed: loading ? null : () => load(remove: row),
+            child: Text(row['kind'] == 'block' ? 'Buka blokir' : 'Aktifkan kembali')),
+        ),
+      ]),
+    )),
   );
 }
 
