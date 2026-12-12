@@ -16,3 +16,29 @@ jobs:
         run: |
           set -eu
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api/settings" | jq -e 'if .success then .result | {compatibility_date, compatibility_flags, bindings: [.bindings[] | {name,type,bucket_name}]} else error("Cloudflare request failed") end'
+      - name: Inspect the deployed upload switch
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
+          source_file="$(mktemp)"
+          trap 'rm -f "$source_file"' EXIT
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -o "$source_file"
+          python3 - "$source_file" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).read_bytes()
+          literal = bool(re.search(rb'''['"]?upload_enabled['"]?\s*:\s*false\b''', source))
+          labels = {
+              'upload_enabled_literal_false': literal,
+              'media_bucket_reference': b'MEDIA_BUCKET' in source,
+              'media_bucket_put_reference': bool(re.search(rb'MEDIA_BUCKET\s*\.\s*put\s*\(', source)),
+              'media_bucket_get_reference': bool(re.search(rb'MEDIA_BUCKET\s*\.\s*get\s*\(', source)),
+          }
+          print('::notice title=Live upload diagnostics::' + ', '.join(f'{key}={str(value).lower()}' for key, value in labels.items()))
+          PY
