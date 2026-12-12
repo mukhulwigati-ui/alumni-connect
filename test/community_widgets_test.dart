@@ -24,7 +24,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk ke alumni connect'), findsOneWidget);
+    expect(find.text('Masuk ke FAM FALUJA'), findsOneWidget);
     expect(find.text('Admin FAM'), findsNothing);
     expect(find.text('Pengumuman FAM'), findsNothing);
     expect(find.text('Agenda alumni'), findsNothing);
