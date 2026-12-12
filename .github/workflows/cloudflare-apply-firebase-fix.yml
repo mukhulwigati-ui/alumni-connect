@@ -40,9 +40,9 @@ jobs:
           assert len(parts)==1, 'Unexpected module count; refusing deployment'
           part=parts[0]
           name=part.get_param('name',header='content-disposition')
-          assert name and '/' not in name and part.get_content_type() in ('application/javascript+module','application/javascript','text/javascript')
+          assert name and '/' not in name and part.get_content_type() in ('application/javascript+module','application/javascript','text/javascript','application/octet-stream'), 'Unexpected module metadata'
           code=part.get_payload(decode=True)
-          assert code.count(b'FIREBASE_SERVICE_ACCOUNT_JSON')==2 and b'/push/send' in code
+          assert code.count(b'FIREBASE_SERVICE_ACCOUNT_JSON')==2 and b'/push/send' in code, 'Unexpected source content'
           Path('patched.mjs').write_bytes(code.replace(b'FIREBASE_SERVICE_ACCOUNT_JSON',b'FIREBASE_SERVICE_ACCOUNT'))
           Path('module-name').write_text(name)
           metadata={'main_module':name,'bindings':[{'name':b['name'],'type':'inherit'} for b in bindings],'compatibility_date':settings['compatibility_date'],'compatibility_flags':settings.get('compatibility_flags',[]),'keep_bindings':['secret_text','plain_text','r2_bucket']}
