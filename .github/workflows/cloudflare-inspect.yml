@@ -3,12 +3,14 @@ on:
   push:
     branches: [development/admin-batch]
     paths: ['.github/workflows/cloudflare-inspect.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: Inspect binding names and types
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -42,3 +44,20 @@ jobs:
           }
           print('::notice title=Live upload diagnostics::' + ', '.join(f'{key}={str(value).lower()}' for key, value in labels.items()))
           PY
+
+      - name: Assemble and check the existing Worker with the media adapter
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -D "$work/headers" -o "$work/source"
+          python3 tool/assemble_media_worker.py "$work/headers" "$work/source" "$work/assembled"
+          node --check "$work/assembled/legacy-worker.mjs"
+          node --check "$work/assembled/worker.mjs"
+          node --check "$work/assembled/media.mjs"
+          echo "::notice title=Worker assembly::Existing FCM module and the media adapter were assembled and passed syntax checks."
