@@ -418,12 +418,73 @@ class _OnlineHomeState extends State<OnlineHome> {
     ])));
   }
 
+  Widget loginPage(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 850;
+    final branding = Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(wide ? 56 : 28),
+      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF062D25), Color(0xFF087354)])),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const CircleAvatar(radius: 38, backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 24, fontWeight: FontWeight.w900))),
+        const SizedBox(height: 24),
+        const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, letterSpacing: 2, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 20),
+        Text('Satu almamater.\nSejuta cerita.', style: TextStyle(color: Colors.white, fontSize: wide ? 48 : 32, height: 1.12, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 18),
+        const Text('Merajut ukhuwah, menjaga silaturahmi.', style: TextStyle(color: Colors.white70, fontSize: 18)),
+        const SizedBox(height: 24),
+        const Text('FAM / JEPARA', style: TextStyle(color: gold, letterSpacing: 3)),
+      ]),
+    );
+    Future<void> authenticate(bool register) async {
+      if (!email.text.trim().contains('@') || password.text.isEmpty) {
+        setState(() => message = 'Masukkan email dan kata sandi terlebih dahulu.');
+        return;
+      }
+      await run(() async {
+        if (register) {
+          final result = await db.auth.signUp(email: email.text.trim(), password: password.text);
+          if (result.session != null) { await load(); }
+          else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
+        } else {
+          await db.auth.signInWithPassword(email: email.text.trim(), password: password.text);
+          await load();
+        }
+      });
+    }
+    final form = Center(child: SingleChildScrollView(padding: const EdgeInsets.all(28), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Icon(Icons.groups_rounded, color: green, size: 54),
+      const SizedBox(height: 16),
+      const Text('Masuk ke alumni connect', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 10),
+      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+      const SizedBox(height: 28),
+      if (busy) const LinearProgressIndicator(),
+      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: Colors.red))),
+      TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: InputDecoration(labelText: 'Email', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+      const SizedBox(height: 14),
+      TextField(controller: password, obscureText: true, autofillHints: const [AutofillHints.password], onSubmitted: (_) { if (!busy) authenticate(false); }, decoration: InputDecoration(labelText: 'Kata sandi', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+      const SizedBox(height: 20),
+      SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
+      const SizedBox(height: 24),
+      const Divider(),
+      const SizedBox(height: 16),
+      SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
+      const SizedBox(height: 30),
+      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+    ]))));
+    return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: wide
+      ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: branding), Expanded(flex: 9, child: form)])
+      : SingleChildScrollView(child: Column(children: [branding, form]))));
+  }
+
   @override
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
     stream: db.auth.onAuthStateChange,
     builder: (context, snapshot) {
       final user = db.auth.currentUser;
-      if (user != null && loadedUser != user.id && !busy && message.isEmpty) {
+      if (user == null) return loginPage(context);
+      if (loadedUser != user.id && !busy && message.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !busy && loadedUser != user.id) run(load); });
       }
       final membership = members.where((r) => r['school_id'] == school && r['user_id'] == user?.id).firstOrNull;
