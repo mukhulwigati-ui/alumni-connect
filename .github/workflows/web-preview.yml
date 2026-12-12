@@ -1,5 +1,13 @@
 name: Publish production web
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/web-preview.yml'
   workflow_dispatch:
     inputs:
       release_commit:
@@ -23,7 +31,7 @@ jobs:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: |
           test "$GITHUB_REF" = "refs/heads/main"
-          test "$RELEASE_COMMIT" = "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
           # Database batch applied and verified; R2 staging integration passed.
           # Physical Android notification validation remains a separate APK release check.
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
@@ -38,6 +46,7 @@ jobs:
         run: |
           if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
       - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
       - run: supabase/tests/run-postgres.sh
