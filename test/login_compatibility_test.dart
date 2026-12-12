@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:alumni_connect/online.dart';
@@ -22,6 +23,7 @@ void main() {
   var liked = false;
   var modern = false;
   String? readAt;
+  Completer<void>? readReceipt;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +100,7 @@ void main() {
             return json(single ? row : [row]);
           case '/rest/v1/reply_notifications':
             if (request.method == 'PATCH') {
+              await readReceipt?.future;
               readAt = (jsonDecode(request.body) as Map)['read_at'] as String;
               return http.Response('', 204, request: request);
             }
@@ -225,11 +228,17 @@ void main() {
 
     await tester.tap(find.text('Notifikasi'));
     await tester.pumpAndSettle();
+    final pendingRead = Completer<void>();
+    readReceipt = pendingRead;
+    addTearDown(() {
+      if (!pendingRead.isCompleted) pendingRead.complete();
+      readReceipt = null;
+    });
     await tester.tap(find.text('Alumni penulis uji membalas percakapan Anda'));
     await tester.pumpAndSettle();
 
     expect(find.text('Detail postingan'), findsOneWidget);
-    expect(readAt, isNotNull);
+    expect(readAt, isNull);
     final detail = find.byType(Dialog);
     final like = find.descendant(of: detail, matching: find.byTooltip('Suka'));
     expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite_border)), findsOneWidget);
@@ -237,6 +246,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(liked, isTrue);
     expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite)), findsOneWidget);
+    pendingRead.complete();
+    await tester.pumpAndSettle();
+    expect(readAt, isNotNull);
 
     await tester.tap(find.text('Sembunyikan komentar'));
     await tester.pumpAndSettle();

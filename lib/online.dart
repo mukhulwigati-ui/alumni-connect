@@ -478,39 +478,52 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> openNotification(Map<String, dynamic> n, {bool mention = false}) {
     final postId = (mention ? n['post_id'] : n['post_comments']['post_id']) as String;
     final commentId = n['comment_id'] as String?;
-    return openPostDetail(postId, commentId: commentId, markRead: (uid) async {
-      final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
-      if (mention) {
-        await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
-      } else {
-        await db.from('reply_notifications').update(readAt)
-            .eq('recipient_id', uid).eq('comment_id', commentId!);
-      }
-    });
+    return openPostDetail(
+      postId,
+      commentId: commentId,
+      onOpened: n['read_at'] != null ? null : (uid) async {
+        final readAt = DateTime.now().toUtc().toIso8601String();
+        if (mention) {
+          await db.from('alumni_mentions').update({'read_at': readAt}).eq('id', n['id']);
+        } else {
+          await db.from('reply_notifications').update({'read_at': readAt})
+              .eq('recipient_id', uid).eq('comment_id', commentId!);
+        }
+        if (!mounted || db.auth.currentUser?.id != uid) return;
+        final rows = mention ? mentionNotifications : notifications;
+        final key = mention ? 'id' : 'comment_id';
+        setState(() {
+          for (final row in rows.where((row) => row[key] == n[key])) {
+            row['read_at'] = readAt;
+          }
+        });
+      },
+    );
   }
 
   Future<void> openPostDetail(
     String postId, {
     String? commentId,
-    Future<void> Function(String uid)? markRead,
+    Future<void> Function(String uid)? onOpened,
   }) async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
     if (uid == null || sid == null || busy) return;
 
     Map<String, dynamic>? loadedPost;
+    Map<String, dynamic>? target;
     await run(() async {
       final p = await db.from('posts').select(activePostFields)
-          .eq('id', postId).eq('school_id', sid).single();
+          .eq('id', postId).eq('school_id', sid).maybeSingle();
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
-      notificationComment = null;
-      await Future.wait([
-        loadInteractions([p]),
-        loadComments(p['id'] as String, firstCommentId: commentId),
-      ]);
+      if (p == null) {
+        setState(() => message = 'Postingan ini sudah tidak tersedia.');
+        return;
+      }
+      final comments = loadComments(postId, firstCommentId: commentId);
+      await Future.wait([loadInteractions([p]), comments]);
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
-      if (markRead != null) await markRead(uid);
-      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      target = await comments;
       setState(() {
         expanded.add(p['id'] as String);
         for (final comment in feedComments[p['id']] ?? []) {
@@ -518,13 +531,23 @@ class _OnlineHomeState extends State<OnlineHome> {
         }
       });
       loadedPost = p;
-      if (markRead != null) await loadNotifications();
     });
 
     final p = loadedPost;
-    if (p == null || !mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    if (p == null) {
+      if (message.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
+      return;
+    }
     notificationPost = p;
-    final target = notificationComment;
+    final olderComment = target;
+    if (onOpened != null) {
+      unawaited(onOpened(uid).catchError((Object _) {
+        // The item stays unread and can be marked read on its next opening.
+      }));
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -562,12 +585,16 @@ class _OnlineHomeState extends State<OnlineHome> {
                             if (message.isNotEmpty) ListTile(
                               title: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                             ),
-                            if (target != null && !(feedComments[p['id']] ?? []).any((c) => c['id'] == target['id']))
-                              ListTile(
-                                title: Text(feedNames[target['author_id']] ?? 'Alumni'),
-                                subtitle: mentionText(target['body'].toString()),
+                            if (olderComment != null &&
+                                !(feedComments[p['id']] ?? []).any((c) => c['id'] == olderComment['id']))
+                              ColoredBox(
+                                color: const Color(0xFFE8F2ED),
+                                child: ListTile(
+                                  title: Text(feedNames[olderComment['author_id']] ?? 'Alumni'),
+                                  subtitle: mentionText(olderComment['body'].toString()),
+                                ),
                               ),
-                            feedCard(p),
+                            feedCard(p, highlightedComment: commentId),
                           ],
                         );
                       },
@@ -663,7 +690,6 @@ class _OnlineHomeState extends State<OnlineHome> {
     feedComments.clear();
     feedMetrics.clear();
     moreComments.clear();
-    notificationComment = null;
     feedNames.clear();
     savedIds.clear();
     savedPosts = [];
@@ -883,7 +909,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]);
   }
 
-  Future<void> loadComments(String id, {bool append = false, String? firstCommentId}) async {
+  Future<Map<String, dynamic>?> loadComments(String id, {bool append = false, String? firstCommentId}) async {
     final uid = db.auth.currentUser?.id;
     final previous = append ? feedComments[id] ?? [] : <Map<String, dynamic>>[];
     final fields = 'id,author_id,parent_id,body,created_at';
@@ -900,21 +926,17 @@ class _OnlineHomeState extends State<OnlineHome> {
     // Keep the exact notification target separate from the paginated list.
     final targetRows = [if (opened != null) opened];
     await loadNames([...page, ...targetRows].map((c) => c['author_id'] as String));
-    if (!mounted || db.auth.currentUser?.id != uid) return;
+    if (!mounted || db.auth.currentUser?.id != uid) return null;
     setState(() {
       feedComments[id] = merged.values.toList();
-      if (opened != null) {
-        notificationComment = opened;
-      }
       if (page.length == commentPageSize) {
         moreComments.add(id);
       } else {
         moreComments.remove(id);
       }
     });
+    return opened;
   }
-
-  Map<String, dynamic>? notificationComment;
 
   Future<void> toggleComments(String id) async {
     if (expanded.contains(id)) {
@@ -1037,19 +1059,21 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
-  Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, Map<String?, List<Map<String,dynamic>>> children, {int depth=0}) {
+  Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, Map<String?, List<Map<String,dynamic>>> children, {int depth=0, String? highlightedComment}) {
     final id=c['id'].toString();
     final uid=c['author_id'].toString();
     final label=feedNames[uid]??'Alumni';
     final replies = children[id] ?? [];
     return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: ColoredBox(
+        color: id == highlightedComment ? const Color(0xFFE8F2ED) : Colors.transparent, child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
         mentionText(c['body'].toString()),
         Row(children: [TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')), if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null)]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
-      ]))])),
-      if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p, reply, children, depth: depth + 1),
+      ]))]))),
+      if(expandedReplies.contains(id)) for(final reply in replies)
+        commentRow(p, reply, children, depth: depth + 1, highlightedComment: highlightedComment),
     ]));
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
@@ -1293,11 +1317,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
-  Widget feedCard(Map<String,dynamic> p) => PostImpression(
-    key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String), child: buildFeedCard(p),
+  Widget feedCard(Map<String,dynamic> p, {String? highlightedComment}) => PostImpression(
+    key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String),
+    child: buildFeedCard(p, highlightedComment: highlightedComment),
   );
 
-  Widget buildFeedCard(Map<String,dynamic> p) {
+  Widget buildFeedCard(Map<String,dynamic> p, {String? highlightedComment}) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
     final label=feedNames[uid]??directory.where((d)=>d['user_id']==uid).firstOrNull?['display_name']?.toString()??'Alumni';
@@ -1354,7 +1379,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         onPressed: busy ? null : () => toggleComments(id),
         child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat $totalComments komentar'))),
       if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        for (final c in children[null] ?? []) commentRow(p, c, children),
+        for (final c in children[null] ?? []) commentRow(p, c, children, highlightedComment: highlightedComment),
         if (moreComments.contains(id)) TextButton(
           onPressed: busy ? null : () => run(() => loadComments(id, append: true)),
           child: const Text('Muat komentar berikutnya'),
