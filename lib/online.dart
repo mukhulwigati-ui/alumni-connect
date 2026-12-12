@@ -796,14 +796,15 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Map<String, List<Map<String, dynamic>>> pollResults = {};
 
   Future<void> editPoll() async {
-    final draft = await showDialog<(List<String>, int)>(
+    final draft = await showDialog<(List<String>, int, String)>(
       context: context,
-      builder: (_) => PollEditor(options: pollOptions ?? [], hours: pollHours),
+      builder: (_) => PollEditor(options: pollOptions ?? [], hours: pollHours, question: post.text),
     );
     if (!mounted || draft == null) return;
     setState(() {
       pollOptions = draft.$1;
       pollHours = draft.$2;
+      post.text = draft.$3;
     });
   }
 
@@ -1725,10 +1726,10 @@ class _OnlineHomeState extends State<OnlineHome> {
                               onPressed: editing ? () => insertMention(draft, 2000) : null),
                             if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
                               onPressed: !editing ? null : () async {
-                                final result = await showDialog<(List<String>, int)>(
-                                  context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours),
+                                final result = await showDialog<(List<String>, int, String)>(
+                                  context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours, question: draft.text),
                                 );
-                                if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; });
+                                if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; draft.text = result.$3; });
                               }),
                           ]),
                           FilledButton(
@@ -2426,7 +2427,8 @@ class _PostImpressionState extends State<PostImpression> {
 }
 
 class PollEditor extends StatefulWidget {
-  const PollEditor({super.key, required this.options, required this.hours});
+  const PollEditor({super.key, required this.options, required this.hours, this.question = ''});
+  final String question;
   final List<String> options;
   final int hours;
 
@@ -2436,6 +2438,7 @@ class PollEditor extends StatefulWidget {
 
 class _PollEditorState extends State<PollEditor> {
   late final List<String> options = List.generate(4, (index) => index < widget.options.length ? widget.options[index] : '');
+  late String question = widget.question;
   late int visibleOptions = widget.options.length.clamp(2, 4).toInt();
   late int hours = widget.hours;
   String? error;
@@ -2448,7 +2451,9 @@ class _PollEditorState extends State<PollEditor> {
     ]),
     scrollable: true,
     content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Tambahkan pilihan jawaban untuk pertanyaanmu.', style: TextStyle(color: Color(0xFF68736D))),
+      TextFormField(initialValue: question, autofocus: true, minLines: 2, maxLines: 5, maxLength: 2000,
+        decoration: const InputDecoration(hintText: 'Ajukan pertanyaan', counterText: '', border: InputBorder.none),
+        style: const TextStyle(fontSize: 19), onChanged: (value) => question = value),
       const SizedBox(height: 16),
       for (var index = 0; index < visibleOptions; index++)
         Padding(padding: const EdgeInsets.only(bottom: 10), child: TextFormField(
@@ -2473,12 +2478,16 @@ class _PollEditorState extends State<PollEditor> {
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
       FilledButton(onPressed: () {
+        if (question.trim().isEmpty) {
+          setState(() => error = 'Tuliskan pertanyaan polling terlebih dahulu.');
+          return;
+        }
         final entries = options.map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
         if (entries.length < 2 || entries.map((s) => s.toLowerCase()).toSet().length != entries.length) {
           setState(() => error = 'Tambahkan minimal dua pilihan yang berbeda.');
           return;
         }
-        Navigator.pop(context, (entries, hours));
+        Navigator.pop(context, (entries, hours, question.trim()));
       }, style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Simpan polling')),
     ],
   );
