@@ -287,6 +287,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     await openCommunityPage('Admin FAM', (_) => FamAdminPage(
       sid: sid,
       openReports: () => openCommunityPage('Admin FAM', (_) => FamReportsPage(sid: sid)),
+      openAnnouncements: () => openBulletin(),
+      openAgenda: () => openBulletin(agenda: true),
+      openDirectory: () async { returnToCommunityTab(1); },
     ));
     if (mounted) await run(load);
   }
@@ -2528,9 +2531,10 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 }
 
 class FamAdminPage extends StatefulWidget {
-  const FamAdminPage({super.key, required this.sid, required this.openReports});
+  const FamAdminPage({super.key, required this.sid, required this.openReports, required this.openAnnouncements, required this.openAgenda, required this.openDirectory});
   final String sid;
   final Future<void> Function() openReports;
+  final Future<void> Function() openAnnouncements, openAgenda, openDirectory;
   @override
   State<FamAdminPage> createState() => _FamAdminPageState();
 }
@@ -2610,8 +2614,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
                   constraints: const BoxConstraints(minHeight: 108),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF3F7F5),
-                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFF0F2F1)),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2624,17 +2628,24 @@ class _FamAdminPageState extends State<FamAdminPage> {
             ]);
           }),
           const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await widget.openReports();
-                if (mounted) await loadStats();
-              },
-              icon: const Icon(Icons.flag_outlined),
-              label: const Text('Laporan konten'),
+          const Text('Peralatan pengelola', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          for (final (icon, title, description, action) in [
+            (Icons.flag_outlined, 'Laporan konten', 'Tinjau laporan dan moderasi postingan', widget.openReports),
+            (Icons.campaign_outlined, 'Kelola pengumuman', 'Terbitkan, edit dan hapus pengumuman resmi', widget.openAnnouncements),
+            (Icons.event_outlined, 'Kelola agenda', 'Atur jadwal kegiatan dan riwayat acara', widget.openAgenda),
+            (Icons.people_outline, 'Direktori anggota', 'Lihat profil alumni terverifikasi', widget.openDirectory),
+          ]) ...[
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              leading: Icon(icon, color: const Color(0xFF07543D)),
+              title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(description),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async { await action(); if (mounted) await loadStats(); },
             ),
-          ),
+            const Divider(height: 1, color: Color(0xFFF0F2F1)),
+          ],
           const SizedBox(height: 22),
           const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
