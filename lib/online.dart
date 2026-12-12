@@ -1670,6 +1670,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
 
     Widget navItem(String title, Widget icon, VoidCallback onTap) => ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      minLeadingWidth: 24,
+      horizontalTitleGap: 12,
+      minTileHeight: 48,
       selected: active == title,
       selectedTileColor: const Color(0xFFE8F2ED),
       selectedColor: green,

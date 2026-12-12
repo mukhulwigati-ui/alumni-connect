@@ -239,16 +239,19 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF3F6F5),
+    backgroundColor: Colors.white,
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: const BoxConstraints(maxWidth: 820),
           child: ColoredBox(
             color: Colors.white,
             child: Column(
               children: [
-                AppBar(title: const Text('Profil alumni'), backgroundColor: Colors.white),
+                AppBar(
+                  title: const Text('Profil alumni', style: TextStyle(fontWeight: FontWeight.w800)),
+                  backgroundColor: Colors.white,
+                ),
                 const Divider(height: 1),
                 Expanded(
                   child: FutureBuilder<Map<String, dynamic>?>(
