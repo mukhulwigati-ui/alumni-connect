@@ -271,8 +271,31 @@ class _OnlineHomeState extends State<OnlineHome> {
         feedCard(p)])))));
     });
   }
+  StreamSubscription<void>? pushTap;
+  StreamSubscription<void>? pushForeground;
+  bool pendingInbox = Push.openInboxOnLaunch;
+
+  @override
+  void initState() {
+    super.initState();
+    Push.openInboxOnLaunch = false;
+    pushTap = Push.openInbox.listen((_) {
+      final uid = db.auth.currentUser?.id;
+      if (!mounted || uid == null) return;
+      if (loadedUser != uid) {
+        pendingInbox = true;
+      } else if (members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) {
+        setState(() => tab = 3);
+        unawaited(loadNotifications());
+      }
+    });
+    pushForeground = Push.foreground.listen((_) => unawaited(loadNotifications()));
+  }
+
   @override
   void dispose() {
+    pushTap?.cancel();
+    pushForeground?.cancel();
     notificationTimer?.cancel();
     viewTimer?.cancel();
     composerFocus.dispose();
@@ -305,9 +328,66 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  Future<void> signOut() async {
+    await Push.unregister();
+    await db.auth.signOut();
+    if (mounted) setState(clearAccount);
+  }
+
+  void clearAccount() {
+    notificationTimer?.cancel();
+    notificationTimer = null;
+    pendingInbox = false;
+    schools = [];
+    members = [];
+    posts = [];
+    directory = [];
+    avatarUrls.clear();
+    avatarBytes.clear();
+    avatarExpires.clear();
+    avatarsLoading.clear();
+    feedComments.clear();
+    feedMetrics.clear();
+    moreComments.clear();
+    notificationComment = null;
+    feedNames.clear();
+    savedIds.clear();
+    savedPosts = [];
+    foundPosts = [];
+    savedOffset = 0;
+    moreSaved = false;
+    moreFound = false;
+    postSearch = '';
+    postSearchEditor.clear();
+    trending.clear();
+    activePostSearch = '';
+    notifications.clear();
+    mentionNotifications.clear();
+    notificationUser = null;
+    notificationError = false;
+    expanded.clear();
+    expandedReplies.clear();
+    name.clear();
+    year.clear();
+    city.clear();
+    profession.clear();
+    post.clear();
+    resetViews();
+    pollOptions = null;
+    pollResults.clear();
+    search = '';
+    activeSearch = '';
+    school = null;
+    loadedUser = null;
+    isAdmin = false;
+    tab = 0;
+    password.clear();
+  }
+
   Future<void> load() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
+    if (loadedUser != null && loadedUser != uid) setState(clearAccount);
     final [s, m] = await Future.wait([
       db.from('schools').select('id,name').order('name'),
       db.from('memberships').select().eq('user_id', uid),
@@ -324,6 +404,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       notificationTimer?.cancel();
       notificationTimer = null;
       return;
+    }
+    if (pendingInbox) {
+      pendingInbox = false;
+      setState(() => tab = 3);
     }
     unawaited(Push.register());
     notificationTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
@@ -1007,9 +1091,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
-        ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); avatarExpires.clear(); avatarsLoading.clear(); feedComments.clear(); feedMetrics.clear(); moreComments.clear(); notificationComment = null; feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
-          })),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(signOut)),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
       Expanded(child: Column(children: [
@@ -1113,10 +1195,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved && isAdmin) IconButton(tooltip: 'Admin FAM', icon: const Icon(Icons.admin_panel_settings_outlined), onPressed: openAdmin),
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
-          IconButton(onPressed: busy ? null : () => run(() async {
-            await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); avatarExpires.clear(); avatarsLoading.clear(); feedComments.clear(); feedMetrics.clear(); moreComments.clear(); notificationComment = null; feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
-          }), icon: const Icon(Icons.logout))
+          IconButton(onPressed: busy ? null : () => run(signOut), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
           final items = <Widget>[

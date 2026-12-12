@@ -3,7 +3,7 @@ const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').rep
 const encode = value => b64(encoder.encode(JSON.stringify(value)));
 let cached;
 async function accessToken(env) {
-  const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT ?? env.FIREBASE_SERVICE_ACCOUNT_JSON);
   if (account.project_id !== 'alumni-connect-df5bf') throw new Error('Invalid Firebase project');
   const now = Math.floor(Date.now()/1000);
   if (cached?.email === account.client_email && cached.exp > now + 60) return cached.token;
@@ -16,12 +16,18 @@ async function accessToken(env) {
   cached = {email:account.client_email,token:data.access_token,exp:now+Number(data.expires_in)};
   return cached.token;
 }
+export const pushMessage = token => ({
+  token,
+  notification: {title: 'ALUMNI CONNECT', body: 'Ada notifikasi baru untuk Anda.'},
+  android: {priority: 'HIGH', notification: {sound: 'default', visibility: 'PRIVATE', channel_id: 'fam_activity'}},
+});
+
 // Internal server-side function only. Never expose device tokens or arbitrary sends to clients.
 export async function sendPush(env, token) {
   const access = await accessToken(env);
   const response = await fetch('https://fcm.googleapis.com/v1/projects/alumni-connect-df5bf/messages:send',{
     method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
-    body:JSON.stringify({message:{token,notification:{title:'ALUMNI CONNECT',body:'Ada notifikasi baru untuk Anda.'},android:{priority:'HIGH',notification:{sound:'default',visibility:'PRIVATE'}}}})
+    body:JSON.stringify({message: pushMessage(token)})
   });
   if (response.ok) return {sent:true};
   const data = await response.json().catch(()=>({}));

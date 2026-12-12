@@ -8,7 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: 'https://wkcqdolvkggokbpiyelc.supabase.co', anonKey: 'sb_publishable_FK6YYlRkh-B6uuOHnEGgLA_fjpKLbjs');
+  await Supabase.initialize(
+    url: const String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://wkcqdolvkggokbpiyelc.supabase.co'),
+    anonKey: const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY',
+      defaultValue: 'sb_publishable_FK6YYlRkh-B6uuOHnEGgLA_fjpKLbjs'),
+  );
   final prefs = await SharedPreferences.getInstance();
   await Push.initialize();
   runApp(AlumniConnectApp(prefs: prefs));
