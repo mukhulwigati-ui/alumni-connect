@@ -33,7 +33,8 @@ class AlumniConnectApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ALUMNI CONNECT',
+      title: 'FAM FALUJA',
+      scrollBehavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -41,10 +42,11 @@ class AlumniConnectApp extends StatelessWidget {
           for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
         }),
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF07543D), primary: const Color(0xFF07543D), secondary: const Color(0xFFB68A35), surface: const Color(0xFFFFFFFF)),
-        scaffoldBackgroundColor: const Color(0xFFF3F6F5),
+        scaffoldBackgroundColor: Colors.white,
+        dividerTheme: const DividerThemeData(color: Color(0xFFF0F2F1), thickness: 0.7, space: 1),
         fontFamily: 'Roboto',
         appBarTheme: const AppBarTheme(elevation: 0, centerTitle: false, surfaceTintColor: Colors.transparent),
-        cardTheme: CardThemeData(color: Colors.white, elevation: 0, margin: const EdgeInsets.symmetric(vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Color(0xFFE1EAE5)))),
+        cardTheme: CardThemeData(color: Colors.white, elevation: 0, margin: const EdgeInsets.symmetric(vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7))),
         navigationBarTheme: NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: const Color(0xFFDCEFE6), elevation: 0, height: 70, labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), textStyle: const TextStyle(fontWeight: FontWeight.w700))),
         inputDecorationTheme: InputDecorationTheme(
