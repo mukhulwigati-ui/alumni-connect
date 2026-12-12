@@ -86,8 +86,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     if (viewer == null || sid == null) return;
     final pageKey = GlobalKey();
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => StreamBuilder<AuthState>(
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, animation, secondaryAnimation) => StreamBuilder<AuthState>(
         stream: db.auth.onAuthStateChange,
         builder: (context, _) {
           final member = members.where((row) =>
@@ -1802,28 +1804,29 @@ class _OnlineHomeState extends State<OnlineHome> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       minLeadingWidth: 24,
       horizontalTitleGap: 12,
-      minTileHeight: 48,
+      minTileHeight: 54,
       selected: active == title,
-      selectedTileColor: const Color(0xFFE8F2ED),
+      selectedTileColor: Colors.transparent,
       selectedColor: green,
       hoverColor: const Color(0xFFF3F7F5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       leading: icon,
       title: Text(title, style: TextStyle(
-        fontWeight: active == title ? FontWeight.w700 : FontWeight.w500,
+        fontSize: 18,
+         fontWeight: active == title ? FontWeight.w700 : FontWeight.w500,
       )),
       onTap: onTap,
     );
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1320),
+        constraints: const BoxConstraints(maxWidth: 1262),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
-              width: 224,
+              width: MediaQuery.sizeOf(context).width >= 1262 ? 260 : 220,
               child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(14),
@@ -1894,7 +1897,7 @@ class _OnlineHomeState extends State<OnlineHome> {
             const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
-              width: 290,
+              width: MediaQuery.sizeOf(context).width >= 1262 ? 400 : 320,
               child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(16),
