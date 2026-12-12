@@ -503,9 +503,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ]),
         body: Builder(builder: (context) {
           final center = RefreshIndicator(onRefresh: () => run(load), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: desktop ? EdgeInsets.zero : const EdgeInsets.all(12), children: [
-          if (!approved) ...[
-          banner('Satu almamater.\nSejuta cerita.'.replaceAll(r'\n', '\n'), 'Forum Alumni Al Muttaqin • Merajut ukhuwah, menjaga silaturahmi'),
-          ],
+          if (loadedUser != user.id && (busy || message.isEmpty)) const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: Center(child: Text('Memuat beranda...'))),
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message, style: const TextStyle(color: Colors.red))),
             if (loadedUser != user.id && !busy) OutlinedButton(onPressed: () => run(load), child: const Text('Coba lagi')),
