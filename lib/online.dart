@@ -62,6 +62,22 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> posts = [];
   String? loadedUser;
+  bool isAdmin = false;
+  Future<void> checkAdmin(String? sid, String uid) async {
+    bool allowed = false;
+    if (sid != null) {
+      try { allowed = await db.rpc('fam_is_admin',params:{'sid':sid}) == true; } catch (_) {}
+    }
+    if (mounted && db.auth.currentUser?.id == uid && school == sid) setState(() => isAdmin = allowed);
+  }
+
+  Future<void> openAdmin() async {
+    final sid = school;
+    if (!isAdmin || sid == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FamAdminPage(sid: sid)));
+    if (mounted) await run(load);
+  }
+
   final Set<String> savedIds = {};
   List<Map<String,dynamic>> savedPosts = [];
   List<Map<String,dynamic>> foundPosts = [];
@@ -229,7 +245,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final d = approved ? await directoryPage(next!, 0) : <Map<String,dynamic>>[];
     final p = approved ? await feedPage(next!) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
+    setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; });
+    await checkAdmin(next, uid);
     if (approved) { await Push.register(); await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
     if (approved) await loadInteractions(p);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
@@ -483,12 +500,13 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi'),(Icons.bookmark_border,'Tersimpan'),(Icons.search,'Cari')].indexed)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => selectTab(item.$1))),
+        if (isAdmin) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Admin FAM'), onTap: openAdmin),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -590,10 +608,11 @@ class _OnlineHomeState extends State<OnlineHome> {
         backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan'), const NavigationDestination(icon: Icon(Icons.search), label: 'Cari')]) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+          if (approved && isAdmin) IconButton(tooltip: 'Admin FAM', icon: const Icon(Icons.admin_panel_settings_outlined), onPressed: openAdmin),
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -696,4 +715,51 @@ class _OnlineHomeState extends State<OnlineHome> {
       );
     },
   );
+}
+
+class FamAdminPage extends StatefulWidget {
+  const FamAdminPage({super.key, required this.sid});
+  final String sid;
+  @override
+  State<FamAdminPage> createState() => _FamAdminPageState();
+}
+class _FamAdminPageState extends State<FamAdminPage> {
+  List<Map<String,dynamic>> rows = [];
+  bool loading = true;
+  bool more = false;
+  String error = '';
+  @override
+  void initState() { super.initState(); refresh(); }
+  Future<void> refresh({bool append = false}) async {
+    setState(() { loading = true; error = ''; });
+    try {
+      final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
+      final next = (result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
+      if (mounted) setState(() { rows = append ? [...rows,...next] : next; more = next.length == 30; });
+    } catch (_) { if (mounted) setState(() => error = 'Tidak dapat memuat pendaftaran. Periksa hak akses dan koneksi.'); }
+    finally { if (mounted) setState(() => loading = false); }
+  }
+  Future<void> decide(Map<String,dynamic> row, String decision) async {
+    final yes = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(decision=='approved'?'Setujui anggota?':'Tolak pendaftaran?'),content:Text(row['display_name'].toString()),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Konfirmasi'))]));
+    if (yes != true || !mounted || loading) return;
+    setState(() { loading = true; error = ''; });
+    try {
+      await db.rpc('fam_decide',params:{'sid':widget.sid,'target':row['user_id'],'decision':decision});
+      if (mounted) await refresh();
+    } catch (_) { if (mounted) setState(() { loading = false; error = 'Keputusan gagal disimpan. Muat ulang daftar.'; }); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(appBar:AppBar(title:const Text('Admin FAM'),actions:[IconButton(onPressed:loading?null:()=>refresh(),icon:const Icon(Icons.refresh))]),body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),child:ListView(padding:const EdgeInsets.all(16),children:[
+    const Text('Pendaftaran anggota',style:TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
+    if(loading) const LinearProgressIndicator(),
+    if(error.isNotEmpty) Text(error,style:const TextStyle(color:Colors.red)),
+    if(!loading && error.isEmpty && rows.isEmpty) const Text('Tidak ada pendaftaran menunggu.'),
+    for(final row in rows) Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(row['display_name'].toString(),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+      Text([row['graduation_year'],row['city'],row['profession']].where((v)=>v!=null).join(' • ')),
+      const SizedBox(height:12),
+      Wrap(spacing:12,children:[FilledButton(onPressed:loading?null:()=>decide(row,'approved'),child:const Text('Setujui')),OutlinedButton(onPressed:loading?null:()=>decide(row,'rejected'),child:const Text('Tolak'))])
+    ]))),
+    if(more) TextButton(onPressed:loading?null:()=>refresh(append:true),child:const Text('Muat berikutnya'))
+  ]))));
 }
