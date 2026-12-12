@@ -1,6 +1,7 @@
 import 'push.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -419,7 +420,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   Widget loginPage(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 850;
+    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 850;
     final branding = Container(
       width: double.infinity,
       padding: EdgeInsets.all(wide ? 56 : 28),
@@ -475,7 +476,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]))));
     return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: wide
       ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: branding), Expanded(flex: 9, child: form)])
-      : SingleChildScrollView(child: Column(children: [branding, form]))));
+      : form));
   }
 
   @override
