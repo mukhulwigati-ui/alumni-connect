@@ -672,7 +672,15 @@ class _OnlineHomeState extends State<OnlineHome> {
     } on PlatformException catch (e) {
       if (mounted) setState(() => message = 'Pemilih foto: ${e.message ?? e.code}');
     } on AuthException catch (e) {
-      if (mounted) setState(() => message = e.message);
+      if (mounted) setState(() {
+        message = switch ((e.code, e.message)) {
+          ('over_email_send_rate_limit', _) || (null, 'email rate limit exceeded') =>
+            'Batas pengiriman email konfirmasi tercapai. Coba daftar lagi nanti atau hubungi pengelola FAM.',
+          ('email_address_not_authorized', _) =>
+            'Layanan email belum dapat mengirim konfirmasi ke alamat ini. Hubungi pengelola FAM.',
+          _ => e.message,
+        };
+      });
     } catch (_) {
       if (mounted) setState(() => message = 'Operasi gagal. Periksa koneksi dan izin akses.');
     } finally {
