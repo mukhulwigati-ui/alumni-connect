@@ -62,6 +62,40 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> posts = [];
   String? loadedUser;
+  static const feedPageSize = 20;
+  bool moreFeed = false;
+  bool feedLoading = false;
+  bool feedError = false;
+  Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor}) async {
+    var q = db.from('posts').select('id,body,created_at,author_id').eq('school_id', id);
+    if (cursor != null) {
+      final time = cursor['created_at'];
+      final key = cursor['id'];
+      q = q.or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
+    }
+    return await q.order('created_at', ascending: false).order('id', ascending: false).limit(feedPageSize);
+  }
+
+  Future<void> loadMoreFeed() async {
+    final id = school;
+    final uid = db.auth.currentUser?.id;
+    if (id == null || uid == null || busy || feedLoading || !moreFeed || posts.isEmpty || tab != 0) return;
+    final cursor = posts.last;
+    setState(() { feedLoading = true; feedError = false; });
+    try {
+      final rows = await feedPage(id, cursor: cursor);
+      if (!mounted || school != id || db.auth.currentUser?.id != uid || posts.isEmpty || !identical(posts.last, cursor)) return;
+      await loadInteractions(rows);
+      if (!mounted || school != id || db.auth.currentUser?.id != uid || posts.isEmpty || !identical(posts.last, cursor)) return;
+      final existing = posts.map((p) => p['id']).toSet();
+      setState(() { posts = [...posts, ...rows.where((p) => existing.add(p['id']))]; moreFeed = rows.length == feedPageSize; });
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid) setState(() => feedError = true);
+    } finally {
+      if (mounted) setState(() => feedLoading = false);
+    }
+  }
+
 
   Timer? notificationTimer;
   List<Map<String,dynamic>> notifications = [];
@@ -137,9 +171,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     final next = s.any((r) => r['id'] == famId) ? famId : null;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
     final d = approved ? await directoryPage(next!, 0) : <Map<String,dynamic>>[];
-    final p = approved ? await db.from('posts').select('id,body,created_at,author_id').eq('school_id', next!).order('created_at', ascending: false).limit(100) : <Map<String,dynamic>>[];
+    final p = approved ? await feedPage(next!) : <Map<String,dynamic>>[];
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
+    setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; });
     if (approved) { await Push.register(); await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
     if (approved) await loadInteractions(p);
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
@@ -503,7 +537,8 @@ class _OnlineHomeState extends State<OnlineHome> {
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
-          final center = RefreshIndicator(onRefresh: () => run(load), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: desktop ? EdgeInsets.zero : const EdgeInsets.all(12), children: [
+          final items = <Widget>[
+
           if (loadedUser != user.id && (busy || message.isEmpty)) const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: Center(child: Text('Memuat beranda...'))),
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message, style: const TextStyle(color: Colors.red))),
@@ -543,7 +578,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
                 const Divider(height: 1, thickness: 0.6, color: Color(0xFFEFF3F4)),
-                for (final p in posts) feedCard(p),
+
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
@@ -568,7 +603,21 @@ class _OnlineHomeState extends State<OnlineHome> {
                 Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
               ],
             ],
-        ]));
+        ];
+          final showFeed = approved && tab == 0 && loadedUser == user.id;
+          final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
+            if (showFeed && n.depth == 0 && n.metrics.extentAfter < 500 && !feedError && !busy && !feedLoading && moreFeed) {
+              WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
+            }
+            return false;
+          }, child: ListView.builder(key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
+            if (index < items.length) return items[index];
+            final i = index - items.length;
+            if (i < posts.length) return feedCard(posts[i]);
+            if (feedLoading) return const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()));
+            if (moreFeed) return TextButton(onPressed: busy ? null : loadMoreFeed, child: Text(feedError ? 'Coba lagi' : 'Muat postingan berikutnya'));
+            return const SizedBox(height: 24);
+          })));
           return desktop ? desktopLayout(center, user.id, membership?['display_name']?.toString() ?? 'Alumni') : center;
         }),
       );
