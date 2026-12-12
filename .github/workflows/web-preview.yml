@@ -48,6 +48,7 @@ jobs:
       - run: flutter test --no-pub
       - run: flutter test --no-pub --platform chrome
       - run: supabase/tests/run-postgres.sh
+      - run: supabase/tests/run-postgrest.sh
       - run: flutter build web --no-pub --release --base-href /alumni-connect/
       - uses: actions/upload-pages-artifact@v3
         with:

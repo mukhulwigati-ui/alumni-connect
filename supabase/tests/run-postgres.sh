@@ -14,4 +14,5 @@ for migration in supabase/migrations/*.sql; do
   # Minimal isolated roles and extension shims for core Postgres policy tests.
   sed '/^create extension if not exists pg_net with schema extensions;/d' "$migration" | run_sql
 done
-run_sql < supabase/tests/community.sql
+docker cp supabase/tests/. "$container:/tmp/"
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/community.sql

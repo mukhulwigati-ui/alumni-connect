@@ -182,7 +182,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   );
 
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,'
-      'original:posts!posts_original_post_id_fkey(id,body,author_id)';
+      'original:original_post(id,body,author_id)';
   static const feedPageSize = 20;
   bool moreFeed = false;
   bool feedLoading = false;

@@ -38,4 +38,5 @@ jobs:
         with:
           node-version: '22'
       - run: supabase/tests/run-postgres.sh
+      - run: supabase/tests/run-postgrest.sh
       - run: node --test test/push_payload_test.mjs
