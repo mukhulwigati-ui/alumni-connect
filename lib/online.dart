@@ -2037,6 +2037,21 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (loadedUser != user.id && !busy && message.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !busy && loadedUser != user.id) run(load); });
       }
+      // Keep the initial authenticated loading state independent of membership layout.
+      if (loadedUser != user.id && (busy || message.isEmpty)) {
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(child: Center(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              famLogo(76),
+              const SizedBox(height: 20),
+              const SizedBox(width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: green)),
+            ],
+          ))),
+        );
+      }
       final membership = members.where((r) => r['school_id'] == school && r['user_id'] == user.id).firstOrNull;
       final approved = membership?['status'] == 'approved';
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
