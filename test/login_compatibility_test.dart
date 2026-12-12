@@ -318,7 +318,12 @@ void main() {
     final discovery = find.byKey(const ValueKey('community-desktop-discovery'));
     Finder inContent(String text) => find.descendant(of: content, matching: find.text(text));
     Future<void> navigate(String label) async {
-      final link = find.descendant(of: navigation, matching: find.text(label));
+      var link = find.descendant(of: navigation, matching: find.text(label));
+      if (link.evaluate().isEmpty) {
+        await tester.tap(find.descendant(of: navigation, matching: find.text('Lainnya')));
+        await tester.pumpAndSettle();
+        link = find.text(label);
+      }
       await tester.ensureVisible(link);
       await tester.tap(link);
       await tester.pumpAndSettle();
