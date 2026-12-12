@@ -228,7 +228,7 @@ class AlumniProfilePage extends StatefulWidget {
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
-  final Widget? activity;
+  final Widget Function(Map<String, dynamic> profile)? activity;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -273,7 +273,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                             profile: row,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
                           ),
-                          if (widget.activity != null) widget.activity!,
+                          if (widget.activity != null) widget.activity!(row),
                         ],
                       );
                     },

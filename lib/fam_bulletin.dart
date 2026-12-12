@@ -116,52 +116,101 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title), actions: [
-      IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
-    ]),
+    backgroundColor: Colors.white,
+    appBar: AppBar(
+      backgroundColor: Colors.white,
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      actions: [
+        IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
+        const SizedBox(width: 8),
+      ],
+    ),
     body: Center(child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 700),
-      child: ListView(padding: const EdgeInsets.all(16), children: [
-        if (widget.isAdmin)
-          FilledButton.icon(onPressed: loading ? null : () => edit(),
-            icon: const Icon(Icons.add), label: Text('Buat $entry')),
-        if (widget.agenda)
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Mendatang')),
-              ButtonSegment(value: true, label: Text('Riwayat')),
-            ],
-            selected: {past},
-            onSelectionChanged: loading ? null : (selected) {
-              setState(() { past = selected.single; rows = []; more = false; });
-              load();
-            },
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: ListView(
+        primary: false,
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.isAdmin) Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              onPressed: loading ? null : () => edit(),
+              icon: const Icon(Icons.add),
+              label: Text('Buat $entry'),
+            ),
           ),
-        if (loading) const LinearProgressIndicator(),
-        if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        if (!loading && error == null && rows.isEmpty) Text(widget.agenda ? 'Belum ada kegiatan dalam daftar ini.' : 'Belum ada pengumuman resmi.'),
-        for (final row in rows) Card(child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Forum Alumni Al Muttaqin', style: TextStyle(color: Theme.of(context).colorScheme.primary)),
-            const SizedBox(height: 4),
-            Text(row['title'].toString(), style: Theme.of(context).textTheme.titleLarge),
-            if (widget.agenda) ...[
-              Text('Mulai ${bulletinDate(context, DateTime.parse(row['starts_at']).toLocal())}'),
-              if (row['ends_at'] != null)
-                Text('Selesai ${bulletinDate(context, DateTime.parse(row['ends_at']).toLocal())}'),
-              Text(row['location'].toString()),
-            ] else Text(MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(row['created_at']).toLocal())),
-            const SizedBox(height: 8),
-            SelectableText(row['body'].toString()),
-            if (widget.isAdmin) Wrap(children: [
-              TextButton(onPressed: loading ? null : () => edit(row), child: const Text('Edit')),
-              TextButton(onPressed: loading ? null : () => remove(row), child: const Text('Hapus')),
-            ]),
-          ]),
-        )),
-        if (more) TextButton(onPressed: loading ? null : () => load(append: true), child: const Text('Muat berikutnya')),
-      ]),
+          if (widget.isAdmin && widget.agenda) const SizedBox(height: 12),
+          if (widget.agenda)
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Mendatang')),
+                ButtonSegment(value: true, label: Text('Riwayat')),
+              ],
+              selected: {past},
+              onSelectionChanged: loading ? null : (selected) {
+                setState(() { past = selected.single; rows = []; more = false; });
+                load();
+              },
+            ),
+          if (widget.isAdmin || widget.agenda) const SizedBox(height: 14),
+          if (loading) const LinearProgressIndicator(),
+          if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (!loading && error == null && rows.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3F7F5),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(children: [
+                Icon(widget.agenda ? Icons.event_outlined : Icons.campaign_outlined, color: const Color(0xFF164D30)),
+                const SizedBox(height: 8),
+                Text(widget.agenda ? 'Belum ada kegiatan dalam daftar ini.' : 'Belum ada pengumuman resmi.',
+                  textAlign: TextAlign.center),
+              ]),
+            ),
+          for (final row in rows)
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              elevation: 0,
+              color: const Color(0xFFF8FAF9),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: Color(0xFFE3EBE6)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    widget.agenda ? bulletinDate(context, DateTime.parse(row['starts_at']).toLocal())
+                        : MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(row['created_at']).toLocal()),
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(row['title'].toString(),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  if (widget.agenda) ...[
+                    const SizedBox(height: 6),
+                    if (row['ends_at'] != null)
+                      Text('Selesai ${bulletinDate(context, DateTime.parse(row['ends_at']).toLocal())}'),
+                    Row(children: [
+                      const Icon(Icons.location_on_outlined, size: 17),
+                      const SizedBox(width: 4),
+                      Expanded(child: Text(row['location'].toString())),
+                    ]),
+                  ],
+                  const SizedBox(height: 10),
+                  SelectableText(row['body'].toString()),
+                  if (widget.isAdmin) Wrap(children: [
+                    TextButton(onPressed: loading ? null : () => edit(row), child: const Text('Edit')),
+                    TextButton(onPressed: loading ? null : () => remove(row), child: const Text('Hapus')),
+                  ]),
+                ]),
+              ),
+            ),
+          if (more) TextButton(onPressed: loading ? null : () => load(append: true), child: const Text('Muat berikutnya')),
+        ],
+      ),
     )),
   );
 }
