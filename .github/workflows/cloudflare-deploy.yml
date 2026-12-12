@@ -20,10 +20,50 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate Worker source
-        run: node --check cloudflare/worker.mjs
-      - name: Deploy Worker code
+      - name: Assemble and deploy existing Worker with photo routes
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --config cloudflare/wrangler.toml --keep-vars
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -D "$work/headers" -o "$work/source"
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o "$work/settings.json"
+          python3 tool/assemble_media_worker.py "$work/headers" "$work/source" "$work/assembled"
+          cd "$work/assembled"
+          for module in *.mjs; do node --check "$module"; done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          s=json.loads(Path('../settings.json').read_text())
+          assert s['success']
+          s=s['result']
+          bindings=s['bindings']
+          byname={b['name']:b for b in bindings}
+          assert byname['MEDIA_BUCKET']['bucket_name']=='fam-media'
+          assert byname['FIREBASE_SERVICE_ACCOUNT']['type']=='secret_text'
+          assert byname['PUSH_WEBHOOK_SECRET']['type']=='secret_text'
+          assert all(b['type'] in ('secret_text','plain_text','r2_bucket') for b in bindings)
+          result=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else b for b in bindings]
+          extra={'SUPABASE_PUBLISHABLE_KEY':byname['SUPABASE_ANON_KEY']['text'],'MEDIA_UPLOADS':'true','MEDIA_ALLOWED_ORIGINS':'https://mukhulwigati-ui.github.io'}
+          result=[b for b in result if b['name'] not in extra]
+          result.extend({'name':k,'type':'plain_text','text':v} for k,v in extra.items())
+          Path('metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':result,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))
+          PY
+          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" "$base" -o result.json
+          jq -e '.success == true' result.json
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
+          python3 - <<'PY'
+          import json
+          def bindings(p):
+              return {b['name']:(b['type'],b.get('bucket_name')) for b in json.load(open(p))['result']['bindings']}
+          before=bindings('../settings.json')
+          after=bindings('after.json')
+          assert all(after.get(k)==v for k,v in before.items())
+          assert all(k in after for k in ('MEDIA_UPLOADS','SUPABASE_PUBLISHABLE_KEY','MEDIA_ALLOWED_ORIGINS'))
+          print('Existing bindings preserved.')
+          PY
+          curl -fsS https://fam-media-api.mukhulwigati.workers.dev/ | jq -e '.upload_enabled == true'
