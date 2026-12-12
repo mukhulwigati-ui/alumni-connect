@@ -185,6 +185,13 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { foundPosts = append ? [...foundPosts,...rows] : rows; moreFound = rows.length == 20; });
   }
 
+  Widget famLogo(double size) => Container(
+    width: size, height: size,
+    padding: EdgeInsets.all(size * .08),
+    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAM'),
+  );
+
   Widget searchModeSelector() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: SegmentedButton<int>(
@@ -1260,7 +1267,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget desktopLayout(Widget center, String uid, String label) {
     return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1280), child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(width: 244, child: ListView(padding: const EdgeInsets.all(18), children: [
-        const Row(children: [CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w800))), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
+        Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
         const SizedBox(height: 24),
         for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi'),(Icons.bookmark_border,'Tersimpan'),(Icons.search,'Cari')].indexed)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => selectTab(item.$1))),
@@ -1304,7 +1311,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       padding: EdgeInsets.all(wide ? 56 : 28),
       decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF062D25), Color(0xFF087354)])),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const CircleAvatar(radius: 38, backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 24, fontWeight: FontWeight.w900))),
+        famLogo(76),
         const SizedBox(height: 24),
         const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, letterSpacing: 2, fontWeight: FontWeight.w600)),
         const SizedBox(height: 20),
@@ -1388,7 +1395,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       return Scaffold(
         backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
