@@ -131,6 +131,10 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
         primary: false,
         padding: const EdgeInsets.all(16),
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Text(widget.agenda ? 'Temukan jadwal silaturahmi dan kegiatan keluarga alumni.' : 'Informasi resmi dari pengurus Forum Alumni Al Muttaqin.', style: const TextStyle(fontSize: 15, color: Color(0xFF68736D))),
+          ),
           if (widget.isAdmin) Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
@@ -173,10 +177,10 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
             Card(
               margin: const EdgeInsets.only(bottom: 12),
               elevation: 0,
-              color: const Color(0xFFF8FAF9),
+              color: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFFE3EBE6)),
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -202,8 +206,8 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
                   const SizedBox(height: 10),
                   SelectableText(row['body'].toString()),
                   if (widget.isAdmin) Wrap(children: [
-                    TextButton(onPressed: loading ? null : () => edit(row), child: const Text('Edit')),
-                    TextButton(onPressed: loading ? null : () => remove(row), child: const Text('Hapus')),
+                    TextButton.icon(onPressed: loading ? null : () => edit(row), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit')),
+                    TextButton.icon(onPressed: loading ? null : () => remove(row), icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Hapus')),
                   ]),
                 ]),
               ),
