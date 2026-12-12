@@ -1,14 +1,18 @@
 name: Apply FAM Firebase binding repair
 on:
-  push:
-    branches: [development/admin-batch]
-    paths: ['.github/workflows/cloudflare-apply-firebase-fix.yml']
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type REPAIR-FAM only for an approved production incident
+        required: true
+        type: string
 permissions: {}
 concurrency:
   group: fam-worker-production
   cancel-in-progress: false
 jobs:
   repair:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'REPAIR-FAM'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
