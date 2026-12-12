@@ -1,0 +1,18 @@
+name: Inspect FAM Worker configuration
+on:
+  push:
+    branches: [development/admin-batch]
+    paths: ['.github/workflows/cloudflare-inspect.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect binding names and types
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api/settings" | jq -e 'if .success then .result | {compatibility_date, compatibility_flags, bindings: [.bindings[] | {name,type,bucket_name}]} else error("Cloudflare request failed") end'
