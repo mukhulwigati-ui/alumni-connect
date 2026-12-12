@@ -1881,6 +1881,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     PopupMenuButton<String>(
                       tooltip: 'Lainnya',
                       position: PopupMenuPosition.under,
+                      constraints: BoxConstraints.tightFor(width: constraints.maxWidth - 28),
                       onSelected: (value) {
                         if (value == 'bulletin') { openBulletin(); }
                         else if (value == 'agenda') { openBulletin(agenda: true); }
@@ -1962,6 +1963,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (destination != null || tab != 5) ...[
                   TextField(
                     key: const ValueKey('desktop-search'),
                     onChanged: (value) {
@@ -1980,6 +1982,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  ],
                   if (!legacyBackend) trendingPanel(),
                   Card(
                     elevation: 0,
