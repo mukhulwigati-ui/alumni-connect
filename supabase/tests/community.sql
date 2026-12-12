@@ -71,6 +71,23 @@ select pg_temp.denied($$select public.fam_report_post('30000000-0000-0000-0000-0
 select public.fam_report_post('30000000-0000-0000-0000-000000000001','Test report');
 
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+update public.memberships set gender='male', whatsapp_number='+12025550101'
+where user_id='20000000-0000-0000-0000-000000000001';
+select pg_temp.denied($$update public.memberships set whatsapp_number='0812bad'
+  where user_id='20000000-0000-0000-0000-000000000001'$$, 'profile stores only canonical WhatsApp numbers', '23514');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select gender='male' and whatsapp_number='+12025550101'
+  from public.memberships where user_id='20000000-0000-0000-0000-000000000001'), 'verified school peer can open shared profile contact');
+with changed as (update public.memberships set whatsapp_number=null
+  where user_id='20000000-0000-0000-0000-000000000001' returning 1)
+select pg_temp.ok((select count(*) from changed)=0, 'only the profile owner can change contact details');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000004';
+select pg_temp.ok(not exists(select 1 from public.memberships where whatsapp_number='+12025550101'),
+  'pending accounts cannot see shared profile contacts');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+select pg_temp.ok(not exists(select 1 from public.memberships where whatsapp_number='+12025550101'),
+  'another school cannot see shared profile contacts');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 select pg_temp.ok((select count(*) from public.alumni_mentions) = 1, 'recipient receives mention in private inbox');
 select pg_temp.ok((select count(*) from public.reply_notifications) = 1, 'post author receives comment notification');
 insert into public.post_comments(post_id,parent_id,body)
@@ -93,6 +110,8 @@ select pg_temp.ok((select count(*) from public.fam_member_preferences('7612b62c-
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
 select pg_temp.ok((select count(*) from public.posts where author_id='20000000-0000-0000-0000-000000000001')=0, 'block hides posts in both directions');
 select pg_temp.ok((select count(*) from storage.objects)=0, 'block hides avatars');
+select pg_temp.ok(not exists(select 1 from public.memberships where whatsapp_number='+12025550101'),
+  'block hides shared profile contacts');
 select pg_temp.ok((select count(*) from public.member_preferences)=0, 'other account cannot list private preferences');
 select pg_temp.denied($$insert into public.post_comments(post_id,body) values ('30000000-0000-0000-0000-000000000001','Blocked reply')$$, 'block prevents direct replies');
 select pg_temp.ok(not exists(select 1 from public.fam_poll_results(array['30000000-0000-0000-0000-000000000001']::uuid[])), 'hidden poll results inaccessible');

@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 const userId = '20000000-0000-4000-8000-000000000001';
+const authorId = '20000000-0000-4000-8000-000000000002';
 const schoolId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
 const postId = '30000000-0000-4000-8000-000000000001';
 
@@ -24,8 +25,9 @@ void main() {
       'user_id': userId, 'school_id': schoolId,
       'display_name': 'Alumni uji', 'status': 'approved',
     };
+    final author = {...member, 'user_id': authorId, 'display_name': 'Alumni penulis uji', 'city': 'Jepara'};
     final post = {
-      'id': postId, 'school_id': schoolId, 'author_id': userId,
+      'id': postId, 'school_id': schoolId, 'author_id': authorId,
       'body': 'Postingan dari skema lama', 'created_at': now.toIso8601String(),
     };
     await Supabase.initialize(
@@ -59,6 +61,9 @@ void main() {
             if (select.contains('mention_handle')) {
               return json({'code': '42703', 'message': 'column memberships.mention_handle does not exist'}, status: 400);
             }
+            final filter = request.url.queryParameters['user_id'];
+            if (filter == 'eq.$authorId') return json(author);
+            if (filter?.startsWith('in.') == true) return json([author]);
             return json([member]);
           case '/rest/v1/posts':
             if (select.contains('original:original_post')) {
@@ -121,6 +126,11 @@ void main() {
     expect(requests.any((uri) => uri.path == '/rest/v1/reply_notifications'), isTrue);
     expect(requests.any((uri) => uri.path == '/rest/v1/alumni_mentions'), isFalse);
     expect(requests.any((uri) => uri.path == '/rest/v1/rpc/fam_post_metrics'), isFalse);
+    await tester.tap(find.text('Alumni penulis uji'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profil alumni'), findsOneWidget);
+    expect(find.text('Jepara'), findsOneWidget);
+    expect(find.text('alumni@example.invalid'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

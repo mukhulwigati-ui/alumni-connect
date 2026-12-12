@@ -1,3 +1,4 @@
+import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
 import 'fam_bulletin.dart';
@@ -77,6 +78,42 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
     if (mounted && db.auth.currentUser?.id == uid && school == sid) setState(() => isAdmin = allowed);
   }
+
+  Future<void> openAlumniProfile(String target) async {
+    final viewer = db.auth.currentUser?.id;
+    final sid = school;
+    if (viewer == null || sid == null) return;
+    if (target == viewer) {
+      selectTab(2);
+      return;
+    }
+    final own = members.where((row) => row['school_id'] == sid && row['user_id'] == viewer).firstOrNull;
+    if (own?['status'] != 'approved') return;
+    const basicFields = 'user_id,display_name,graduation_year,city,profession';
+    final fields = own!.containsKey('gender') ? '$basicFields,gender,whatsapp_number' : basicFields;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AlumniProfilePage(
+        readProfile: () async {
+          if (db.auth.currentUser?.id != viewer) return null;
+          final profile = await db.from('memberships').select(fields)
+              .eq('school_id', sid).eq('user_id', target).eq('status', 'approved').maybeSingle();
+          if (profile == null || !mounted || db.auth.currentUser?.id != viewer) return null;
+          await loadAvatars([target]);
+          return mounted && db.auth.currentUser?.id == viewer ? profile : null;
+        },
+        avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
+      ),
+    ));
+  }
+
+  Widget profileLink(String uid, String label, Widget child) => Tooltip(
+    message: 'Buka profil $label',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => openAlumniProfile(uid),
+      child: child,
+    ),
+  );
 
   Future<void> openBulletin({bool agenda = false}) async {
     final sid = school;
@@ -696,8 +733,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final label=feedNames[uid]??'Alumni';
     final replies = children[id] ?? [];
     return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[avatar(label,radius:17,uid:uid),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13)),
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
         mentionText(c['body'].toString()),
         TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')),
         if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
@@ -877,8 +914,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     child: original == null ? const Text('Postingan asli tidak tersedia') : Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(feedNames[original['author_id']] ?? 'Alumni',
-          style: const TextStyle(fontWeight: FontWeight.w700)),
+        profileLink(original['author_id'] as String, feedNames[original['author_id']] ?? 'Alumni',
+          Text(feedNames[original['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.w700))),
         Text(original['body'].toString(), maxLines: 8, overflow: TextOverflow.ellipsis),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
           PostPhoto(id: original['id'] as String, readToken: () => db.auth.currentSession?.accessToken),
@@ -953,8 +990,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
-    return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+    return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
@@ -1056,6 +1093,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     String y = membership['graduation_year']?.toString() ?? '';
     String c = membership['city']?.toString() ?? '';
     String p = membership['profession']?.toString() ?? '';
+    final supportsContact = membership.containsKey('gender') && membership.containsKey('whatsapp_number');
+    String gender = membership['gender'] as String? ?? '';
+    String whatsappNumber = membership['whatsapp_number'] as String? ?? '';
     final key = GlobalKey<FormState>();
     final result = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Edit profil'),
@@ -1067,12 +1107,47 @@ class _OnlineHomeState extends State<OnlineHome> {
         TextFormField(initialValue: c, maxLength: 100, decoration: const InputDecoration(labelText: 'Kota domisili'), onChanged: (v) => c = v),
         const SizedBox(height: 12),
         TextFormField(initialValue: p, maxLength: 100, decoration: const InputDecoration(labelText: 'Profesi'), onChanged: (v) => p = v),
+        if (supportsContact) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: gender,
+            decoration: const InputDecoration(labelText: 'Jenis kelamin'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Tidak dicantumkan')),
+              for (final option in alumniGenderLabels.entries)
+                DropdownMenuItem(value: option.key, child: Text(option.value)),
+            ],
+            onChanged: (value) => gender = value ?? '',
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: whatsappNumber,
+            maxLength: 32,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Nomor WhatsApp',
+              helperText: 'Opsional. Nomor terlihat oleh alumni terverifikasi.',
+              helperMaxLines: 2,
+              hintText: '08… atau +62…',
+            ),
+            onChanged: (value) => whatsappNumber = value,
+            validator: (value) => (value ?? '').trim().isNotEmpty && normalizeWhatsApp(value!) == null
+                ? 'Masukkan nomor WhatsApp yang valid.'
+                : null,
+          ),
+        ],
       ])))),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')), FilledButton(onPressed: () { if (key.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Simpan perubahan'))],
     ));
     if (result != true || !mounted || db.auth.currentUser?.id != uid) return;
     await run(() async {
-      final updated = await db.from('memberships').update({'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim()}).eq('school_id', sid).eq('user_id', uid).select().single();
+      final updated = await db.from('memberships').update({
+        'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim(),
+        if (supportsContact) ...{
+          'gender': gender.isEmpty ? null : gender,
+          'whatsapp_number': normalizeWhatsApp(whatsappNumber),
+        },
+      }).eq('school_id', sid).eq('user_id', uid).select().single();
       if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() { members = members.map((r) => r['school_id'] == sid && r['user_id'] == uid ? updated : r).toList(); });
       await load();
@@ -1200,7 +1275,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         Card(elevation: 0, color: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFEFF3F4))), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Kenali alumni', style: TextStyle(fontSize: 19,fontWeight: FontWeight.bold)),
           for (final d in directory.where((d) => d['user_id'] != uid).take(5))
-            ListTile(contentPadding: EdgeInsets.zero, leading: avatar(d['display_name'].toString(),uid:d['user_id'].toString(),radius:18), title: Text(d['display_name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis), subtitle: Text(d['city']?.toString() ?? 'Anggota FAM')),
+            ListTile(contentPadding: EdgeInsets.zero, leading: avatar(d['display_name'].toString(),uid:d['user_id'].toString(),radius:18), title: Text(d['display_name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis), subtitle: Text(d['city']?.toString() ?? 'Anggota FAM'), onTap: () => openAlumniProfile(d['user_id'] as String)),
           TextButton(onPressed: () => setState(() => tab = 1), child: const Text('Lihat direktori alumni')),
         ]))),
         const SizedBox(height: 12),
@@ -1393,7 +1468,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                 heading('Temukan alumni', 'JARINGAN FAM'),
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                for (final d in directory) Card(child: ListTile(
+                  onTap: () => openAlumniProfile(d['user_id'] as String),
+                  leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
                   trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
                     enabled: !busy, onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
                     itemBuilder: (_) => const [
@@ -1426,7 +1503,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
                 if (!legacyBackend) ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Blokir dan mute'),
                   onTap: busy ? null : openMemberPreferences),
-                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${membership?["graduation_year"] ?? "-"}')), ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(membership?['city']?.toString() ?? '-')), ListTile(leading: const Icon(Icons.work_outline), title: Text(membership?['profession']?.toString() ?? '-'))])),
+                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), AlumniProfileDetails(profile: membership!)])),
               ],
             ],
         ];
