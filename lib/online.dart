@@ -294,6 +294,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Set<String> savedIds = {};
   List<Map<String,dynamic>> savedPosts = [];
   List<Map<String,dynamic>> foundPosts = [];
+  int exploreMode = 0;
   String postSearch = '';
   final postSearchEditor = TextEditingController();
   List<Map<String, dynamic>> trending = [];
@@ -330,7 +331,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> searchPosts({bool append = false}) async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || school == null) return;
-    if (!append) activePostSearch = postSearch.trim();
+    if (!append) {
+      activePostSearch = postSearch.trim();
+      if (mounted) setState(() => exploreMode = 2);
+    }
     final hashtag = RegExp(r'^#([\p{L}\p{N}_]{1,64})$', unicode: true).firstMatch(activePostSearch);
     final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
     if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
@@ -366,7 +370,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   );
 
   void selectTab(int value) {
-    setState(() => tab = value);
+    setState(() {
+      tab = value;
+      if (value == 5) { exploreMode = 0; activePostSearch = ''; }
+    });
     if (value == 4) run(() => loadSaved());
     if (value == 5 && !legacyBackend) run(loadTrending);
   }
@@ -1912,7 +1919,7 @@ class _OnlineHomeState extends State<OnlineHome> {
             Expanded(
               child: SizedBox(
                 key: const ValueKey('community-desktop-content'),
-                child: destination != null ? center : Column(children: [
+                child: destination != null || tab == 5 ? center : Column(children: [
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
@@ -2199,13 +2206,69 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (moreSaved) TextButton(onPressed: busy ? null : () => run(() => loadSaved(append:true)), child: const Text('Muat berikutnya')),
               ],
               if (approved && tab == 5) ...[
-                heading('Pencarian', 'JELAJAHI FAM'),
-                searchModeSelector(),
-                if (!desktop && !legacyBackend) trendingPanel(),
-                TextField(controller: postSearchEditor, onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
-                TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
-                for (final p in foundPosts) feedCard(p),
-                if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: TextField(controller: postSearchEditor,
+                    onChanged: (v) => postSearch = v,
+                    onSubmitted: (_) => run(() => searchPosts()),
+                    decoration: InputDecoration(
+                      hintText: 'Cari di FAM FALUJA',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(tooltip: 'Cari', onPressed: busy ? null : () => run(() => searchPosts()), icon: const Icon(Icons.arrow_forward)),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                    )),
+                ),
+                Row(children: [
+                  for (final entry in [(0, 'Jelajahi'), (1, 'Sedang tren'), (2, 'Postingan'), (3, 'Alumni')])
+                    Expanded(child: InkWell(
+                      onTap: () {
+                        if (entry.$1 == 3) {
+                          search = postSearchEditor.text;
+                          selectTab(1);
+                          run(() => refreshDirectory());
+                        } else {
+                          setState(() => exploreMode = entry.$1);
+                          if (entry.$1 == 2) run(() => searchPosts());
+                        }
+                      },
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        decoration: BoxDecoration(border: Border(bottom: BorderSide(
+                          color: exploreMode == entry.$1 ? green : const Color(0xFFF0F2F1),
+                          width: exploreMode == entry.$1 ? 2 : 1))),
+                        child: Text(entry.$2, style: TextStyle(fontSize: 13, fontWeight: exploreMode == entry.$1 ? FontWeight.w700 : FontWeight.w500)),
+                      ),
+                    )),
+                ]),
+                if (exploreMode == 0 && activePostSearch.isEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    color: const Color(0xFFF1F7F4),
+                    child: Row(children: [
+                      famLogo(64),
+                      const SizedBox(width: 16),
+                      const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Jelajahi FAM FALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: green)),
+                        SizedBox(height: 6),
+                        Text('Satu almamater, sejuta cerita. Temukan kabar dan kegiatan keluarga alumni.'),
+                      ])),
+                    ]),
+                  ),
+                  if (!legacyBackend) ...[
+                    ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin()),
+                    ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin(agenda: true)),
+                    trendingPanel(),
+                  ],
+                  const Padding(padding: EdgeInsets.all(16), child: Text('Kabar terbaru alumni', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+                  for (final p in posts.take(5)) feedCard(p),
+                ] else if (exploreMode == 1) ...[
+                  if (!legacyBackend) trendingPanel(),
+                ] else ...[
+                  if (!busy && foundPosts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada postingan yang cocok. Coba kata kunci lain.')),
+                  for (final p in foundPosts) feedCard(p),
+                  if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
+                ],
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
