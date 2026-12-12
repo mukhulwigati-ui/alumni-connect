@@ -1327,10 +1327,23 @@ class _FamAdminPageState extends State<FamAdminPage> {
   bool loading = true;
   bool more = false;
   String error = '';
+  Map<String, dynamic> stats = {};
+  bool statsError = false;
+
+  Future<void> loadStats() async {
+    try {
+      final result = await db.rpc('fam_dashboard', params: {'sid': widget.sid}) as Map<String, dynamic>;
+      if (mounted) setState(() { stats = result; statsError = false; });
+    } catch (_) {
+      if (mounted) setState(() { stats = {}; statsError = true; });
+    }
+  }
+
   @override
   void initState() { super.initState(); refresh(); }
   Future<void> refresh({bool append = false}) async {
     setState(() { loading = true; error = ''; });
+    if (!append) unawaited(loadStats());
     try {
       final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
       final next = (result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
@@ -1349,7 +1362,23 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(appBar:AppBar(title:const Text('Admin FAM'),actions:[IconButton(onPressed:loading?null:()=>refresh(),icon:const Icon(Icons.refresh))]),body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),child:ListView(padding:const EdgeInsets.all(16),children:[
-    OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>FamReportsPage(sid:widget.sid))),icon:const Icon(Icons.flag_outlined),label:const Text('Laporan konten')),
+    const Text('Statistik komunitas', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+    if (statsError) const Text('Statistik gagal dimuat. Ketuk muat ulang untuk mencoba lagi.'),
+    if (stats.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final (key, label, icon) in [
+        ('approved', 'Alumni terverifikasi', Icons.people_outline),
+        ('pending', 'Pendaftaran menunggu', Icons.how_to_reg_outlined),
+        ('posts_7d', 'Postingan · 7 hari', Icons.article_outlined),
+        ('comments_7d', 'Komentar · 7 hari', Icons.chat_bubble_outline),
+        ('open_reports', 'Laporan terbuka', Icons.flag_outlined),
+        ('announcements', 'Pengumuman resmi', Icons.campaign_outlined),
+        ('upcoming_events', 'Agenda mendatang', Icons.event_outlined),
+      ]) Chip(avatar: Icon(icon, size: 17), label: Text('$label · ${stats[key]}')),
+    ]),
+    OutlinedButton.icon(onPressed: () async {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FamReportsPage(sid: widget.sid)));
+      if (mounted) await loadStats();
+    }, icon: const Icon(Icons.flag_outlined), label: const Text('Laporan konten')),
     const Text('Pendaftaran anggota',style:TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
     if(loading) const LinearProgressIndicator(),
     if(error.isNotEmpty) Text(error,style:const TextStyle(color:Colors.red)),
