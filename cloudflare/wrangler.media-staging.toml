@@ -4,7 +4,10 @@ compatibility_date = "2026-12-11"
 workers_dev = true
 
 [vars]
-MEDIA_UPLOADS = "false"
+# Public identifiers for the isolated Supabase staging project.
+SUPABASE_URL = "https://gviscddnnosycpolsyvl.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_nK3wSgqxdsWPVVLWFOjPwg_iuBTUDZP"
+MEDIA_UPLOADS = "true"
 MEDIA_ALLOWED_ORIGINS = "http://localhost:8080,http://127.0.0.1:8080"
 
 [[r2_buckets]]

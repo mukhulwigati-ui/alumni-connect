@@ -18,13 +18,17 @@ jobs:
         with:
           node-version: '22'
       - name: Provision and verify a private staging bucket
+        id: r2
         env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -eu
           umask 077
-          test -n "$CF_TOKEN" && test -n "$CF_ACCOUNT"
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::notice title=Staging credential pending::Add CLOUDFLARE_STAGING_API_TOKEN and rerun this job."
+            exit 0
+          fi
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           r2="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets"
@@ -54,10 +58,12 @@ jobs:
           request --fail "$r2/$bucket/domains/custom" > "$work/custom.json"
           jq -e '.success and (.result.enabled == false)' "$work/managed.json" >/dev/null
           jq -e '.success and (.result.domains == [])' "$work/custom.json" >/dev/null
+          echo "verified=true" >> "$GITHUB_OUTPUT"
           echo "::notice title=R2 staging bucket verified::fam-media-staging has no managed or custom public domain."
-      - name: Publish only the new staging Worker with uploads disabled
+      - name: Publish only the new staging Worker
+        if: steps.r2.outputs.verified == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -eu
