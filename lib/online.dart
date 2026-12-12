@@ -91,7 +91,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     if (uid == null || school == null) return;
     final offset = append ? savedOffset : 0;
-    final rows = await db.from('post_bookmarks').select('post_id,posts!inner(id,body,created_at,author_id,school_id)').eq('user_id',uid).eq('posts.school_id',school!).order('created_at',ascending:false).order('post_id').range(offset,offset+19);
+    final rows = await db.from('post_bookmarks').select('post_id,posts!inner($postFields)').eq('user_id',uid).eq('posts.school_id',school!).order('created_at',ascending:false).order('post_id').range(offset,offset+19);
     final values = rows.map((r) => Map<String,dynamic>.from(r['posts'] as Map)).toList();
     await loadInteractions(values);
     if (!mounted || db.auth.currentUser?.id != uid) return;
@@ -118,7 +118,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (!append) activePostSearch = postSearch.trim();
     final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
     if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
-    var q = db.from('posts').select('id,body,created_at,author_id').eq('school_id',school!).ilike('body','%$term%');
+    var q = db.from('posts').select(postFields).eq('school_id',school!).ilike('body','%$term%');
     if (append && foundPosts.isNotEmpty) {
       final last = foundPosts.last;
       q = q.or('created_at.lt.${last['created_at']},and(created_at.eq.${last['created_at']},id.lt.${last['id']})');
@@ -134,12 +134,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (value == 4) run(() => loadSaved());
   }
 
+  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,'
+      'original:posts!posts_original_post_id_fkey(id,body,author_id)';
   static const feedPageSize = 20;
   bool moreFeed = false;
   bool feedLoading = false;
   bool feedError = false;
   Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor}) async {
-    var q = db.from('posts').select('id,body,created_at,author_id').eq('school_id', id);
+    var q = db.from('posts').select(postFields).eq('school_id', id);
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
@@ -193,7 +195,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (uid == null) return;
     await run(() async {
       final c = n['post_comments'];
-      final p = await db.from('posts').select('id,body,created_at,author_id').eq('id',c['post_id']).eq('school_id',school!).single();
+      final p = await db.from('posts').select(postFields).eq('id',c['post_id']).eq('school_id',school!).single();
       await loadInteractions([p]);
       await db.from('reply_notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('recipient_id',uid).eq('comment_id',n['comment_id']);
       if (!mounted || db.auth.currentUser?.id != uid) return;
@@ -263,7 +265,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (ids.isEmpty) return;
     final cs = await db.from('post_comments').select().inFilter('post_id',ids).order('created_at');
     final ls = await db.from('post_likes').select().inFilter('post_id',ids);
-    final authors = [...rows.map((p)=>p['author_id'].toString()), ...cs.map((c)=>c['author_id'].toString())].toSet().toList();
+    final authors = {
+      for (final p in rows) p['author_id'].toString(),
+      for (final p in rows)
+        if (p['original'] != null) p['original']['author_id'].toString(),
+      for (final c in cs) c['author_id'].toString(),
+    }.toList();
     final names = await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',authors);
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() {
@@ -402,6 +409,72 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  Future<void> sharePost(Map<String, dynamic> p) async {
+    final sid = school;
+    final target = p['is_repost'] == true ? p['original']?['id'] : p['id'];
+    final uid = db.auth.currentUser?.id;
+    if (sid == null || uid == null || target == null) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.repeat), title: const Text('Repost'),
+          onTap: () => Navigator.pop(ctx, 'repost')),
+        ListTile(leading: const Icon(Icons.format_quote), title: const Text('Kutip postingan'),
+          onTap: () => Navigator.pop(ctx, 'quote')),
+      ])),
+    );
+    if (!mounted || action == null || db.auth.currentUser?.id != uid) return;
+    var body = '';
+    if (action == 'quote') {
+      final quote = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Kutip postingan'),
+          content: TextField(autofocus: true, maxLength: 2000, maxLines: 4,
+            decoration: const InputDecoration(hintText: 'Tambahkan komentar Anda'),
+            onChanged: (value) => body = value.trim()),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(onPressed: () { if (body.isNotEmpty) Navigator.pop(ctx, body); },
+              child: const Text('Posting')),
+          ],
+        ),
+      );
+      if (!mounted || quote == null || db.auth.currentUser?.id != uid) return;
+      body = quote;
+    }
+    await run(() async {
+      try {
+        await db.from('posts').insert({
+          'school_id': sid, 'body': body, 'original_post_id': target, 'is_repost': action == 'repost',
+        });
+      } on PostgrestException catch (error) {
+        if (error.code != '23505' || action != 'repost') rethrow;
+        if (mounted) setState(() => message = 'Anda sudah memposting ulang postingan ini.');
+        return;
+      }
+      await load();
+    });
+  }
+
+  Widget originalPost(Map<String, dynamic>? original) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      border: Border.all(color: const Color(0xFFE4E9E7)),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: original == null ? const Text('Postingan asli tidak tersedia') : Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(feedNames[original['author_id']] ?? 'Alumni',
+          style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(original['body'].toString(), maxLines: 8, overflow: TextOverflow.ellipsis),
+      ],
+    ),
+  );
+
   Widget feedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
@@ -410,16 +483,20 @@ class _OnlineHomeState extends State<OnlineHome> {
     final likes=feedLikes[id]??[];
     final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
     return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>v=='report'?reportPost(p):managePost(p,v),itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),if(uid==db.auth.currentUser?.id) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
-      const SizedBox(height:4), Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
+      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>v=='report'?reportPost(p):managePost(p,v),itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      const SizedBox(height:4),
+      if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
+      if (p['is_repost'] != true) Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
+      if (p['original_post_id'] != null || p['is_repost'] == true)
+        originalPost(p['original'] as Map<String, dynamic>?),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
-        actionIcon(Icons.repeat, null, 'Repost (belum tersedia)', null),
+        actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
         actionIcon(Icons.bar_chart, null, 'Tayangan (belum tersedia)', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
-          await Clipboard.setData(ClipboardData(text:p['body'].toString()));
+          await Clipboard.setData(ClipboardData(text:(p['is_repost'] == true ? p['original']?['body'] ?? '' : p['body']).toString()));
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
