@@ -1,0 +1,73 @@
+"""Exercise the Flutter feed's relationships and RPCs through local PostgREST."""
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+SCHOOL = '7612b62c-9db4-46a8-8fb2-77be080e25d1'
+POST = '30000000-0000-0000-0000-000000000001'
+BASE = sys.argv[1]
+
+
+def token(actor):
+    def encode(payload):
+        return base64.urlsafe_b64encode(payload).rstrip(b'=').decode()
+
+    header = encode(b'{"alg":"HS256","typ":"JWT"}')
+    payload = encode(json.dumps({
+        'role': 'authenticated',
+        'sub': f'20000000-0000-0000-0000-00000000000{actor}',
+    }).encode())
+    claims = f'{header}.{payload}'
+    signature = hmac.new(os.environ['ALUMNI_TEST_JWT_KEY'].encode(), claims.encode(), hashlib.sha256).digest()
+    return f'{claims}.{encode(signature)}'
+
+
+def request(path, actor=None, params=None, body=None):
+    headers = {'Content-Type': 'application/json', 'Prefer': 'return=representation'}
+    if actor:
+        headers['Authorization'] = f'Bearer {token(actor)}'
+    url = BASE + path + ('?' + urlencode(params) if params else '')
+    req = Request(url, headers=headers, data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urlopen(req, timeout=10) as response:
+            return response.status, json.load(response)
+    except HTTPError as error:
+        return error.code, json.load(error)
+
+
+def main():
+    dart = Path('lib/online.dart').read_text()
+    literals = re.search(r'static const postFields\s*=\s*(.*?);', dart, re.DOTALL)[1]
+    fields = ''.join(re.findall(r"'([^']*)'", literals))
+
+    guest = request('posts', params={'select': 'id'})
+    assert guest[0] in (401, 403, 404), guest
+    assert request('posts', actor=4, params={'select': 'id'}) == (200, [])
+    status, created = request('posts', actor=2, body={
+        'school_id': SCHOOL, 'body': 'Kutipan API', 'original_post_id': POST,
+    })
+    assert status == 201, (status, created)
+    quote = created[0]['id']
+    assert request('post_bookmarks', actor=2, body={'post_id': quote})[0] == 201
+    status, saved = request('post_bookmarks', actor=2, params={
+        'select': f'post_id,posts!inner({fields})', 'posts.school_id': f'eq.{SCHOOL}',
+    })
+    assert status == 200 and saved[0]['posts']['original']['id'] == POST, (status, saved)
+    assert request('rpc/fam_post_metrics', actor=2, body={'ids': [quote]})[1][0]['bookmarked']
+    assert request('rpc/fam_dashboard', actor=2, body={'sid': SCHOOL})[0] == 403
+    assert request('rpc/fam_dashboard', actor=3, body={'sid': SCHOOL})[1]['approved'] == 3
+    assert request('rpc/fam_record_post_views', actor=2, body={'ids': [POST]})[1][0]['view_count'] == 1
+    print('PASS: PostgREST quote embedding, nested saved posts, metrics, views, and anonymous/pending/admin isolation')
+
+
+if __name__ == '__main__':
+    main()

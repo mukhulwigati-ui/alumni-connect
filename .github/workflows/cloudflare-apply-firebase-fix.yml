@@ -1,0 +1,71 @@
+name: Apply FAM Firebase binding repair
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type REPAIR-FAM only for an approved production incident
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: fam-worker-production
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'REPAIR-FAM'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Patch existing Worker preserving bindings
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP"
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
+          curl -fsS -D headers -H "Authorization: Bearer $CF_TOKEN" "$base" -o source
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o settings
+          python3 - <<'PY'
+          import json,email,email.policy
+          from pathlib import Path
+          s=json.loads(Path('settings').read_text())
+          assert s['success']
+          settings=s['result']
+          bindings=settings['bindings']
+          assert any(b['name']=='FIREBASE_SERVICE_ACCOUNT' and b['type']=='secret_text' for b in bindings)
+          raw=Path('source').read_bytes()
+          headers=Path('headers').read_text().splitlines()
+          ct=[x.split(':',1)[1].strip() for x in headers if x.lower().startswith('content-type:')][-1]
+          assert ct.startswith('multipart/'), 'Unexpected source format; refusing deployment'
+          msg=email.message_from_bytes(('Content-Type: '+ct+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+raw,policy=email.policy.default)
+          parts=list(msg.iter_parts())
+          assert len(parts)==1, 'Unexpected module count; refusing deployment'
+          part=parts[0]
+          name=part.get_param('name',header='content-disposition') or part.get_filename() or part.get('Content-ID','').strip('<>') or 'worker.mjs'
+          assert name and all(c.isalnum() or c in '._-/' for c in name), 'Unexpected module name'
+          code=part.get_payload(decode=True)
+          assert code.count(b'FIREBASE_SERVICE_ACCOUNT_JSON')==2 and b'/push/send' in code, 'Unexpected source content'
+          Path('patched.mjs').write_bytes(code.replace(b'FIREBASE_SERVICE_ACCOUNT_JSON',b'FIREBASE_SERVICE_ACCOUNT'))
+          name = "worker.mjs"
+          Path('module-name').write_text(name)
+          metadata={'main_module':name,'bindings':[({'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')}) for b in bindings],'compatibility_date':settings['compatibility_date'],'compatibility_flags':settings.get('compatibility_flags',[]),'keep_bindings':['secret_text','plain_text','r2_bucket']}
+          Path('metadata.json').write_text(json.dumps(metadata))
+          PY
+          node --check patched.mjs
+          name=$(cat module-name)
+          curl -sS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "$name=@patched.mjs;filename=$name;type=application/javascript+module" "$base" -o result.json
+          jq '{success,errors:[.errors[]? | {code,message}]}' result.json
+          jq -e '.success == true' result.json
+          echo "Worker repair accepted."
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
+          python3 - <<'PY'
+          import json
+          def bindings(p):
+              return sorted((b['name'],b['type'],b.get('bucket_name')) for b in json.load(open(p))['result']['bindings'])
+          assert bindings('settings')==bindings('after.json'), 'Binding verification failed'
+          print('Binding names and types preserved.')
+          PY
+          curl -fsS https://fam-media-api.mukhulwigati.workers.dev/ -o health.json
+          jq -e 'type == "object"' health.json

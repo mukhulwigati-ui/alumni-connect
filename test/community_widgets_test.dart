@@ -1,0 +1,82 @@
+import 'package:alumni_connect/online.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:visibility_detector/visibility_detector.dart';
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://example.invalid',
+      anonKey: 'test-publishable-key',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+    );
+  });
+
+  testWidgets('signed-out users see login without member or admin controls', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk ke alumni connect'), findsOneWidget);
+    expect(find.text('Admin FAM'), findsNothing);
+    expect(find.text('Pengumuman FAM'), findsNothing);
+    expect(find.text('Agenda alumni'), findsNothing);
+  });
+
+  testWidgets('poll editor rejects duplicate options and saves distinct ones', (tester) async {
+    (List<String>, int)? saved;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: Builder(builder: (context) => TextButton(
+        child: const Text('Buka'),
+        onPressed: () async {
+          saved = await showDialog<(List<String>, int)>(
+            context: context,
+            builder: (_) => const PollEditor(options: ['Sabtu', 'sabtu'], hours: 24),
+          );
+        },
+      )),
+    )));
+    await tester.tap(find.text('Buka'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan polling'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tambahkan minimal dua pilihan yang berbeda.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).at(1), ' Minggu ');
+    await tester.tap(find.text('Simpan polling'));
+    await tester.pumpAndSettle();
+
+    expect(saved?.$1, ['Sabtu', 'Minggu']);
+    expect(saved?.$2, 24);
+  });
+
+  testWidgets('an offscreen post is counted only after it becomes visible', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final original = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = original);
+    var views = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: SingleChildScrollView(child: Column(children: [
+        const SizedBox(height: 900, width: 100),
+        PostImpression(
+          onVisible: () => views++,
+          child: const SizedBox(height: 100, width: 100, child: Text('Postingan')),
+        ),
+      ])),
+    )));
+    await tester.pumpAndSettle();
+    expect(views, 0);
+
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(views, greaterThan(0));
+  });
+}

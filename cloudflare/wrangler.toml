@@ -1,0 +1,8 @@
+name = "fam-media-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-11"
+keep_vars = true
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "fam-media"
