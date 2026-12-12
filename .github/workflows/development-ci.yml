@@ -26,8 +26,8 @@ jobs:
           if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib test
-      - run: flutter test --no-pub
-      - run: flutter test --no-pub --platform chrome
+      - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
+      - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
       - run: flutter build web --no-pub --release --base-href /alumni-connect/
   database-worker:
     runs-on: ubuntu-latest

@@ -43,7 +43,7 @@ void main() {
         'city': 'Jepara',
       },
       avatarBuilder: (_) => const CircleAvatar(radius: 48),
-      activity: AlumniProfileActivity(
+      activity: (_) => AlumniProfileActivity(
         tabs: ProfileActivityTab.values,
         readPage: (tab, offset) async {
           opened.add(tab);

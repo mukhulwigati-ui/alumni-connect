@@ -38,8 +38,8 @@ jobs:
         run: |
           if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
       - run: flutter pub get --enforce-lockfile
-      - run: flutter test --no-pub
-      - run: flutter test --no-pub --platform chrome
+      - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
+      - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
       - run: supabase/tests/run-postgres.sh
       - uses: actions/setup-node@v4
         with:
