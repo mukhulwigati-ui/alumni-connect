@@ -128,7 +128,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
     body: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 720),
       child: ListView(
-        primary: false,
+        primary: true,
         padding: const EdgeInsets.all(16),
         children: [
           Padding(
