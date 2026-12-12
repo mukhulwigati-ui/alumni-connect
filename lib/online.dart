@@ -370,6 +370,28 @@ class _OnlineHomeState extends State<OnlineHome> {
     return '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}';
   }
 
+  Future<void> managePost(Map<String,dynamic> p, String action) async {
+    String body = p['body'].toString();
+    final edit = action == 'edit';
+    final confirmed = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(edit?'Edit postingan':'Hapus postingan?'),
+      content:edit?TextFormField(initialValue:body,maxLines:5,maxLength:5000,onChanged:(v)=>body=v):const Text('Postingan akan dihapus secara permanen.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(edit?'Simpan':'Hapus'))]));
+    if (confirmed != true || !mounted || (edit && body.trim().isEmpty)) return;
+    await run(() async {
+      await db.rpc('fam_manage_post',params:{'pid':p['id'],'action':action,'new_body':edit?body.trim():null});
+      if (!mounted) return;
+      setState(() {
+        for(final list in [posts,savedPosts,foundPosts]) {
+          if(edit) {
+            for(final row in list.where((v)=>v['id']==p['id'])) { row['body']=body.trim(); }
+          } else { list.removeWhere((v)=>v['id']==p['id']); }
+        }
+      });
+      await load();
+    });
+  }
+
   Widget feedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
@@ -378,7 +400,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final likes=feedLikes[id]??[];
     final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
     return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12))]),
+      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), if(uid==db.auth.currentUser?.id || isAdmin) PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>managePost(p,v),itemBuilder:(_)=>[if(uid==db.auth.currentUser?.id) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4), Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
