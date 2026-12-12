@@ -1350,7 +1350,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (!legacyBackend) const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
         if (!legacyBackend) const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
       ],
-      if (PostPhotoClient.enabled && uid == db.auth.currentUser?.id &&
+      if (canAttachPostPhoto && uid == db.auth.currentUser?.id &&
           p['is_repost'] != true && p['photo_attached'] != true)
         const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
       if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
@@ -1501,47 +1501,45 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
-  Future<void> attachPostPhoto(Map<String, dynamic> postRow) async {
-    final user = db.auth.currentUser?.id;
-    final postId = postRow['id'] as String;
-    if (user == null || postRow['author_id'] != user) return;
-    final photo = await ImagePicker().pickImage(
-      source: ImageSource.gallery, maxWidth: 1280, maxHeight: 1280, imageQuality: 85,
-    );
-    if (photo == null || !mounted || db.auth.currentUser?.id != user) return;
-    if (await photo.length() > PostPhotoClient.maxBytes) {
-      if (mounted) setState(() => message = 'Foto maksimal 2 MB.');
-      return;
-    }
-    final bytes = await photo.readAsBytes();
-    final type = PostPhotoClient.mime(bytes);
-    if (type == null) {
-      if (mounted) setState(() => message = 'Gunakan foto JPG, PNG, atau WebP.');
-      return;
-    }
+  bool get canAttachPostPhoto => !legacyBackend && PostPhotoClient.enabled;
+
+  Future<void> uploadPostPhoto(String postId, String uid, PostPhotoDraft photo) async {
     final session = db.auth.currentSession;
-    if (!mounted || session == null || session.user.id != user) return;
-    final status = await PostPhotoClient.put(postId, session.accessToken, bytes, type);
-    if (!mounted || db.auth.currentUser?.id != user) return;
-    if (status == 200 || status == 201) {
+    if (!mounted || session == null || session.user.id != uid) {
+      throw const FormatException('Sesi berakhir. Silakan masuk kembali.');
+    }
+    final status = await PostPhotoClient.put(postId, session.accessToken, photo.bytes, photo.contentType);
+    if (status == 200 || status == 201) return;
+    throw FormatException(switch (status) {
+      401 => 'Sesi berakhir. Silakan masuk kembali.',
+      403 || 404 => 'Postingan ini tidak dapat menerima foto.',
+      409 => 'Postingan sudah memiliki foto lain.',
+      413 => 'Foto maksimal 2 MB.',
+      415 => 'Foto tidak valid. Gunakan JPG, PNG, atau WebP.',
+      _ => 'Foto belum terunggah. Silakan coba lagi.',
+    });
+  }
+
+  Future<void> attachPostPhoto(Map<String, dynamic> postRow) async {
+    final uid = db.auth.currentUser?.id;
+    final id = postRow['id'] as String;
+    if (uid == null || postRow['author_id'] != uid) return;
+    try {
+      final photo = await PostPhotoDraft.pick();
+      if (photo == null || !mounted || db.auth.currentUser?.id != uid) return;
+      await uploadPostPhoto(id, uid, photo);
+      if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() {
         postRow['photo_attached'] = true;
         for (final list in [posts, savedPosts, foundPosts]) {
-          for (final row in list.where((row) => row['id'] == postId)) {
+          for (final row in list.where((row) => row['id'] == id)) {
             row['photo_attached'] = true;
           }
         }
       });
-      return;
+    } on FormatException catch (error) {
+      if (mounted) setState(() => message = error.message);
     }
-    setState(() => message = switch (status) {
-      401 => 'Sesi berakhir. Silakan masuk kembali.',
-      403 || 404 => 'Postingan ini tidak dapat menerima foto.',
-      409 => 'Foto lain sudah tersimpan. Muat ulang postingan.',
-      413 => 'Foto maksimal 2 MB.',
-      415 => 'Foto tidak valid. Gunakan JPG, PNG, atau WebP.',
-      _ => 'Foto belum terpasang. Coba kembali dari menu postingan.',
-    });
   }
 
   Future<void> uploadAvatar() async {
@@ -1590,90 +1588,196 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
 
-  Future<void> openPostComposer(String uid, String label) async {
+  bool composerOpen = false;
+
+  Future<void> openPostComposer(String uid, String label, {bool fromFeed = false}) async {
     final sid = school;
-    if (sid == null || db.auth.currentUser?.id != uid) return;
-    final draft = TextEditingController();
-    List<String>? options;
-    var hours = 24;
-    var sending = false;
+    if (sid == null || db.auth.currentUser?.id != uid || composerOpen) return;
+    composerOpen = true;
+    final draft = TextEditingController(text: fromFeed ? post.text : '');
+    List<String>? options = fromFeed ? pollOptions : null;
+    var hours = fromFeed ? pollHours : 24;
+    PostPhotoDraft? photo;
+    String? savedPostId;
     String? error;
+    var sending = false;
+    var picking = false;
+
     try {
-      final sent = await showDialog<bool>(
+      if (fromFeed) {
+        try {
+          photo = await PostPhotoDraft.pick();
+          if (photo == null) return;
+        } on FormatException catch (problem) {
+          error = problem.message;
+        } catch (_) {
+          error = 'Galeri tidak dapat dibuka. Coba lagi.';
+        }
+      }
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      final navigator = Navigator.of(context, rootNavigator: true);
+      final route = DialogRoute<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(builder: (ctx, update) => PopScope(
-          canPop: !sending,
-          child: Dialog(
-            alignment: Alignment.topCenter,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Row(children: [
-                    IconButton(tooltip: 'Tutup', onPressed: sending ? null : () => Navigator.pop(ctx, false), icon: const Icon(Icons.close)),
-                    const Spacer(),
-                    const Text('Buat postingan', style: TextStyle(fontWeight: FontWeight.w700)),
-                    const Spacer(),
-                  ]),
-                  const SizedBox(height: 12),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    avatar(label, uid: uid),
-                    const SizedBox(width: 12),
-                    Expanded(child: TextField(controller: draft, autofocus: true, enabled: !sending,
-                      minLines: 4, maxLines: 8, maxLength: 2000,
-                      decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', border: InputBorder.none, filled: false))),
-                  ]),
-                  if (options != null) ListTile(
-                    title: Text(options!.join(' · ')),
-                    subtitle: Text('Polling · $hours jam'),
-                    trailing: IconButton(tooltip: 'Hapus polling', onPressed: sending ? null : () => update(() => options = null), icon: const Icon(Icons.close)),
-                  ),
-                  if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
-                  const Divider(),
-                  ValueListenableBuilder<TextEditingValue>(valueListenable: draft, builder: (context, value, child) => Row(children: [
-                    if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email), onPressed: sending ? null : () => insertMention(draft, 2000)),
-                    if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined), onPressed: sending ? null : () async {
-                      final result = await showDialog<(List<String>, int)>(context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours));
-                      if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; });
-                    }),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: sending || value.text.trim().isEmpty || value.text.length > 2000 ? null : () async {
-                        update(() { sending = true; error = null; });
-                        try {
-                          if (db.auth.currentUser?.id != uid) throw StateError('Sesi berubah');
-                          await db.from('posts').insert({
-                            'school_id': sid, 'body': value.text.trim(),
-                            if (options != null) ...{
-                              'poll_options': options,
-                              'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
-                            },
-                          });
-                          if (ctx.mounted) Navigator.pop(ctx, true);
-                        } catch (_) {
-                          if (ctx.mounted) update(() { sending = false; error = 'Postingan gagal dikirim. Silakan coba lagi.'; });
-                        }
-                      },
-                      style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                      child: Text(sending ? 'Mengirim...' : 'Posting'),
+        builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
+          final saved = savedPostId != null;
+          final editing = !sending && !picking && !saved;
+          return PopScope(
+            canPop: !sending,
+            child: Dialog(
+              alignment: Alignment.topCenter,
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(children: [
+                      IconButton(tooltip: 'Tutup', onPressed: sending ? null : () => Navigator.pop(ctx, false),
+                        icon: const Icon(Icons.close)),
+                      const SizedBox(width: 8),
+                      const Text('Buat postingan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    ]),
+                    const SizedBox(height: 12),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      avatar(label, uid: uid),
+                      const SizedBox(width: 12),
+                      Expanded(child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
+                        minLines: 3, maxLines: 8, maxLength: 2000,
+                        decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
+                          border: InputBorder.none, filled: false))),
+                    ]),
+                    if (photo != null) ...[
+                      const SizedBox(height: 8),
+                      Stack(alignment: Alignment.topRight, children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 300),
+                              child: Image.memory(photo!.bytes, fit: BoxFit.contain, semanticLabel: 'Pratinjau foto'),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus foto',
+                          style: IconButton.styleFrom(backgroundColor: Colors.white),
+                          onPressed: editing ? () => update(() { photo = null; error = null; }) : null,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ]),
+                      Text(photo!.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                    if (options != null) ListTile(
+                      title: Text(options!.join(' · ')),
+                      subtitle: Text('Polling · $hours jam'),
+                      trailing: IconButton(tooltip: 'Hapus polling',
+                        onPressed: editing ? () => update(() => options = null) : null,
+                        icon: const Icon(Icons.close)),
                     ),
-                  ])),
-                ]),
+                    if (error != null) Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                    ),
+                    if (sending) const LinearProgressIndicator(),
+                    const Divider(),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: draft,
+                      builder: (context, value, child) => Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: 8,
+                        children: [
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (canAttachPostPhoto)
+                              IconButton(
+                                tooltip: photo == null ? 'Tambahkan foto' : 'Ganti foto',
+                                icon: const Icon(Icons.image_outlined),
+                                onPressed: !editing ? null : () async {
+                                  update(() { picking = true; error = null; });
+                                  try {
+                                    final selected = await PostPhotoDraft.pick();
+                                    if (ctx.mounted && selected != null) update(() => photo = selected);
+                                  } on FormatException catch (problem) {
+                                    if (ctx.mounted) update(() => error = problem.message);
+                                  } catch (_) {
+                                    if (ctx.mounted) update(() => error = 'Galeri tidak dapat dibuka. Coba lagi.');
+                                  } finally {
+                                    if (ctx.mounted) update(() => picking = false);
+                                  }
+                                },
+                              ),
+                            if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
+                              onPressed: editing ? () => insertMention(draft, 2000) : null),
+                            if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
+                              onPressed: !editing ? null : () async {
+                                final result = await showDialog<(List<String>, int)>(
+                                  context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours),
+                                );
+                                if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; });
+                              }),
+                          ]),
+                          FilledButton(
+                            onPressed: sending || picking || (photo == null && value.text.trim().isEmpty) ||
+                                value.text.length > 2000 ? null : () async {
+                              update(() { sending = true; error = null; });
+                              try {
+                                if (db.auth.currentUser?.id != uid || school != sid) {
+                                  throw const FormatException('Sesi berakhir. Silakan masuk kembali.');
+                                }
+                                if (savedPostId == null) {
+                                  final caption = value.text.trim();
+                                  final row = await db.from('posts').insert({
+                                    'school_id': sid,
+                                    'body': caption.isEmpty ? 'Foto' : caption,
+                                    if (options != null) ...{
+                                      'poll_options': options,
+                                      'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
+                                    },
+                                  }).select('id').single();
+                                  savedPostId = row['id'] as String;
+                                }
+                                final attachment = photo;
+                                if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
+                                if (ctx.mounted) Navigator.pop(ctx, true);
+                              } catch (problem) {
+                                if (ctx.mounted) update(() {
+                                  sending = false;
+                                  final detail = problem is FormatException ? problem.message
+                                      : savedPostId != null ? 'Foto belum terunggah. Silakan coba lagi.'
+                                      : 'Postingan gagal dikirim. Silakan coba lagi.';
+                                  error = savedPostId == null ? detail : 'Postingan tersimpan. $detail';
+                                });
+                              }
+                            },
+                            style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                            child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
               ),
             ),
-          ),
-        )),
+          );
+        }),
       );
-      if (sent == true && mounted && db.auth.currentUser?.id == uid) {
+      await navigator.push(route);
+      await route.completed;
+      if (savedPostId != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
+        if (fromFeed) {
+          post.clear();
+          setState(() => pollOptions = null);
+        }
         returnToCommunityTab(0);
         await run(load);
       }
     } finally {
       draft.dispose();
+      composerOpen = false;
     }
   }
 
@@ -2000,13 +2104,21 @@ class _OnlineHomeState extends State<OnlineHome> {
                         onTap: busy ? null : editPoll,
                       ),
                     const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
-                    ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
+                    ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      if (canAttachPostPhoto) IconButton(
+                        tooltip: 'Posting foto', icon: const Icon(Icons.image_outlined),
+                        onPressed: busy ? null : () => openPostComposer(
+                          user.id, membership?['display_name']?.toString() ?? 'Alumni', fromFeed: true,
+                        ),
+                      ),
                       if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
                         onPressed: busy ? null : () => insertMention(post, 2000)),
                       if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
                         onPressed: busy ? null : editPoll),
-                      Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                      const Spacer(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      ),
                       FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : () => run(() async {
                         await db.from('posts').insert({
                           'school_id': school, 'body': value.text.trim(),

@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/post_photo.dart';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -22,6 +25,7 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var modern = false;
+  final newPhotoPosts = <Map<String, dynamic>>[];
   String? readAt;
   Completer<void>? readReceipt;
 
@@ -80,6 +84,17 @@ void main() {
             if (modern && filter == null) return json([member, author]);
             return json([member]);
           case '/rest/v1/posts':
+            if (request.method == 'POST') {
+              final row = {
+                'id': '30000000-0000-4000-8000-00000000000${newPhotoPosts.length + 2}',
+                ...jsonDecode(request.body) as Map<String, dynamic>,
+                'author_id': userId,
+                'created_at': now.toIso8601String(),
+                'photo_attached': false,
+              };
+              newPhotoPosts.add(row);
+              return json({'id': row['id']}, status: 201);
+            }
             if (!modern && select.contains('original:original_post')) {
               return json({'code': 'PGRST200', 'message': 'Missing computed relationship'}, status: 400);
             }
@@ -97,7 +112,7 @@ void main() {
             if (modern && request.url.queryParameters['author_id'] != null) {
               return json(request.url.queryParameters['author_id'] == 'eq.$authorId' ? [row] : []);
             }
-            return json(single ? row : [row]);
+            return json(single ? row : [...newPhotoPosts, row]);
           case '/rest/v1/reply_notifications':
             if (request.method == 'PATCH') {
               await readReceipt?.future;
@@ -362,4 +377,113 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('desktop and mobile publish flyers and retry R2 without duplicating posts', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    modern = true;
+    addTearDown(() { modern = false; newPhotoPosts.clear(); });
+    final oldPicker = ImagePickerPlatform.instance;
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIklEQVR4nGMU8zVgoA1gopG5o0aPGj1q9KjRo0aPGk1TowGpXAC7GckZogAAAABJRU5ErkJggg==',
+    );
+    ImagePickerPlatform.instance = _FlyerPicker(bytes);
+    addTearDown(() => ImagePickerPlatform.instance = oldPicker);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final uploads = <Uri>[];
+
+    await http.runWithClient(() async {
+      await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+      await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+      await tester.pumpAndSettle();
+      final navigation = find.byKey(const ValueKey('community-desktop-nav'));
+      final compose = find.descendant(of: navigation, matching: find.text('Posting'));
+      await tester.ensureVisible(compose);
+      await tester.tap(compose);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Tambahkan foto'));
+      await tester.pumpAndSettle();
+
+      final dialog = find.byType(Dialog);
+      final publish = find.descendant(of: dialog, matching: find.widgetWithText(FilledButton, 'Posting'));
+      expect(find.text('flyer.png'), findsOneWidget);
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await tester.pumpAndSettle();
+      expect(newPhotoPosts.single['body'], 'Foto');
+      expect(newPhotoPosts.single['photo_attached'], false);
+      expect(find.textContaining('Postingan tersimpan.'), findsOneWidget);
+      final retry = find.widgetWithText(FilledButton, 'Coba unggah lagi');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(newPhotoPosts.single['photo_attached'], true);
+      expect(uploads, hasLength(2));
+      expect(uploads.first, uploads.last);
+      expect(find.byType(PostPhoto), findsOneWidget);
+
+      tester.view.physicalSize = const Size(390, 760);
+      await tester.pumpAndSettle();
+      final inlineCaption = find.widgetWithText(TextField, 'Apa yang sedang terjadi?');
+      await tester.enterText(inlineCaption, 'Flyer reuni');
+      await tester.tap(find.byTooltip('Posting foto'));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: dialog, matching: find.text('Flyer reuni')), findsOneWidget);
+      await tester.ensureVisible(publish);
+      await tester.tap(publish);
+      await tester.pumpAndSettle();
+      expect(newPhotoPosts, hasLength(2));
+      expect(newPhotoPosts.last['body'], 'Flyer reuni');
+      expect(newPhotoPosts.last['photo_attached'], true);
+      expect(uploads, hasLength(3));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }, () => MockClient((request) async {
+      if (request.method == 'GET') return http.Response.bytes(bytes, 200, request: request);
+      expect(request.method, 'PUT');
+      expect(request.headers['content-type'], 'image/png');
+      expect(request.headers['authorization'], startsWith('Bearer '));
+      expect(request.bodyBytes, bytes);
+      uploads.add(request.url);
+      if (uploads.length == 1) return http.Response('', 503, request: request);
+      final id = request.url.pathSegments.last;
+      newPhotoPosts.singleWhere((row) => row['id'] == id)['photo_attached'] = true;
+      return http.Response('', 201, request: request);
+    }));
+  }, skip: !PostPhotoClient.enabled);
+
+}
+
+
+class _FlyerPicker extends ImagePickerPlatform {
+  _FlyerPicker(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => _FlyerFile(bytes);
+}
+
+class _FlyerFile extends XFile {
+  _FlyerFile(this.bytes) : super('flyer.png');
+
+  final Uint8List bytes;
+
+  @override
+  String get name => 'flyer.png';
+
+  @override
+  Future<int> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
 }

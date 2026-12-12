@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 class PostPhotoClient {
   static const maxBytes = 2 * 1024 * 1024;
@@ -43,6 +44,34 @@ class PostPhotoClient {
       throw const FormatException('Foto tidak tersedia');
     }
     return response.bodyBytes;
+  }
+}
+
+class PostPhotoDraft {
+  const PostPhotoDraft({required this.name, required this.bytes, required this.contentType});
+
+  final String name;
+  final Uint8List bytes;
+  final String contentType;
+
+  static Future<PostPhotoDraft?> pick() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 87,
+    );
+    if (file == null) return null;
+    if (await file.length() > PostPhotoClient.maxBytes) {
+      throw const FormatException('Foto maksimal 2 MB.');
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.length > PostPhotoClient.maxBytes) {
+      throw const FormatException('Foto maksimal 2 MB.');
+    }
+    final type = PostPhotoClient.mime(bytes);
+    if (type == null) throw const FormatException('Gunakan foto JPG, PNG, atau WebP.');
+    return PostPhotoDraft(name: file.name, bytes: bytes, contentType: type);
   }
 }
 
