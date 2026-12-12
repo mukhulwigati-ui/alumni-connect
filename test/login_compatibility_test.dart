@@ -157,6 +157,30 @@ void main() {
     expect(find.text('Profil alumni'), findsOneWidget);
     expect(find.text('Jepara'), findsOneWidget);
     expect(find.text('alumni@example.invalid'), findsNothing);
+    expect(find.text('Postingan dari skema lama'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
+        uri.queryParameters['author_id'] == 'eq.$authorId' &&
+        uri.queryParameters['school_id'] == 'eq.$schoolId'), isTrue);
+    await tester.tap(find.widgetWithText(Tab, 'Balasan'));
+    await tester.pumpAndSettle();
+    expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
+        uri.queryParameters['author_id'] == 'eq.$authorId' &&
+        uri.queryParameters['posts.school_id'] == 'eq.$schoolId'), isTrue);
+    await tester.tap(find.text('Komentar pada notifikasi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail postingan'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alumni uji'), findsOneWidget);
+    expect(find.text('alumni@example.invalid'), findsOneWidget);
+    expect(find.byTooltip('Ganti foto profil'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Edit profil'), findsOneWidget);
+
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

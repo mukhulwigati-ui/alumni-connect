@@ -90,21 +90,105 @@ class _OnlineHomeState extends State<OnlineHome> {
     final own = members.where((row) => row['school_id'] == sid && row['user_id'] == viewer).firstOrNull;
     if (own?['status'] != 'approved') return;
     const basicFields = 'user_id,display_name,graduation_year,city,profession';
-    final fields = own!.containsKey('gender') ? '$basicFields,gender,whatsapp_number' : basicFields;
+    final fields = [
+      basicFields,
+      if (own!.containsKey('gender')) 'gender,whatsapp_number',
+      if (!legacyBackend) 'mention_handle',
+    ].join(',');
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => AlumniProfilePage(
-        readProfile: () async {
-          if (db.auth.currentUser?.id != viewer) return null;
-          final profile = await db.from('memberships').select(fields)
-              .eq('school_id', sid).eq('user_id', target).eq('status', 'approved').maybeSingle();
-          if (profile == null || !mounted || db.auth.currentUser?.id != viewer) return null;
-          await loadAvatars([target]);
-          return mounted && db.auth.currentUser?.id == viewer ? profile : null;
+      builder: (_) => StreamBuilder<AuthState>(
+        stream: db.auth.onAuthStateChange,
+        builder: (context, snapshot) {
+          if (db.auth.currentUser?.id != viewer || school != sid) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('Profil alumni')),
+              body: const Center(child: Text('Profil tidak tersedia.')),
+            );
+          }
+          return AlumniProfilePage(
+            readProfile: () async {
+              final profile = await db.from('memberships').select(fields)
+                  .eq('school_id', sid).eq('user_id', target).eq('status', 'approved').maybeSingle();
+              if (profile == null || !mounted || db.auth.currentUser?.id != viewer) return null;
+              await loadAvatars([target]);
+              return mounted && db.auth.currentUser?.id == viewer ? profile : null;
+            },
+            avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
+            activity: profileActivity(sid, target, viewer),
+          );
         },
-        avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       ),
     ));
   }
+
+  Widget profileActivity(String sid, String target, String viewer) => AlumniProfileActivity(
+    key: ValueKey((sid, target, viewer, legacyBackend)),
+    tabs: [
+      ProfileActivityTab.posts,
+      ProfileActivityTab.replies,
+      if (!legacyBackend) ProfileActivityTab.reposts,
+      if (!legacyBackend && PostPhotoClient.enabled) ProfileActivityTab.media,
+    ],
+    readPage: (activity, offset) {
+      if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return Future.value([]);
+      final end = offset + AlumniProfileActivity.pageSize - 1;
+      if (activity == ProfileActivityTab.replies) {
+        return db.from('post_comments').select('id,body,created_at,post_id,posts!inner(school_id)')
+            .eq('author_id', target).eq('posts.school_id', sid)
+            .order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
+      }
+      final fields = [
+        'id,body,created_at',
+        if (activity == ProfileActivityTab.reposts) 'original:original_post(body)',
+      ].join(',');
+      var query = db.from('posts').select(fields).eq('school_id', sid).eq('author_id', target);
+      if (!legacyBackend) {
+        if (activity == ProfileActivityTab.media) query = query.eq('photo_attached', true);
+        if (activity != ProfileActivityTab.media) {
+          query = query.eq('is_repost', activity == ProfileActivityTab.reposts);
+        }
+      }
+      return query.order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
+    },
+    buildItem: (activity, row) {
+      if (db.auth.currentUser?.id != viewer || school != sid) return const SizedBox.shrink();
+      final reply = activity == ProfileActivityTab.replies;
+      final id = row['id'] as String;
+      final original = row['original'] as Map<String, dynamic>?;
+      final originalBody = original?['body']?.toString();
+      return Column(
+        key: ValueKey(id),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            leading: Icon(switch (activity) {
+              ProfileActivityTab.posts => Icons.article_outlined,
+              ProfileActivityTab.replies => Icons.chat_bubble_outline,
+              ProfileActivityTab.reposts => Icons.repeat,
+              ProfileActivityTab.media => Icons.photo_outlined,
+            }),
+            title: Text(
+              activity == ProfileActivityTab.reposts
+                  ? (originalBody ?? 'Postingan asli tidak tersedia')
+                  : row['body'].toString(),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(relativeTime(row['created_at'])),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPostDetail(reply ? row['post_id'] as String : id, commentId: reply ? id : null),
+          ),
+          if (activity == ProfileActivityTab.media)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: PostPhoto(id: id, readToken: () => db.auth.currentUser?.id == viewer
+                  ? db.auth.currentSession?.accessToken : null),
+            ),
+          const Divider(height: 1),
+        ],
+      );
+    },
+  );
 
   Widget profileLink(String uid, String label, Widget child) => Tooltip(
     message: 'Buka profil $label',
@@ -315,30 +399,41 @@ class _OnlineHomeState extends State<OnlineHome> {
     postDetailChanges.value++;
   }
 
-  Future<void> openNotification(Map<String, dynamic> n, {bool mention = false}) async {
+  Future<void> openNotification(Map<String, dynamic> n, {bool mention = false}) {
+    final postId = (mention ? n['post_id'] : n['post_comments']['post_id']) as String;
+    final commentId = n['comment_id'] as String?;
+    return openPostDetail(postId, commentId: commentId, markRead: (uid) async {
+      final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
+      if (mention) {
+        await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
+      } else {
+        await db.from('reply_notifications').update(readAt)
+            .eq('recipient_id', uid).eq('comment_id', commentId!);
+      }
+    });
+  }
+
+  Future<void> openPostDetail(
+    String postId, {
+    String? commentId,
+    Future<void> Function(String uid)? markRead,
+  }) async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
     if (uid == null || sid == null || busy) return;
 
     Map<String, dynamic>? loadedPost;
     await run(() async {
-      final postId = mention ? n['post_id'] : n['post_comments']['post_id'];
       final p = await db.from('posts').select(activePostFields)
           .eq('id', postId).eq('school_id', sid).single();
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
       notificationComment = null;
       await Future.wait([
         loadInteractions([p]),
-        loadComments(p['id'] as String, firstCommentId: n['comment_id'] as String?),
+        loadComments(p['id'] as String, firstCommentId: commentId),
       ]);
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
-      final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
-      if (mention) {
-        await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
-      } else {
-        await db.from('reply_notifications').update(readAt)
-            .eq('recipient_id', uid).eq('comment_id', n['comment_id']);
-      }
+      if (markRead != null) await markRead(uid);
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
       setState(() {
         expanded.add(p['id'] as String);
@@ -347,7 +442,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         }
       });
       loadedPost = p;
-      await loadNotifications();
+      if (markRead != null) await loadNotifications();
     });
 
     final p = loadedPost;
@@ -1760,10 +1855,17 @@ class _OnlineHomeState extends State<OnlineHome> {
                     onTap: busy ? null : () => openNotification(n)),
               ],
               if (approved && tab == 2) ...[
-                banner('Profil saya', 'Keluarga besar Forum Alumni Al Muttaqin'),
-                if (!legacyBackend) ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Blokir dan mute'),
-                  onTap: busy ? null : openMemberPreferences),
-                Card(color: Colors.white, child: Column(children: [const SizedBox(height: 24), avatar(membership?['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id), const SizedBox(height: 8), OutlinedButton.icon(onPressed: busy ? null : () => run(uploadAvatar), icon: const Icon(Icons.photo_camera_outlined), label: Text(busy ? 'Mohon tunggu...' : 'Ganti foto profil')), if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(message, style: const TextStyle(color: Colors.red))), ListTile(title: Text(membership?['display_name']?.toString() ?? 'Alumni', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22)), subtitle: const Text('Anggota FAM', textAlign: TextAlign.center)), FilledButton.icon(onPressed: busy ? null : editProfile, icon: const Icon(Icons.edit_outlined), label: const Text('Edit profil')), const SizedBox(height: 12), ListTile(leading: const Icon(Icons.email_outlined), title: Text(user.email ?? '')), AlumniProfileDetails(profile: membership!)])),
+                AlumniProfileHeader(
+                  profile: membership!,
+                  avatar: avatar(membership['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id),
+                  email: user.email,
+                  editable: true,
+                  showPreferences: !legacyBackend,
+                  onEdit: busy ? null : editProfile,
+                  onAvatarEdit: busy ? null : () => run(uploadAvatar),
+                  onPreferences: busy ? null : openMemberPreferences,
+                ),
+                profileActivity(school!, user.id, user.id),
               ],
             ],
         ];
@@ -1773,7 +1875,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
-          }, child: ListView.builder(key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
+          }, child: ListView.builder(key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < posts.length) return feedCard(posts[i]);
