@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 final db = Supabase.instance.client;
 
@@ -134,7 +135,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (value == 4) run(() => loadSaved());
   }
 
-  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,'
+  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,'
       'original:posts!posts_original_post_id_fkey(id,body,author_id)';
   static const feedPageSize = 20;
   bool moreFeed = false;
@@ -218,6 +219,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   @override
   void dispose() {
     notificationTimer?.cancel();
+    viewTimer?.cancel();
     composerFocus.dispose();
     email.dispose();
     password.dispose();
@@ -582,7 +584,60 @@ class _OnlineHomeState extends State<OnlineHome> {
     ),
   );
 
-  Widget feedCard(Map<String,dynamic> p) {
+  final Set<String> pendingViews = {};
+  final Set<String> recordedViews = {};
+  final Map<String, int> viewCounts = {};
+  Timer? viewTimer;
+  String? viewDay;
+
+  void resetViews() {
+    viewTimer?.cancel();
+    pendingViews.clear();
+    recordedViews.clear();
+    viewCounts.clear();
+    viewDay = null;
+  }
+
+  void queueView(String id) {
+    if (!mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
+    if (viewDay != today) {
+      recordedViews.clear();
+      viewDay = today;
+    }
+    if (recordedViews.contains(id) || !pendingViews.add(id)) return;
+    if (viewTimer?.isActive != true) {
+      viewTimer = Timer(const Duration(milliseconds: 600), flushViews);
+    }
+  }
+
+  Future<void> flushViews() async {
+    final uid = db.auth.currentUser?.id;
+    if (!mounted || uid == null || uid != loadedUser || pendingViews.isEmpty) return;
+    final batch = pendingViews.take(25).toList();
+    pendingViews.removeAll(batch);
+    try {
+      final rows = await db.rpc('fam_record_post_views', params: {'ids': batch}) as List;
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() {
+        recordedViews.addAll(batch);
+        for (final row in rows) {
+          viewCounts[row['post_id'] as String] = (row['view_count'] as num).toInt();
+        }
+      });
+    } catch (_) {
+      // The next visible impression retries without interrupting the feed.
+    }
+    if (mounted && pendingViews.isNotEmpty && viewTimer?.isActive != true) {
+      viewTimer = Timer(const Duration(milliseconds: 600), flushViews);
+    }
+  }
+
+  Widget feedCard(Map<String,dynamic> p) => PostImpression(
+    key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String), child: buildFeedCard(p),
+  );
+
+  Widget buildFeedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
     final label=feedNames[uid]??directory.where((d)=>d['user_id']==uid).firstOrNull?['display_name']?.toString()??'Alumni';
@@ -601,7 +656,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
         actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
-        actionIcon(Icons.bar_chart, null, 'Tayangan (belum tersedia)', null),
+        actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
           await Clipboard.setData(ClipboardData(text:(p['is_repost'] == true ? p['original']?['body'] ?? '' : p['body']).toString()));
@@ -723,7 +778,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -829,7 +884,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -960,6 +1015,30 @@ class _OnlineHomeState extends State<OnlineHome> {
         }),
       );
     },
+  );
+}
+
+class PostImpression extends StatefulWidget {
+  const PostImpression({super.key, required this.onVisible, required this.child});
+  final VoidCallback onVisible;
+  final Widget child;
+
+  @override
+  State<PostImpression> createState() => _PostImpressionState();
+}
+
+class _PostImpressionState extends State<PostImpression> {
+  final visibilityKey = UniqueKey();
+
+  @override
+  Widget build(BuildContext context) => VisibilityDetector(
+    key: visibilityKey,
+    onVisibilityChanged: (info) {
+      if (mounted && info.visibleFraction >= 0.35 && ModalRoute.of(context)?.isCurrent == true) {
+        widget.onVisible();
+      }
+    },
+    child: widget.child,
   );
 }
 
