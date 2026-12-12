@@ -1819,7 +1819,14 @@ class _OnlineHomeState extends State<OnlineHome> {
       onTap: onTap,
     );
 
-    return Center(
+    return RawScrollbar(
+      interactive: false,
+      scrollbarOrientation: ScrollbarOrientation.right,
+      thickness: 7,
+      radius: const Radius.circular(8),
+      thumbColor: const Color(0xFFB6BCB9),
+      notificationPredicate: (notification) => notification.depth == 0 && notification.metrics.axis == Axis.vertical,
+      child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1262),
         child: Row(
@@ -1828,7 +1835,9 @@ class _OnlineHomeState extends State<OnlineHome> {
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
               width: (MediaQuery.sizeOf(context).width * 260 / 1262).clamp(216.0, 260.0).toDouble(),
-              child: ListView(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) => true,
+                child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(14),
                 children: [
@@ -1877,7 +1886,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     },
                   ),
                 ],
-              ),
+              )),
             ),
             const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             Expanded(
@@ -1899,7 +1908,9 @@ class _OnlineHomeState extends State<OnlineHome> {
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
               width: (MediaQuery.sizeOf(context).width * 400 / 1262).clamp(320.0, 400.0).toDouble(),
-              child: ListView(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) => true,
+                child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -1944,12 +1955,12 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget loginPage(BuildContext context) {
