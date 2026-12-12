@@ -134,7 +134,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (value == 4) run(() => loadSaved());
   }
 
-  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,'
+  static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,'
       'original:posts!posts_original_post_id_fkey(id,body,author_id)';
   static const feedPageSize = 20;
   bool moreFeed = false;
@@ -265,6 +265,68 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
   }
 
+  List<String>? pollOptions;
+  int pollHours = 24;
+  final Map<String, List<Map<String, dynamic>>> pollResults = {};
+
+  Future<void> editPoll() async {
+    final draft = await showDialog<(List<String>, int)>(
+      context: context,
+      builder: (_) => PollEditor(options: pollOptions ?? [], hours: pollHours),
+    );
+    if (!mounted || draft == null) return;
+    setState(() {
+      pollOptions = draft.$1;
+      pollHours = draft.$2;
+    });
+  }
+
+  Future<void> loadPollResults(List<Map<String, dynamic>> posts) async {
+    final ids = posts.where((p) => p['poll_options'] != null).map((p) => p['id'] as String).toList();
+    if (ids.isEmpty) return;
+    final uid = db.auth.currentUser?.id;
+    final results = await db.rpc('fam_poll_results', params: {'ids': ids}) as List;
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() {
+      for (final id in ids) {
+        pollResults[id] = results.where((r) => r['post_id'] == id).cast<Map<String, dynamic>>().toList();
+      }
+    });
+  }
+
+  Widget pollCard(Map<String, dynamic> p) {
+    final options = (p['poll_options'] as List).cast<String>();
+    final id = p['id'] as String;
+    final results = pollResults[id] ?? [];
+    final total = results.fold<int>(0, (sum, row) => sum + (row['total'] as num).toInt());
+    final selected = results.where((r) => r['selected'] == true).firstOrNull?['choice'];
+    final end = DateTime.parse(p['poll_closes_at'] as String).toLocal();
+    final closed = !DateTime.now().isBefore(end);
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(end));
+    final day = MaterialLocalizations.of(context).formatShortDate(end);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (index, option) in options.indexed)
+          OutlinedButton(
+            onPressed: closed || selected != null || busy || !pollResults.containsKey(id) ? null : () => run(() async {
+              try {
+                await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
+              } on PostgrestException catch (error) {
+                if (error.code != '23505') rethrow;
+              }
+              await loadPollResults([p]);
+            }),
+            child: Text(closed || selected != null
+              ? '$option · ${results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] ?? 0}${selected == index + 1 ? ' ✓' : ''}'
+              : option),
+          ),
+        Text('$total suara · ${closed ? 'Selesai' : 'Berakhir $day, $time'}',
+          style: const TextStyle(color: Colors.grey, fontSize: 12)),
+      ]),
+    );
+  }
+
   final Map<String,List<Map<String,dynamic>>> feedComments = {};
   final Map<String,List<Map<String,dynamic>>> feedLikes = {};
   final Map<String,String> feedNames = {};
@@ -295,7 +357,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       final bookmarks = await db.from('post_bookmarks').select('post_id').eq('user_id',uid!).inFilter('post_id',ids);
       if (mounted && db.auth.currentUser?.id == uid) setState(() { savedIds.removeAll(ids); savedIds.addAll(bookmarks.map((v)=>v['post_id'].toString())); });
     } catch (_) { /* Migration may not yet be applied. */ }
-    await loadAvatars(authors);
+    await Future.wait([loadPollResults(rows), loadAvatars(authors)]);
   }
   Future<void> toggleLike(Map<String,dynamic> p) async {
     final id = p['id'].toString();
@@ -532,6 +594,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
       if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
+      if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
         originalPost(p['original'] as Map<String, dynamic>?),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
@@ -660,7 +723,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -766,7 +829,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -797,15 +860,34 @@ class _OnlineHomeState extends State<OnlineHome> {
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
+                    if (pollOptions != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(pollOptions!.join(' · ')),
+                        subtitle: Text('Polling · $pollHours jam'),
+                        trailing: IconButton(tooltip: 'Hapus polling', icon: const Icon(Icons.close),
+                          onPressed: busy ? null : () => setState(() => pollOptions = null)),
+                        onTap: busy ? null : editPoll,
+                      ),
                     const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
                       IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
                         onPressed: busy ? null : () => insertMention(post, 2000)),
+                      IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
+                        onPressed: busy ? null : editPoll),
                       Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       const Spacer(),
                       FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : () => run(() async {
-                        await db.from('posts').insert({'school_id': school, 'body': post.text.trim()});
+                        await db.from('posts').insert({
+                          'school_id': school, 'body': value.text.trim(),
+                          if (pollOptions != null) ...{
+                            'poll_options': pollOptions,
+                            'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
+                          },
+                        });
+                        if (!mounted) return;
                         post.clear();
+                        setState(() => pollOptions = null);
                         await load();
                       }), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Posting')),
                     ])),
@@ -878,6 +960,49 @@ class _OnlineHomeState extends State<OnlineHome> {
         }),
       );
     },
+  );
+}
+
+class PollEditor extends StatefulWidget {
+  const PollEditor({super.key, required this.options, required this.hours});
+  final List<String> options;
+  final int hours;
+
+  @override
+  State<PollEditor> createState() => _PollEditorState();
+}
+
+class _PollEditorState extends State<PollEditor> {
+  late final List<String> options = List.generate(4, (index) => index < widget.options.length ? widget.options[index] : '');
+  late int hours = widget.hours;
+  String? error;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Buat polling'),
+    scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final (index, option) in options.indexed)
+        TextFormField(initialValue: option, maxLength: 60,
+          decoration: InputDecoration(labelText: 'Pilihan ${index + 1}${index >= 2 ? ' (opsional)' : ''}'),
+          onChanged: (value) => options[index] = value),
+      DropdownButton<int>(value: hours, items: [
+        for (final duration in [1, 24, 72, 168])
+          DropdownMenuItem(value: duration, child: Text('$duration jam')),
+      ], onChanged: (value) { if (value != null) setState(() => hours = value); }),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      FilledButton(onPressed: () {
+        final entries = options.map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+        if (entries.length < 2 || entries.map((s) => s.toLowerCase()).toSet().length != entries.length) {
+          setState(() => error = 'Tambahkan minimal dua pilihan yang berbeda.');
+          return;
+        }
+        Navigator.pop(context, (entries, hours));
+      }, child: const Text('Simpan polling')),
+    ],
   );
 }
 
