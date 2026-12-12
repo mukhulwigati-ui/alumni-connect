@@ -32,6 +32,10 @@ jobs:
           base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -D "$work/headers" -o "$work/source"
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o "$work/settings.json"
+          if curl -fsS -H 'Cache-Control: no-cache' "https://fam-media-api.mukhulwigati.workers.dev/?check=$(date +%s)" | jq -e '.upload_enabled == true'; then
+            echo "Production photo routes already enabled."
+            exit 0
+          fi
           python3 tool/assemble_media_worker.py "$work/headers" "$work/source" "$work/assembled"
           cd "$work/assembled"
           for module in *.mjs; do node --check "$module"; done
@@ -66,4 +70,9 @@ jobs:
           assert all(k in after for k in ('MEDIA_UPLOADS','SUPABASE_PUBLISHABLE_KEY','MEDIA_ALLOWED_ORIGINS'))
           print('Existing bindings preserved.')
           PY
-          curl -fsS https://fam-media-api.mukhulwigati.workers.dev/ | jq -e '.upload_enabled == true'
+          for attempt in $(seq 1 12); do
+            if curl -fsS -H 'Cache-Control: no-cache' "https://fam-media-api.mukhulwigati.workers.dev/?check=$(date +%s)" | jq -e '.upload_enabled == true'; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Worker accepted deployment but photo capability did not become healthy."
+          exit 1
