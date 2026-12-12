@@ -77,7 +77,7 @@ class AlumniProfileDetails extends StatelessWidget {
         if (whatsapp != null) TextButton.icon(
           onPressed: () => openWhatsApp(context, whatsapp),
           icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
-          label: Text('WhatsApp $number'),
+          label: const Text('WhatsApp'),
         ),
       ],
     );
