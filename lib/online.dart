@@ -1795,9 +1795,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     ];
     final active = destination ?? tabs[tab].$2;
 
-    void searchDirectory() {
-      returnToCommunityTab(1);
-      run(() => refreshDirectory());
+    void searchFromSidebar() {
+      returnToCommunity();
+      setState(() => tab = 5);
+      run(() => searchPosts());
     }
 
     Widget navItem(String title, Widget icon, VoidCallback onTap) => ListTile(
@@ -1826,7 +1827,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           children: [
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
-              width: MediaQuery.sizeOf(context).width >= 1262 ? 260 : 220,
+              width: (MediaQuery.sizeOf(context).width * 260 / 1262).clamp(216.0, 260.0).toDouble(),
               child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(14),
@@ -1897,23 +1898,26 @@ class _OnlineHomeState extends State<OnlineHome> {
             const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
-              width: MediaQuery.sizeOf(context).width >= 1262 ? 400 : 320,
+              width: (MediaQuery.sizeOf(context).width * 400 / 1262).clamp(320.0, 400.0).toDouble(),
               child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 children: [
                   TextField(
                     key: const ValueKey('desktop-search'),
-                    onChanged: (value) => search = value,
-                    onSubmitted: (_) => searchDirectory(),
+                    onChanged: (value) {
+                      postSearch = value;
+                      postSearchEditor.text = value;
+                    },
+                    onSubmitted: (_) => searchFromSidebar(),
                     decoration: InputDecoration(
-                      hintText: 'Cari alumni',
+                      hintText: 'Cari postingan atau alumni',
                       filled: true,
                       fillColor: const Color(0xFFF1F6F3),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                       prefixIcon: const Icon(Icons.search),
-                      suffixIcon: IconButton(tooltip: 'Cari', icon: const Icon(Icons.arrow_forward), onPressed: searchDirectory),
+                      suffixIcon: IconButton(tooltip: 'Cari', icon: const Icon(Icons.arrow_forward), onPressed: searchFromSidebar),
                     ),
                   ),
                   const SizedBox(height: 16),
