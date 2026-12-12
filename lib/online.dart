@@ -232,7 +232,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
-      final mentions = await db.from('alumni_mentions').select('id,actor_id,post_id,read_at,created_at')
+      final mentions = await db.from('alumni_mentions').select('id,actor_id,post_id,comment_id,read_at,created_at')
           .order('read_at', nullsFirst: true).order('created_at', ascending: false).limit(100);
       final ids = {
         for (final n in rows) n['post_comments']['author_id'].toString(),
@@ -249,7 +249,11 @@ class _OnlineHomeState extends State<OnlineHome> {
     await run(() async {
       final c = n['post_comments'];
       final p = await db.from('posts').select(postFields).eq('id', mention ? n['post_id'] : c['post_id']).eq('school_id',school!).single();
-      await loadInteractions([p]);
+      notificationComment = null;
+      await Future.wait([
+        loadInteractions([p]),
+        loadComments(p['id'] as String, firstCommentId: n['comment_id'] as String?),
+      ]);
       final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
       if (mention) {
         await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
@@ -259,7 +263,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() { expanded.add(p['id'].toString()); for (final v in feedComments[p['id'].toString()] ?? []) { if (v['parent_id'] != null) expandedReplies.add(v['parent_id'].toString()); } });
       await loadNotifications();
-      if (mounted && db.auth.currentUser?.id == uid) await showDialog<void>(context:context,builder:(ctx)=>Dialog(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:600),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Align(alignment:Alignment.centerLeft,child:IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))),feedCard(p)])))));
+      if (mounted && db.auth.currentUser?.id == uid) await showDialog<void>(context:context,builder:(ctx)=>Dialog(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:600),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[Align(alignment:Alignment.centerLeft,child:IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))),
+        if (notificationComment != null) ListTile(
+          title: Text(feedNames[notificationComment!['author_id']] ?? 'Alumni'),
+          subtitle: mentionText(notificationComment!['body'].toString()),
+        ),
+        feedCard(p)])))));
     });
   }
   @override
@@ -299,19 +308,34 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> load() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
-    final s = await db.from('schools').select('id,name').order('name');
-    final m = await db.from('memberships').select().eq('user_id', uid);
+    final [s, m] = await Future.wait([
+      db.from('schools').select('id,name').order('name'),
+      db.from('memberships').select().eq('user_id', uid),
+    ]);
     if (!mounted || db.auth.currentUser?.id != uid) return;
     final next = s.any((r) => r['id'] == famId) ? famId : null;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
-    final d = approved ? await directoryPage(next!, 0) : <Map<String,dynamic>>[];
-    final p = approved ? await feedPage(next!) : <Map<String,dynamic>>[];
+    final [d, p] = approved
+        ? await Future.wait([directoryPage(next!, 0), feedPage(next)])
+        : [<Map<String, dynamic>>[], <Map<String, dynamic>>[]];
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() { schools = s; members = m; school = next; posts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; });
-    await checkAdmin(next, uid);
-    if (approved) { await Push.register(); await loadNotifications(); notificationTimer ??= Timer.periodic(const Duration(seconds: 20), (_) { loadNotifications(); }); }
-    if (approved) await Future.wait([loadInteractions(p), loadTrending()]);
-    if (approved) await loadAvatars([uid, ...d.map((v) => v['user_id'].toString()), ...p.map((v) => v['author_id'].toString())]);
+    if (!approved) {
+      notificationTimer?.cancel();
+      notificationTimer = null;
+      return;
+    }
+    unawaited(Push.register());
+    notificationTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(loadNotifications());
+    });
+    await Future.wait([
+      checkAdmin(next, uid),
+      loadNotifications(),
+      loadInteractions(p),
+      loadTrending(),
+      loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
+    ]);
   }
 
   List<String>? pollOptions;
@@ -376,47 +400,115 @@ class _OnlineHomeState extends State<OnlineHome> {
     );
   }
 
-  final Map<String,List<Map<String,dynamic>>> feedComments = {};
-  final Map<String,List<Map<String,dynamic>>> feedLikes = {};
-  final Map<String,String> feedNames = {};
+  final Map<String, List<Map<String, dynamic>>> feedComments = {};
+  final Map<String, Map<String, dynamic>> feedMetrics = {};
+  final Map<String, String> feedNames = {};
   final Set<String> expanded = {};
   final Set<String> expandedReplies = {};
-  Future<void> loadInteractions(List<Map<String,dynamic>> rows) async {
+  final Set<String> moreComments = {};
+  static const commentPageSize = 30;
+
+  Future<void> loadNames(Iterable<String> ids) async {
     final uid = db.auth.currentUser?.id;
-    final ids = rows.map((p) => p['id'].toString()).toList();
-    if (ids.isEmpty) return;
-    final cs = await db.from('post_comments').select().inFilter('post_id',ids).order('created_at');
-    final ls = await db.from('post_likes').select().inFilter('post_id',ids);
-    final authors = {
-      for (final p in rows) p['author_id'].toString(),
-      for (final p in rows)
-        if (p['original'] != null) p['original']['author_id'].toString(),
-      for (final c in cs) c['author_id'].toString(),
-    }.toList();
-    final names = await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',authors);
+    final sid = school;
+    final authors = ids.toSet().toList();
+    if (sid == null || uid == null || authors.isEmpty) return;
+    final names = await db.from('memberships').select('user_id,display_name')
+        .eq('school_id', sid).inFilter('user_id', authors);
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() {
-      for (final id in ids) {
-        feedComments[id] = cs.where((c)=>c['post_id']==id).toList();
-        feedLikes[id] = ls.where((l)=>l['post_id']==id).toList();
+      for (final name in names) {
+        feedNames[name['user_id'] as String] = name['display_name'] as String;
       }
-      for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); }
     });
-    try {
-      final bookmarks = await db.from('post_bookmarks').select('post_id').eq('user_id',uid!).inFilter('post_id',ids);
-      if (mounted && db.auth.currentUser?.id == uid) setState(() { savedIds.removeAll(ids); savedIds.addAll(bookmarks.map((v)=>v['post_id'].toString())); });
-    } catch (_) { /* Migration may not yet be applied. */ }
-    await Future.wait([loadPollResults(rows), loadAvatars(authors)]);
+    await loadAvatars(authors);
   }
-  Future<void> toggleLike(Map<String,dynamic> p) async {
-    final id = p['id'].toString();
-    final uid = db.auth.currentUser!.id;
-    if ((feedLikes[id] ?? []).any((l)=>l['user_id']==uid)) {
-      await db.from('post_likes').delete().eq('post_id',id).eq('user_id',uid);
-    } else {
-      await db.from('post_likes').insert({'post_id':id});
+
+  Future<void> loadMetrics(List<Map<String, dynamic>> rows) async {
+    final uid = db.auth.currentUser?.id;
+    final ids = rows.map((p) => p['id'] as String).toList();
+    if (uid == null || ids.isEmpty) return;
+    final result = await db.rpc('fam_post_metrics', params: {'ids': ids}) as List;
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() {
+      savedIds.removeAll(ids);
+      for (final row in result.cast<Map<String, dynamic>>()) {
+        final id = row['post_id'] as String;
+        feedMetrics[id] = row;
+        if (row['bookmarked'] == true) savedIds.add(id);
+      }
+    });
+  }
+
+  Future<void> loadInteractions(List<Map<String, dynamic>> rows) async {
+    await Future.wait<void>([
+    loadMetrics(rows),
+    loadNames([
+      for (final p in rows) p['author_id'] as String,
+      for (final p in rows)
+        if (p['original'] != null) p['original']['author_id'] as String,
+    ]),
+    loadPollResults(rows),
+    ]);
+  }
+
+  Future<void> loadComments(String id, {bool append = false, String? firstCommentId}) async {
+    final uid = db.auth.currentUser?.id;
+    final previous = append ? feedComments[id] ?? [] : <Map<String, dynamic>>[];
+    final fields = 'id,author_id,parent_id,body,created_at';
+    final query = db.from('post_comments').select(fields).eq('post_id', id);
+    final page = await query.order('created_at', ascending: false).order('id', ascending: false)
+        .range(previous.length, previous.length + commentPageSize - 1);
+    Map<String, dynamic>? opened;
+    if (firstCommentId != null && !page.any((c) => c['id'] == firstCommentId)) {
+      opened = await db.from('post_comments').select(fields).eq('post_id', id).eq('id', firstCommentId).maybeSingle();
     }
-    await loadInteractions([p]);
+    final merged = <String, Map<String, dynamic>>{
+      for (final row in [...previous, ...page]) row['id'] as String: row,
+    };
+    // Keep the exact notification target separate from the paginated list.
+    final targetRows = [if (opened != null) opened];
+    await loadNames([...page, ...targetRows].map((c) => c['author_id'] as String));
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() {
+      feedComments[id] = merged.values.toList();
+      if (opened != null) {
+        notificationComment = opened;
+      }
+      if (page.length == commentPageSize) {
+        moreComments.add(id);
+      } else {
+        moreComments.remove(id);
+      }
+    });
+  }
+
+  Map<String, dynamic>? notificationComment;
+
+  Future<void> toggleComments(String id) async {
+    if (expanded.contains(id)) {
+      setState(() => expanded.remove(id));
+    } else {
+      await run(() async {
+        await loadComments(id);
+        if (mounted) setState(() => expanded.add(id));
+      });
+    }
+  }
+
+  Future<void> toggleLike(Map<String, dynamic> p) async {
+    final id = p['id'] as String;
+    final uid = db.auth.currentUser!.id;
+    if (feedMetrics[id]?['liked'] == true) {
+      await db.from('post_likes').delete().eq('post_id', id).eq('user_id', uid);
+    } else {
+      try {
+        await db.from('post_likes').insert({'post_id': id});
+      } on PostgrestException catch (error) {
+        if (error.code != '23505') rethrow;
+      }
+    }
+    await loadMetrics([p]);
   }
   Future<void> writeComment(Map<String,dynamic> p, {String? parent}) async {
     String draft = '';
@@ -470,22 +562,22 @@ class _OnlineHomeState extends State<OnlineHome> {
     await run(() async {
       await db.from('post_comments').insert({'post_id':p['id'],'parent_id':parent,'body':value});
       if (mounted) setState(() { expanded.add(p['id'].toString()); if(parent!=null) expandedReplies.add(parent); });
-      await loadInteractions([p]);
+      await Future.wait([loadMetrics([p]), loadComments(p['id'] as String)]);
     });
   }
-  Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, List<Map<String,dynamic>> all, {int depth=0}) {
+  Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, Map<String?, List<Map<String,dynamic>>> children, {int depth=0}) {
     final id=c['id'].toString();
     final uid=c['author_id'].toString();
     final label=feedNames[uid]??'Alumni';
-    final replies=all.where((v)=>v['parent_id']==id).toList();
-    return Padding(padding:EdgeInsets.only(left:depth==0?0:12,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    final replies = children[id] ?? [];
+    return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[avatar(label,radius:17,uid:uid),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13)),
         mentionText(c['body'].toString()),
         TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')),
         if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))]),
-      if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p,reply,all,depth:depth+1),
+      if(expandedReplies.contains(id)) for(final reply in replies) commentRow(p, reply, children, depth: depth + 1),
     ]));
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
@@ -724,9 +816,16 @@ class _OnlineHomeState extends State<OnlineHome> {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
     final label=feedNames[uid]??directory.where((d)=>d['user_id']==uid).firstOrNull?['display_name']?.toString()??'Alumni';
-    final comments=feedComments[id]??[];
-    final likes=feedLikes[id]??[];
-    final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
+    final comments = feedComments[id] ?? [];
+    final commentIds = comments.map((c) => c['id']).toSet();
+    final children = <String?, List<Map<String, dynamic>>>{};
+    for (final comment in comments) {
+      final parent = comment['parent_id'] as String?;
+      (children[commentIds.contains(parent) ? parent : null] ??= []).add(comment);
+    }
+    final metrics = feedMetrics[id];
+    final totalComments = metrics?['comments'] ?? 0;
+    final liked = metrics?['liked'] == true;
     return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
       Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
@@ -747,9 +846,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (p['original_post_id'] != null || p['is_repost'] == true)
         originalPost(p['original'] as Map<String, dynamic>?),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-        actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
+        actionIcon(Icons.chat_bubble_outline, '$totalComments', 'Balas postingan', busy ? null : () => writeComment(p)),
         actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
-        actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
+        actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null ? null:()=>run(()=>toggleLike(p)), active:liked),
         actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
@@ -759,9 +858,15 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
-      if(comments.isNotEmpty) Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => setState(() => expanded.contains(id) ? expanded.remove(id) : expanded.add(id)), child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat ${comments.length} komentar'))),
+      if(totalComments != 0) Align(alignment: Alignment.centerLeft, child: TextButton(
+        onPressed: busy ? null : () => toggleComments(id),
+        child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat $totalComments komentar'))),
       if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        for(final c in comments.where((v)=>v['parent_id']==null)) commentRow(p,c,comments),
+        for (final c in children[null] ?? []) commentRow(p, c, children),
+        if (moreComments.contains(id)) TextButton(
+          onPressed: busy ? null : () => run(() => loadComments(id, append: true)),
+          child: const Text('Muat komentar berikutnya'),
+        ),
         TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
       ])),
     ])),])), const Divider(height:1, thickness:0.6, color: Color(0xFFEFF3F4))]));
@@ -769,16 +874,43 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   final Map<String, String> avatarUrls = {};
   final Map<String, Uint8List> avatarBytes = {};
+  final Map<String, DateTime> avatarExpires = {};
+  final Set<String> avatarsLoading = {};
+  static const avatarUrlSeconds = 600;
+
   Future<void> loadAvatars(Iterable<String> ids) async {
     final uid = db.auth.currentUser?.id;
-    final unique = ids.where((id) => id.isNotEmpty).toSet();
-    final result = <String,String>{};
-    await Future.wait(unique.map((id) async {
-      try {
-        result[id] = await db.storage.from('fam-avatars').createSignedUrl('$id/avatar', 3600);
-      } catch (_) { /* No avatar or storage not activated yet. */ }
-    }));
-    if (mounted && db.auth.currentUser?.id == uid) setState(() => avatarUrls.addAll(result));
+    if (uid == null) return;
+    final now = DateTime.now();
+    final batch = ids.toSet().where((id) =>
+        id.isNotEmpty && !(avatarExpires[id]?.isAfter(now) ?? false) && avatarsLoading.add(id)).toList();
+    if (batch.isEmpty) return;
+    try {
+      final rows = await db.storage.from('fam-avatars').createSignedUrls(
+        [for (final id in batch) '$id/avatar'], avatarUrlSeconds,
+      );
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      final found = {
+        for (final row in rows)
+          if (row.path.endsWith('/avatar') && Uri.tryParse(row.signedUrl)?.queryParameters['token'] != null)
+            row.path.split('/').first: row.signedUrl,
+      };
+      setState(() {
+        for (final id in batch) {
+          final url = found[id];
+          if (url == null) {
+            avatarUrls.remove(id);
+          } else {
+            avatarUrls[id] = url;
+          }
+          avatarExpires[id] = now.add(Duration(seconds: url == null ? 120 : avatarUrlSeconds - 45));
+        }
+      });
+    } on StorageException {
+      // A missing or unavailable avatar does not block the feed.
+    } finally {
+      if (db.auth.currentUser?.id == uid) avatarsLoading.removeAll(batch);
+    }
   }
 
   Future<void> editProfile() async {
@@ -832,9 +964,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (mounted && db.auth.currentUser?.id == uid) {
       final old = avatarUrls.remove(uid);
       if (old != null) await NetworkImage(old).evict();
-      final signed = await db.storage.from('fam-avatars').createSignedUrl('$uid/avatar', 3600);
+      final signed = await db.storage.from('fam-avatars').createSignedUrl('$uid/avatar', avatarUrlSeconds);
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { avatarUrls[uid] = signed; avatarBytes[uid] = bytes; });
+      setState(() { avatarUrls[uid] = signed; avatarExpires[uid] = DateTime.now().add(const Duration(seconds: avatarUrlSeconds - 45)); avatarBytes[uid] = bytes; });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Foto profil berhasil disimpan.')));
     }
   }
@@ -876,7 +1008,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); avatarExpires.clear(); avatarsLoading.clear(); feedComments.clear(); feedMetrics.clear(); moreComments.clear(); notificationComment = null; feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -983,7 +1115,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); avatarExpires.clear(); avatarsLoading.clear(); feedComments.clear(); feedMetrics.clear(); moreComments.clear(); notificationComment = null; feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; postSearchEditor.clear(); trending.clear(); activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); resetViews(); pollOptions = null; pollResults.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
