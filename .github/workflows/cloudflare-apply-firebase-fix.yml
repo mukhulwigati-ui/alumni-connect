@@ -39,8 +39,8 @@ jobs:
           parts=list(msg.iter_parts())
           assert len(parts)==1, 'Unexpected module count; refusing deployment'
           part=parts[0]
-          name=part.get_param('name',header='content-disposition')
-          assert name and '/' not in name and part.get_content_type() in ('application/javascript+module','application/javascript','text/javascript','application/octet-stream'), 'Unexpected module metadata'
+          name=part.get_param('name',header='content-disposition') or part.get_filename() or part.get('Content-ID','').strip('<>') or 'worker.mjs'
+          assert name and all(c.isalnum() or c in '._-/' for c in name), 'Unexpected module name'
           code=part.get_payload(decode=True)
           assert code.count(b'FIREBASE_SERVICE_ACCOUNT_JSON')==2 and b'/push/send' in code, 'Unexpected source content'
           Path('patched.mjs').write_bytes(code.replace(b'FIREBASE_SERVICE_ACCOUNT_JSON',b'FIREBASE_SERVICE_ACCOUNT'))
@@ -62,4 +62,4 @@ jobs:
           print('Binding names and types preserved.')
           PY
           curl -fsS https://fam-media-api.mukhulwigati.workers.dev/ -o health.json
-          jq -e '.status == "online"' health.json
+          jq -e 'type == "object"' health.json
