@@ -2436,24 +2436,40 @@ class PollEditor extends StatefulWidget {
 
 class _PollEditorState extends State<PollEditor> {
   late final List<String> options = List.generate(4, (index) => index < widget.options.length ? widget.options[index] : '');
+  late int visibleOptions = widget.options.length.clamp(2, 4).toInt();
   late int hours = widget.hours;
   String? error;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Buat polling'),
-    scrollable: true,
-    content: Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final (index, option) in options.indexed)
-        TextFormField(initialValue: option, maxLength: 60,
-          decoration: InputDecoration(labelText: 'Pilihan ${index + 1}${index >= 2 ? ' (opsional)' : ''}'),
-          onChanged: (value) => options[index] = value),
-      DropdownButton<int>(value: hours, items: [
-        for (final duration in [1, 24, 72, 168])
-          DropdownMenuItem(value: duration, child: Text('$duration jam')),
-      ], onChanged: (value) { if (value != null) setState(() => hours = value); }),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    title: Row(children: [
+      const Expanded(child: Text('Buat polling', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21))),
+      IconButton(tooltip: 'Tutup', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
     ]),
+    scrollable: true,
+    content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Tambahkan pilihan jawaban untuk pertanyaanmu.', style: TextStyle(color: Color(0xFF68736D))),
+      const SizedBox(height: 16),
+      for (var index = 0; index < visibleOptions; index++)
+        Padding(padding: const EdgeInsets.only(bottom: 10), child: TextFormField(
+          key: ValueKey(index), initialValue: options[index], maxLength: 60,
+          decoration: InputDecoration(hintText: 'Pilihan ${index + 1}', counterText: '',
+            fillColor: const Color(0xFFF5F6F5),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none)),
+          onChanged: (value) => options[index] = value)),
+      if (visibleOptions < 4) OutlinedButton.icon(
+        onPressed: () => setState(() => visibleOptions++),
+        style: OutlinedButton.styleFrom(shape: const StadiumBorder(), side: const BorderSide(color: Color(0xFFE1E5E3))),
+        icon: const Icon(Icons.add), label: const Text('Tambahkan pilihan')),
+      const SizedBox(height: 16),
+      const Divider(),
+      const SizedBox(height: 8),
+      Center(child: DropdownButton<int>(value: hours, underline: const SizedBox.shrink(), items: [
+        for (final duration in [1, 24, 72, 168])
+          DropdownMenuItem(value: duration, child: Text('Berakhir dalam $duration jam')),
+      ], onChanged: (value) { if (value != null) setState(() => hours = value); })),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ])),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
       FilledButton(onPressed: () {
@@ -2463,7 +2479,7 @@ class _PollEditorState extends State<PollEditor> {
           return;
         }
         Navigator.pop(context, (entries, hours));
-      }, child: const Text('Simpan polling')),
+      }, style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Simpan polling')),
     ],
   );
 }
