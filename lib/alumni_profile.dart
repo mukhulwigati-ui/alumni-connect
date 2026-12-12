@@ -112,7 +112,7 @@ class AlumniProfileHeader extends StatelessWidget {
     return ColoredBox(
       color: Colors.white,
       child: LayoutBuilder(builder: (context, constraints) {
-        final coverHeight = (constraints.maxWidth * 0.29).clamp(116.0, 204.0);
+        final coverHeight = (constraints.maxWidth * 0.24).clamp(112.0, 160.0);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -374,8 +374,11 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
         DefaultTabController(
           length: widget.tabs.length,
           child: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
+            isScrollable: false,
+            tabAlignment: TabAlignment.fill,
+            labelPadding: EdgeInsets.zero,
+            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            indicatorSize: TabBarIndicatorSize.tab,
             onTap: (index) {
               final tab = widget.tabs[index];
               if (tab != selected) load(tab);
