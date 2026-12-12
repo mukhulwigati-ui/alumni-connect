@@ -307,12 +307,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() { notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
-  final postDetailChanges = ChangeNotifier();
+  final postDetailChanges = ValueNotifier<int>(0);
   Map<String, dynamic>? notificationPost;
 
   void updatePostDetail(VoidCallback change) {
     setState(change);
-    postDetailChanges.notifyListeners();
+    postDetailChanges.value++;
   }
 
   Future<void> openNotification(Map<String, dynamic> n, {bool mention = false}) async {
