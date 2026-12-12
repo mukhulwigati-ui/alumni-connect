@@ -46,6 +46,13 @@ class AlumniConnectApp extends StatelessWidget {
         dividerTheme: const DividerThemeData(color: Color(0xFFF0F2F1), thickness: 0.7, space: 1),
         fontFamily: 'Roboto',
         appBarTheme: const AppBarTheme(elevation: 0, centerTitle: false, surfaceTintColor: Colors.transparent),
+        popupMenuTheme: PopupMenuThemeData(
+          color: Colors.white, surfaceTintColor: Colors.transparent,
+          elevation: 6, shadowColor: const Color(0x22000000),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFECEFED))),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xFF202522)),
+        ),
+        dialogTheme: DialogThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
         cardTheme: CardThemeData(color: Colors.white, elevation: 0, margin: const EdgeInsets.symmetric(vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7))),
         navigationBarTheme: NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: const Color(0xFFDCEFE6), elevation: 0, height: 70, labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), textStyle: const TextStyle(fontWeight: FontWeight.w700))),
