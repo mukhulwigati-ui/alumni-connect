@@ -1835,58 +1835,78 @@ class _OnlineHomeState extends State<OnlineHome> {
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
               width: (MediaQuery.sizeOf(context).width * 260 / 1262).clamp(216.0, 260.0).toDouble(),
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (_) => true,
-                child: ListView(
-                primary: false,
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 20),
-                    child: Row(children: [
-                      famLogo(36),
-                      const SizedBox(width: 8),
-                      const Expanded(child: Text('FAM FALUJA',
-                        style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
-                    ]),
-                  ),
-                  for (final (index, item) in tabs.indexed)
-                    navItem(item.$2, index == 3 ? notificationIcon() : Icon(item.$1), () => returnToCommunityTab(index)),
-                  const SizedBox(height: 8),
-                  if (!legacyBackend) ...[
-                    navItem('Pengumuman FAM', const Icon(Icons.campaign_outlined),
-                      () { if (destination != 'Pengumuman FAM') openBulletin(); }),
-                    navItem('Agenda alumni', const Icon(Icons.event_outlined),
-                      () { if (destination != 'Agenda alumni') openBulletin(agenda: true); }),
-                  ],
-                  if (isAdmin)
-                    navItem('Admin FAM', const Icon(Icons.admin_panel_settings_outlined),
-                      () { if (destination != 'Admin FAM') openAdmin(); }),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: busy ? null : () => openPostComposer(uid, label),
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Posting'),
-                  ),
-                  const SizedBox(height: 18),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: avatar(label, uid: uid),
-                    title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: const Text('Anggota FAM'),
-                    onTap: () => returnToCommunityTab(2),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.logout),
-                    title: const Text('Keluar'),
-                    onTap: busy ? null : () {
-                      returnToCommunityTab(0);
-                      run(signOut);
-                    },
-                  ),
-                ],
-              )),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final compact = constraints.maxHeight < 660;
+                final visible = constraints.maxHeight < 460 ? [0, 3] :
+                    compact ? [0, 5, 3, 2] : [0, 5, 1, 3, 4, 2];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(6, 4, 6, compact ? 4 : 14),
+                      child: Row(children: [
+                        famLogo(36),
+                        const SizedBox(width: 8),
+                        const Expanded(child: Text('FAM FALUJA',
+                          style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
+                      ]),
+                    ),
+                    for (final index in visible)
+                      navItem(tabs[index].$2, index == 3 ? notificationIcon() : Icon(tabs[index].$1),
+                        () => returnToCommunityTab(index)),
+                    PopupMenuButton<String>(
+                      tooltip: 'Lainnya',
+                      position: PopupMenuPosition.under,
+                      onSelected: (value) {
+                        if (value == 'bulletin') { openBulletin(); }
+                        else if (value == 'agenda') { openBulletin(agenda: true); }
+                        else if (value == 'admin') { openAdmin(); }
+                        else { returnToCommunityTab(int.parse(value)); }
+                      },
+                      itemBuilder: (_) => [
+                        for (final (index, item) in tabs.indexed)
+                          if (!visible.contains(index))
+                            PopupMenuItem(value: '$index', child: Text(item.$2)),
+                        if (!legacyBackend) ...[
+                          const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman FAM')),
+                          const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
+                        ],
+                        if (isAdmin) const PopupMenuItem(value: 'admin', child: Text('Admin FAM')),
+                      ],
+                      child: const ListTile(
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                        leading: Icon(Icons.more_horiz),
+                        title: Text('Lainnya', style: TextStyle(fontSize: 18)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton(
+                      onPressed: busy ? null : () => openPostComposer(uid, label),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
+                      child: const Text('Posting'),
+                    ),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: 'Menu akun',
+                      onSelected: (value) {
+                        if (value == 'profile') { returnToCommunityTab(2); }
+                        if (value == 'logout' && !busy) { returnToCommunityTab(0); run(signOut); }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'profile', child: Text('Profil saya')),
+                        PopupMenuItem(value: 'logout', enabled: !busy, child: const Text('Keluar')),
+                      ],
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        leading: avatar(label, uid: uid),
+                        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: const Text('Anggota FAM'),
+                        trailing: const Icon(Icons.more_horiz),
+                      ),
+                    ),
+                  ]),
+                );
+              }),
             ),
             const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             Expanded(
