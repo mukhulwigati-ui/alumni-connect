@@ -1798,7 +1798,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       (Icons.person_outline, 'Profil', 'Profil saya'),
       (Icons.notifications_outlined, 'Notifikasi', 'Notifikasi'),
       (Icons.bookmark_border, 'Tersimpan', 'Tersimpan'),
-      (Icons.search, 'Cari', 'Cari'),
+      (Icons.search, 'Jelajahi', 'Jelajahi'),
     ];
     final active = destination ?? tabs[tab].$2;
 
