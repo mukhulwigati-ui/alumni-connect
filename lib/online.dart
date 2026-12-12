@@ -392,6 +392,16 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  Future<void> reportPost(Map<String,dynamic> p) async {
+    String reason = '';
+    final ok = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Laporkan postingan'),content:TextField(maxLength:500,maxLines:3,onChanged:(v)=>reason=v,decoration:const InputDecoration(labelText:'Alasan laporan')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Kirim'))]));
+    if(ok!=true || !mounted || reason.trim().isEmpty) return;
+    await run(() async {
+      await db.rpc('fam_report_post',params:{'pid':p['id'],'why':reason.trim()});
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Laporan dikirim untuk ditinjau admin.')));
+    });
+  }
+
   Widget feedCard(Map<String,dynamic> p) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
@@ -400,7 +410,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final likes=feedLikes[id]??[];
     final liked=likes.any((l)=>l['user_id']==db.auth.currentUser?.id);
     return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[avatar(label,uid:uid,radius:21), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), if(uid==db.auth.currentUser?.id || isAdmin) PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>managePost(p,v),itemBuilder:(_)=>[if(uid==db.auth.currentUser?.id) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>v=='report'?reportPost(p):managePost(p,v),itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),if(uid==db.auth.currentUser?.id) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4), Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '${comments.length}', 'Balas postingan', busy ? null : () => writeComment(p)),
@@ -772,6 +782,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(appBar:AppBar(title:const Text('Admin FAM'),actions:[IconButton(onPressed:loading?null:()=>refresh(),icon:const Icon(Icons.refresh))]),body:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),child:ListView(padding:const EdgeInsets.all(16),children:[
+    OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>FamReportsPage(sid:widget.sid))),icon:const Icon(Icons.flag_outlined),label:const Text('Laporan konten')),
     const Text('Pendaftaran anggota',style:TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
     if(loading) const LinearProgressIndicator(),
     if(error.isNotEmpty) Text(error,style:const TextStyle(color:Colors.red)),
@@ -784,4 +795,43 @@ class _FamAdminPageState extends State<FamAdminPage> {
     ]))),
     if(more) TextButton(onPressed:loading?null:()=>refresh(append:true),child:const Text('Muat berikutnya'))
   ]))));
+}
+
+class FamReportsPage extends StatefulWidget {
+  const FamReportsPage({super.key,required this.sid});
+  final String sid;
+  @override
+  State<FamReportsPage> createState()=>_FamReportsPageState();
+}
+class _FamReportsPageState extends State<FamReportsPage> {
+  List<Map<String,dynamic>> rows=[];
+  bool busy=false;
+  String error='';
+  @override
+  void initState(){super.initState(); refresh();}
+  Future<void> refresh() async {
+    setState(()=>busy=true);
+    try {
+      final result=await db.rpc('fam_reports_pending',params:{'sid':widget.sid});
+      if(mounted) setState((){rows=(result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();error='';});
+    } catch(_){if(mounted)setState(()=>error='Gagal memuat laporan.');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> resolve(Map<String,dynamic> row,bool remove) async {
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(remove?'Hapus postingan?':'Tutup laporan?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Konfirmasi'))]));
+    if(ok!=true||!mounted||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(remove){await db.rpc('fam_manage_post',params:{'pid':row['post_id'],'action':'delete'});}
+      else{await db.rpc('fam_resolve_report',params:{'sid':widget.sid,'rid':row['id']});}
+      if(mounted)await refresh();
+    }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+    if(busy)const LinearProgressIndicator(),
+    if(error.isNotEmpty)Text(error),
+    if(!busy&&error.isEmpty&&rows.isEmpty)const Text('Tidak ada laporan terbuka.'),
+    for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(row['body'].toString()),Text('Alasan: ${row['reason']}'),Wrap(spacing:8,children:[TextButton(onPressed:busy?null:()=>resolve(row,false),child:const Text('Tutup laporan')),OutlinedButton(onPressed:busy?null:()=>resolve(row,true),child:const Text('Hapus postingan'))])]))),
+  ]));
 }
