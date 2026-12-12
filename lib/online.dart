@@ -1263,6 +1263,93 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
 
+  Future<void> openPostComposer(String uid, String label) async {
+    final sid = school;
+    if (sid == null || db.auth.currentUser?.id != uid) return;
+    final draft = TextEditingController();
+    List<String>? options;
+    var hours = 24;
+    var sending = false;
+    String? error;
+    try {
+      final sent = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, update) => PopScope(
+          canPop: !sending,
+          child: Dialog(
+            alignment: Alignment.topCenter,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    IconButton(tooltip: 'Tutup', onPressed: sending ? null : () => Navigator.pop(ctx, false), icon: const Icon(Icons.close)),
+                    const Spacer(),
+                    const Text('Buat postingan', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    avatar(label, uid: uid),
+                    const SizedBox(width: 12),
+                    Expanded(child: TextField(controller: draft, autofocus: true, enabled: !sending,
+                      minLines: 4, maxLines: 8, maxLength: 2000,
+                      decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', border: InputBorder.none, filled: false))),
+                  ]),
+                  if (options != null) ListTile(
+                    title: Text(options!.join(' · ')),
+                    subtitle: Text('Polling · $hours jam'),
+                    trailing: IconButton(tooltip: 'Hapus polling', onPressed: sending ? null : () => update(() => options = null), icon: const Icon(Icons.close)),
+                  ),
+                  if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                  const Divider(),
+                  ValueListenableBuilder<TextEditingValue>(valueListenable: draft, builder: (_, value, _) => Row(children: [
+                    if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email), onPressed: sending ? null : () => insertMention(draft, 2000)),
+                    if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined), onPressed: sending ? null : () async {
+                      final result = await showDialog<(List<String>, int)>(context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours));
+                      if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; });
+                    }),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: sending || value.text.trim().isEmpty || value.text.length > 2000 ? null : () async {
+                        update(() { sending = true; error = null; });
+                        try {
+                          if (db.auth.currentUser?.id != uid) throw StateError('Sesi berubah');
+                          await db.from('posts').insert({
+                            'school_id': sid, 'body': value.text.trim(),
+                            if (options != null) ...{
+                              'poll_options': options,
+                              'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
+                            },
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (_) {
+                          if (ctx.mounted) update(() { sending = false; error = 'Postingan gagal dikirim. Silakan coba lagi.'; });
+                        }
+                      },
+                      style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                      child: Text(sending ? 'Mengirim...' : 'Posting'),
+                    ),
+                  ])),
+                ]),
+              ),
+            ),
+          ),
+        )),
+      );
+      if (sent == true && mounted && db.auth.currentUser?.id == uid) {
+        setState(() => tab = 0);
+        await run(load);
+      }
+    } finally {
+      draft.dispose();
+    }
+  }
+
   final FocusNode composerFocus = FocusNode();
   Widget desktopLayout(Widget center, String uid, String label) {
     return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1280), child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1275,7 +1362,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (!legacyBackend) ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
         if (isAdmin) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Admin FAM'), onTap: openAdmin),
         const SizedBox(height: 12),
-        FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
+        FilledButton(onPressed: busy ? null : () => openPostComposer(uid, label), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(signOut)),
