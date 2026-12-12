@@ -25,12 +25,46 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.text('Perempuan'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'WhatsApp'), findsOneWidget);
-    expect(find.text('+12025550101'), findsOneWidget);
+    expect(find.text('WhatsApp +12025550101'), findsOneWidget);
 
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AlumniProfileDetails(profile: {}))));
     await tester.pumpAndSettle();
-    expect(find.text('Jenis kelamin'), findsNothing);
-    expect(find.text('WhatsApp'), findsNothing);
+    expect(find.text('Perempuan'), findsNothing);
+    expect(find.textContaining('WhatsApp'), findsNothing);
   });
+  testWidgets('profile activity loads selected tabs on narrow screens', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <ProfileActivityTab>[];
+    await tester.pumpWidget(MaterialApp(home: AlumniProfilePage(
+      readProfile: () async => {
+        'display_name': 'Alumni uji',
+        'mention_handle': 'alumni23',
+        'city': 'Jepara',
+      },
+      avatarBuilder: (_) => const CircleAvatar(radius: 48),
+      activity: AlumniProfileActivity(
+        tabs: ProfileActivityTab.values,
+        readPage: (tab, offset) async {
+          opened.add(tab);
+          return [{'id': tab.name, 'body': 'Aktivitas ${tab.label}'}];
+        },
+        buildItem: (tab, row) => Text(row['body'] as String),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('@alumni23'), findsOneWidget);
+    expect(find.text('Aktivitas Postingan'), findsOneWidget);
+    await tester.tap(find.widgetWithText(Tab, 'Balasan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aktivitas Balasan'), findsOneWidget);
+    await tester.drag(find.byType(TabBar), const Offset(-252, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Media'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aktivitas Media'), findsOneWidget);
+    expect(opened, [ProfileActivityTab.posts, ProfileActivityTab.replies, ProfileActivityTab.media]);
+    expect(tester.takeException(), isNull);
+  });
+
 }

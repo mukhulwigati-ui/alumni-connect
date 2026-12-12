@@ -50,21 +50,171 @@ class AlumniProfileDetails extends StatelessWidget {
     final gender = alumniGenderLabels[profile['gender']];
     final number = profile['whatsapp_number'] as String?;
     final whatsapp = whatsAppUri(number);
-    return Column(children: [
-      ListTile(leading: const Icon(Icons.school_outlined), title: Text('Angkatan: ${profile['graduation_year'] ?? "-"}')),
-      ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(profile['city']?.toString() ?? '-')),
-      ListTile(leading: const Icon(Icons.work_outline), title: Text(profile['profession']?.toString() ?? '-')),
-      if (gender != null)
-        ListTile(leading: const Icon(Icons.person_outline), title: const Text('Jenis kelamin'), subtitle: Text(gender)),
-      if (whatsapp != null)
-        ListTile(
-          leading: const FaIcon(FontAwesomeIcons.whatsapp),
-          title: const Text('WhatsApp'),
-          subtitle: Text(number!),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: () => openWhatsApp(context, whatsapp),
+    final city = profile['city']?.toString().trim() ?? '';
+    final profession = profile['profession']?.toString().trim() ?? '';
+    final details = <(IconData, String)>[
+      if (profile['graduation_year'] != null)
+        (Icons.school_outlined, 'Angkatan ${profile['graduation_year']}'),
+      if (city.isNotEmpty) (Icons.location_on_outlined, city),
+      if (profession.isNotEmpty) (Icons.work_outline, profession),
+      if (gender != null) (Icons.person_outline, gender),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          children: [
+            for (final (icon, label) in details)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 17, color: const Color(0xFF53665D)),
+                const SizedBox(width: 5),
+                Flexible(child: Text(label)),
+              ]),
+          ],
         ),
-    ]);
+        if (whatsapp != null) TextButton.icon(
+          onPressed: () => openWhatsApp(context, whatsapp),
+          icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
+          label: Text('WhatsApp $number'),
+        ),
+      ],
+    );
+  }
+}
+
+class AlumniProfileHeader extends StatelessWidget {
+  const AlumniProfileHeader({
+    super.key,
+    required this.profile,
+    required this.avatar,
+    this.onEdit,
+    this.onAvatarEdit,
+    this.onPreferences,
+    this.email,
+    this.editable = false,
+    this.showPreferences = false,
+  });
+
+  final Map<String, dynamic> profile;
+  final Widget avatar;
+  final VoidCallback? onEdit;
+  final VoidCallback? onAvatarEdit;
+  final VoidCallback? onPreferences;
+  final String? email;
+  final bool editable;
+  final bool showPreferences;
+
+  @override
+  Widget build(BuildContext context) {
+    final handle = profile['mention_handle']?.toString();
+    return ColoredBox(
+      color: Colors.white,
+      child: LayoutBuilder(builder: (context, constraints) {
+        final coverHeight = (constraints.maxWidth * 0.29).clamp(116.0, 204.0);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: coverHeight + 66,
+              child: Stack(
+                children: [
+                  Container(
+                    height: coverHeight,
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(18),
+                    alignment: Alignment.centerRight,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF082F26), Color(0xFF126C52), Color(0xFF327961)],
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                      ),
+                    ),
+                    child: Opacity(
+                      opacity: 0.72,
+                      child: Image.asset(
+                        'assets/images/fam_logo.png',
+                        height: coverHeight - 36,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    top: coverHeight - 46,
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: editable
+                            ? Tooltip(
+                                message: 'Ganti foto profil',
+                                child: InkWell(
+                                  onTap: onAvatarEdit,
+                                  customBorder: const CircleBorder(),
+                                  child: Stack(alignment: Alignment.bottomRight, children: [
+                                    avatar,
+                                    const CircleAvatar(radius: 13, backgroundColor: Color(0xFF164D30),
+                                      foregroundColor: Colors.white, child: Icon(Icons.photo_camera_outlined, size: 14)),
+                                  ]),
+                                ),
+                              )
+                            : avatar,
+                      ),
+                    ),
+                  ),
+                  if (editable) Positioned(
+                    top: coverHeight + 6,
+                    left: 124,
+                    right: 12,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
+                      children: [
+                        if (showPreferences) IconButton(
+                          tooltip: 'Blokir dan mute',
+                          icon: const Icon(Icons.shield_outlined),
+                          onPressed: onPreferences,
+                        ),
+                        OutlinedButton(
+                          onPressed: onEdit,
+                          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                          child: const Text('Edit profil'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(profile['display_name']?.toString() ?? 'Alumni',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  if (handle != null && handle.isNotEmpty) Text(
+                    handle.startsWith('@') ? handle : '@$handle',
+                    style: const TextStyle(color: Color(0xFF53665D)),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF164D30))),
+                  if (email != null && email!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(email!),
+                  ],
+                  const SizedBox(height: 10),
+                  AlumniProfileDetails(profile: profile),
+                ],
+              ),
+            ),
+          ],
+        );
+      }),
+    );
   }
 }
 
@@ -73,10 +223,12 @@ class AlumniProfilePage extends StatefulWidget {
     super.key,
     required this.readProfile,
     required this.avatarBuilder,
+    this.activity,
   });
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
+  final Widget? activity;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -87,47 +239,157 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Profil alumni')),
-    body: FutureBuilder<Map<String, dynamic>?>(
-      future: profile,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(child: TextButton.icon(
-            onPressed: () => setState(() => profile = widget.readProfile()),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Profil gagal dimuat. Coba lagi'),
-          ));
-        }
-        final row = snapshot.data;
-        if (row == null) return const Center(child: Text('Profil tidak tersedia.'));
-        final label = row['display_name'] as String;
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
+    backgroundColor: const Color(0xFFF3F6F5),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ColoredBox(
+            color: Colors.white,
+            child: Column(
               children: [
-                Card(
-                  child: Column(children: [
-                    const SizedBox(height: 24),
-                    widget.avatarBuilder(label),
-                    ListTile(
-                      title: Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
-                      subtitle: const Text('Anggota FAM', textAlign: TextAlign.center),
-                    ),
-                    const Divider(height: 1),
-                    AlumniProfileDetails(profile: row),
-                  ]),
+                AppBar(title: const Text('Profil alumni'), backgroundColor: Colors.white),
+                const Divider(height: 1),
+                Expanded(
+                  child: FutureBuilder<Map<String, dynamic>?>(
+                    future: profile,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (snapshot.hasError) {
+                        return Center(child: TextButton.icon(
+                          onPressed: () => setState(() => profile = widget.readProfile()),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Profil gagal dimuat. Coba lagi'),
+                        ));
+                      }
+                      final row = snapshot.data;
+                      if (row == null) return const Center(child: Text('Profil tidak tersedia.'));
+                      return ListView(
+                        padding: EdgeInsets.zero,
+                        children: [
+                          AlumniProfileHeader(
+                            profile: row,
+                            avatar: widget.avatarBuilder(row['display_name'] as String),
+                          ),
+                          if (widget.activity != null) widget.activity!,
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    ),
+  );
+}
+
+enum ProfileActivityTab {
+  posts('Postingan', 'Belum ada postingan.'),
+  replies('Balasan', 'Belum ada balasan.'),
+  reposts('Posting ulang', 'Belum ada posting ulang.'),
+  media('Media', 'Belum ada foto postingan.');
+
+  const ProfileActivityTab(this.label, this.emptyMessage);
+  final String label;
+  final String emptyMessage;
+}
+
+class AlumniProfileActivity extends StatefulWidget {
+  const AlumniProfileActivity({
+    super.key,
+    required this.tabs,
+    required this.readPage,
+    required this.buildItem,
+  });
+
+  static const pageSize = 12;
+  final List<ProfileActivityTab> tabs;
+  final Future<List<Map<String, dynamic>>> Function(ProfileActivityTab tab, int offset) readPage;
+  final Widget Function(ProfileActivityTab tab, Map<String, dynamic> row) buildItem;
+
+  @override
+  State<AlumniProfileActivity> createState() => _AlumniProfileActivityState();
+}
+
+class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
+  ProfileActivityTab selected = ProfileActivityTab.posts;
+  List<Map<String, dynamic>> rows = [];
+  int request = 0;
+  int offset = 0;
+  bool loading = true;
+  bool more = false;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load(selected);
+  }
+
+  Future<void> load(ProfileActivityTab tab, {bool append = false}) async {
+    final generation = ++request;
+    setState(() {
+      selected = tab;
+      if (!append) {
+        rows = [];
+        offset = 0;
+        more = false;
+      }
+      failed = false;
+      loading = true;
+    });
+    try {
+      final page = await widget.readPage(tab, offset);
+      if (!mounted || request != generation) return;
+      setState(() {
+        final byId = {for (final row in [...rows, ...page]) row['id']: row};
+        rows = byId.values.toList();
+        offset += page.length;
+        more = page.length == AlumniProfileActivity.pageSize;
+        loading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != generation) return;
+      setState(() {
+        failed = true;
+        loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.white,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DefaultTabController(
+          length: widget.tabs.length,
+          child: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            onTap: (index) {
+              final tab = widget.tabs[index];
+              if (tab != selected) load(tab);
+            },
+            tabs: [for (final tab in widget.tabs) Tab(text: tab.label)],
+          ),
+        ),
+        if (loading) const LinearProgressIndicator(),
+        for (final row in rows) widget.buildItem(selected, row),
+        if (failed || more && !loading)
+          TextButton(
+            onPressed: () => load(selected, append: rows.isNotEmpty),
+            child: Text(failed ? 'Aktivitas gagal dimuat. Coba lagi' : 'Muat berikutnya'),
+          ),
+        if (!loading && !failed && rows.isEmpty)
+          Padding(padding: const EdgeInsets.all(20), child: Text(selected.emptyMessage)),
+      ],
     ),
   );
 }
