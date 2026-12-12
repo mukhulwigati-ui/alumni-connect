@@ -269,7 +269,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                       }
                       final row = snapshot.data;
                       if (row == null) return const Center(child: Text('Profil tidak tersedia.'));
-                      return ListView(
+                      return ListView(primary: true,
                         padding: EdgeInsets.zero,
                         children: [
                           AlumniProfileHeader(
