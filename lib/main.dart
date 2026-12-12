@@ -18,6 +18,14 @@ Future<void> main() async {
   runApp(AlumniConnectApp(prefs: prefs));
 }
 
+class StablePageTransitions extends PageTransitionsBuilder {
+  const StablePageTransitions();
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context,
+      Animation<double> animation, Animation<double> secondaryAnimation, Widget child) => child;
+}
+
 class AlumniConnectApp extends StatelessWidget {
   const AlumniConnectApp({super.key, required this.prefs});
   final SharedPreferences prefs;
@@ -29,6 +37,9 @@ class AlumniConnectApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        pageTransitionsTheme: PageTransitionsTheme(builders: {
+          for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
+        }),
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF07543D), primary: const Color(0xFF07543D), secondary: const Color(0xFFB68A35), surface: const Color(0xFFFFFFFF)),
         scaffoldBackgroundColor: const Color(0xFFF3F6F5),
         fontFamily: 'Roboto',
