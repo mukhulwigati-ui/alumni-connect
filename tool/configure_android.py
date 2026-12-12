@@ -23,6 +23,15 @@ def configure() -> None:
     if app is None:
         raise ValueError("Generated Android manifest does not have an application")
     app.set(ANDROID + "label", "ALUMNI CONNECT")
+    # Use the uploaded branding directly, without resampling or extra dependencies.
+    logo = Path("assets/images/fam_logo.png")
+    if logo.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):
+        raise ValueError("FAM launcher logo must be a PNG")
+    drawable = Path("android/app/src/main/res/drawable-nodpi")
+    drawable.mkdir(parents=True, exist_ok=True)
+    copyfile(logo, drawable / "fam_launcher.png")
+    app.set(ANDROID + "icon", "@drawable/fam_launcher")
+    app.set(ANDROID + "roundIcon", "@drawable/fam_launcher")
     channel = "com.google.firebase.messaging.default_notification_channel_id"
     target = next((node for node in app.findall("meta-data") if node.get(NAME) == channel), None)
     if target is None:
