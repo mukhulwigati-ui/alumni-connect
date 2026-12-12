@@ -21,12 +21,7 @@ class Push {
   static Future<void> initialize() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      await Firebase.initializeApp(options: const FirebaseOptions(
-        apiKey: String.fromEnvironment('FIREBASE_API_KEY', defaultValue: 'AIzaSyCWQb7umyCHk624d_uaDlIuAyudAR-IZ7s'),
-        appId: String.fromEnvironment('FIREBASE_APP_ID', defaultValue: '1:762258501062:android:04b21e8786a9bfe220d6c7'),
-        messagingSenderId: String.fromEnvironment('FIREBASE_SENDER_ID', defaultValue: '762258501062'),
-        projectId: String.fromEnvironment('FIREBASE_PROJECT_ID', defaultValue: 'alumni-connect-df5bf'),
-      ));
+      await Firebase.initializeApp();
       _ready = true;
       FirebaseMessaging.instance.onTokenRefresh.listen((token) {
         final uid = _enabledUser;

@@ -34,14 +34,13 @@ jobs:
           cache: true
 
       - name: Generate Android project
-        run: flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect .
+        run: flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect --no-pub .
 
-      - name: Enable Android internet access
-        run: |
-          python3 -c "from pathlib import Path; p=Path('android/app/src/main/AndroidManifest.xml'); s=p.read_text(); p.write_text(s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\" />\\n    <application', 1) if 'android.permission.INTERNET' not in s else s)"
+      - name: Configure Android Firebase and notifications
+        run: python3 tool/configure_android.py
 
       - name: Get dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Static analysis
         run: flutter analyze lib
@@ -65,3 +64,19 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 30
+
+
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and launch release APK on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash tool/android/smoke.sh build/app/outputs/flutter-apk/app-x86_64-release.apk

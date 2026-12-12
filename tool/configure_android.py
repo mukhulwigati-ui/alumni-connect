@@ -1,5 +1,6 @@
 """Apply the app's Android settings after Flutter generates its platform scaffold."""
 
+from os import environ
 from pathlib import Path
 from shutil import copyfile
 
@@ -29,6 +30,20 @@ def configure() -> None:
     target.set(VALUE, "fam_activity")
     xml.indent(document, space="    ")
     document.write(manifest, encoding="unicode")
+
+    # FirebaseInitProvider reads these public Android client settings when the
+    # process starts in the background, before any Flutter code is running.
+    firebase = xml.Element("resources")
+    for resource, variable, default in (
+        ("google_app_id", "FIREBASE_APP_ID", "1:762258501062:android:04b21e8786a9bfe220d6c7"),
+        ("google_api_key", "FIREBASE_API_KEY", "AIzaSyCWQb7umyCHk624d_uaDlIuAyudAR-IZ7s"),
+        ("gcm_defaultSenderId", "FIREBASE_SENDER_ID", "762258501062"),
+        ("project_id", "FIREBASE_PROJECT_ID", "alumni-connect-df5bf"),
+    ):
+        xml.SubElement(firebase, "string", {"name": resource, "translatable": "false"}).text = environ.get(variable, default)
+    firebase_document = xml.ElementTree(firebase)
+    xml.indent(firebase_document, space="    ")
+    firebase_document.write(Path("android/app/src/main/res/values/fam_firebase.xml"), encoding="unicode")
 
     activity = Path("android/app/src/main/kotlin/id/alumniconnect/alumni_connect/MainActivity.kt")
     copyfile(Path(__file__).parent / "android" / "MainActivity.kt", activity)

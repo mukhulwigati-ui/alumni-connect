@@ -1,6 +1,7 @@
 # Miscellaneous
 *.class
 *.lock
+!pubspec.lock
 *.log
 *.pyc
 *.swp
@@ -49,6 +50,9 @@ unlinked_spec.ds
 
 # Widget Preview related
 .widget_preview/
+
+# Supabase local CLI state
+/supabase/.temp/
 
 # Android related
 **/android/**/gradle-wrapper.jar
