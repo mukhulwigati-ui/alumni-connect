@@ -1,36 +1,30 @@
 # ALUMNI CONNECT
 
-**Terhubung Tanpa Batas** — prototipe Android berbasis Flutter, dalam Bahasa Indonesia.
+Komunitas digital Forum Alumni Al Muttaqin (FAM) untuk alumni yang telah diverifikasi. Beranda mencakup komentar, repost, kutipan, mention, polling, tayangan dan tren hashtag. Alumni bisa menyimpan postingan, mengatur blokir dan mute, serta membaca pengumuman dan agenda FAM. Pengelola FAM meninjau pendaftaran dan laporan dari dashboard admin.
 
-> [!WARNING]
-> Ini adalah prototipe **offline/lokal**. Tidak ada akun online, server, verifikasi keanggotaan, atau isolasi data alumni antar sekolah. **Jangan masukkan data alumni sungguhan atau data pribadi sensitif.**
+## Pengembangan
 
-## Fitur prototipe 0.1
-- Beranda dan posting status teks
-- Like dan komentar lokal
-- Profil alumni: nama, sekolah, angkatan, kota, profesi
-- Pencarian profil lokal
-- Agenda kegiatan lokal
-- Penyimpanan data di perangkat menggunakan `shared_preferences`
+Gunakan Flutter 3.35.7 dan Java 17 untuk build Android.
 
-## Mendapatkan APK Android
-1. Buka tab **Actions** repositori.
-2. Pilih **Build Android APK** (workflow otomatis berjalan setelah push ke `main`; atau gunakan **Run workflow**).
-3. Setelah proses selesai dan berstatus hijau, klik workflow run tersebut.
-4. Di bagian **Artifacts**, unduh **alumni-connect-android-debug**.
-5. Ekstrak ZIP unduhan untuk mendapatkan `app-debug.apk`, kemudian instal ke Android.
-
-APK ini adalah **debug build** untuk uji coba; belum cocok untuk publikasi di Google Play Store.
-
-## Pengembangan lokal
 ```sh
-flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect .
-flutter pub get
-flutter analyze lib
-flutter build apk --debug
+flutter create --platforms=android,web --org id.alumniconnect --project-name alumni_connect --no-pub .
+python3 tool/configure_android.py
+flutter pub get --enforce-lockfile
+flutter analyze --no-fatal-infos --no-fatal-warnings lib test/community_widgets_test.dart
+flutter test --no-pub test/community_widgets_test.dart
+flutter test --no-pub --platform chrome test/community_widgets_test.dart
+supabase/tests/run-postgres.sh
+node --test test/push_payload_test.mjs
+flutter build web --release --base-href /alumni-connect/
+flutter build apk --release --split-per-abi
 ```
 
-## Rencana produksi
-Supabase Auth, organisasi multi-sekolah dan membership diverifikasi, Row Level Security (RLS), kebijakan privasi & consent, penyimpanan privat, moderasi, chat, notifikasi dan ekspor data admin.
+Flutter dapat menghasilkan `test/widget_test.dart` saat membuat scaffold. Hapus file contoh itu jika dibuat dan belum dilacak Git.
 
-Source code belum diuji dengan Flutter SDK lokal; status build dapat dilihat melalui GitHub Actions.
+Untuk mengarahkan build ke Supabase staging, gunakan `--dart-define=SUPABASE_URL=...` dan `--dart-define=SUPABASE_PUBLISHABLE_KEY=...`. Untuk Android staging, jalankan `tool/configure_android.py` dengan pengaturan klien Firebase `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, `FIREBASE_SENDER_ID`, dan `FIREBASE_PROJECT_ID`.
+
+## APK dan rilis
+
+Workflow **Build Android APK** mengunggah artefak `alumni-connect-android-release` berisi APK untuk ARM, ARM64, dan x86_64. Pilih build berstatus sukses dari commit yang akan diuji. Build workflow menggunakan penandatanganan scaffold Flutter. Distribusi yang harus memperbarui instalasi lama memerlukan kunci penandatanganan yang sama dengan APK lama.
+
+Workflow **Publish production web** dijalankan secara manual untuk satu commit di `main` setelah pengujian selesai. Prosedur pemeriksaan migrasi dan perangkat ada di [panduan rilis](docs/release.md).
