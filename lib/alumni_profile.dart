@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -84,6 +86,35 @@ class AlumniProfileDetails extends StatelessWidget {
   }
 }
 
+class AlumniBannerImage extends StatefulWidget {
+  const AlumniBannerImage({super.key, required this.load, this.uploadedBytes});
+
+  final Future<Uint8List?> Function() load;
+  final Uint8List? uploadedBytes;
+
+  @override
+  State<AlumniBannerImage> createState() => _AlumniBannerImageState();
+}
+
+class _AlumniBannerImageState extends State<AlumniBannerImage> {
+  late final Future<Uint8List?> image = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: image,
+    builder: (context, snapshot) {
+      final bytes = widget.uploadedBytes ?? snapshot.data;
+      if (bytes == null || bytes.isEmpty) return const SizedBox.expand();
+      return Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        semanticLabel: 'Banner profil',
+        errorBuilder: (context, error, stack) => const SizedBox.expand(),
+      );
+    },
+  );
+}
+
 class AlumniProfileHeader extends StatelessWidget {
   const AlumniProfileHeader({
     super.key,
@@ -91,6 +122,8 @@ class AlumniProfileHeader extends StatelessWidget {
     required this.avatar,
     this.onEdit,
     this.onAvatarEdit,
+    this.banner,
+    this.onBannerEdit,
     this.onPreferences,
     this.email,
     this.editable = false,
@@ -101,6 +134,8 @@ class AlumniProfileHeader extends StatelessWidget {
   final Widget avatar;
   final VoidCallback? onEdit;
   final VoidCallback? onAvatarEdit;
+  final Widget? banner;
+  final VoidCallback? onBannerEdit;
   final VoidCallback? onPreferences;
   final String? email;
   final bool editable;
@@ -112,12 +147,15 @@ class AlumniProfileHeader extends StatelessWidget {
     return ColoredBox(
       color: Colors.white,
       child: LayoutBuilder(builder: (context, constraints) {
-        final coverHeight = (constraints.maxWidth * 0.29).clamp(116.0, 204.0);
+        final coverHeight = (constraints.maxWidth / 3).clamp(104.0, 258.0);
+        final avatarSize = constraints.maxWidth >= 560 ? 116.0 : 96.0;
+        final avatarOverlap = avatarSize / 2;
+        final profileAvatar = SizedBox.square(dimension: avatarSize, child: FittedBox(child: avatar));
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: coverHeight + 66,
+              height: coverHeight + avatarOverlap + 16,
               child: Stack(
                 children: [
                   Container(
@@ -141,9 +179,26 @@ class AlumniProfileHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (banner != null) Positioned(
+                    top: 0, left: 0, right: 0, height: coverHeight,
+                    child: banner!,
+                  ),
+                  if (editable) Positioned(
+                    top: 10,
+                    right: 12,
+                    child: IconButton(
+                      tooltip: 'Ganti banner',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xC0182C25),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: onBannerEdit,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                    ),
+                  ),
                   Positioned(
                     left: 16,
-                    top: coverHeight - 46,
+                    top: coverHeight - avatarOverlap,
                     child: DecoratedBox(
                       decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
                       child: Padding(
@@ -155,19 +210,19 @@ class AlumniProfileHeader extends StatelessWidget {
                                   onTap: onAvatarEdit,
                                   customBorder: const CircleBorder(),
                                   child: Stack(alignment: Alignment.bottomRight, children: [
-                                    avatar,
+                                    profileAvatar,
                                     const CircleAvatar(radius: 13, backgroundColor: Color(0xFF164D30),
                                       foregroundColor: Colors.white, child: Icon(Icons.photo_camera_outlined, size: 14)),
                                   ]),
                                 ),
                               )
-                            : avatar,
+                            : profileAvatar,
                       ),
                     ),
                   ),
                   if (editable) Positioned(
                     top: coverHeight + 6,
-                    left: 124,
+                    left: avatarSize + 30,
                     right: 12,
                     child: Wrap(
                       alignment: WrapAlignment.end,
@@ -194,8 +249,18 @@ class AlumniProfileHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(profile['display_name']?.toString() ?? 'Alumni',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                  Wrap(
+                    spacing: 7,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(profile['display_name']?.toString() ?? 'Alumni',
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      const Tooltip(
+                        message: 'Alumni terverifikasi',
+                        child: Icon(Icons.verified_rounded, color: Color(0xFF18704F), size: 19),
+                      ),
+                    ],
+                  ),
                   if (handle != null && handle.isNotEmpty) Text(
                     handle.startsWith('@') ? handle : '@$handle',
                     style: const TextStyle(color: Color(0xFF53665D)),
@@ -224,11 +289,13 @@ class AlumniProfilePage extends StatefulWidget {
     required this.readProfile,
     required this.avatarBuilder,
     this.activity,
+    this.banner,
   });
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
   final Widget Function(Map<String, dynamic> profile)? activity;
+  final Widget? banner;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -274,6 +341,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                         children: [
                           AlumniProfileHeader(
                             profile: row,
+                            banner: widget.banner,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
                           ),
                           if (widget.activity != null) widget.activity!(row),

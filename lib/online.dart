@@ -86,32 +86,39 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     if (viewer == null || sid == null) return;
     final pageKey = GlobalKey();
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => StreamBuilder<AuthState>(
-        stream: db.auth.onAuthStateChange,
-        builder: (context, _) {
-          final member = members.where((row) =>
-              row['school_id'] == sid && row['user_id'] == viewer && row['status'] == 'approved').firstOrNull;
-          if (db.auth.currentUser?.id != viewer || school != sid || member == null) {
-            return Scaffold(
-              appBar: AppBar(title: Text(destination)),
-              body: const Center(child: Text('Halaman tidak tersedia.')),
-            );
-          }
-          final page = KeyedSubtree(key: pageKey, child: builder(context));
-          if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return page;
+    Widget buildPage(BuildContext context) => StreamBuilder<AuthState>(
+      stream: db.auth.onAuthStateChange,
+      builder: (context, _) {
+        final member = members.where((row) =>
+            row['school_id'] == sid && row['user_id'] == viewer && row['status'] == 'approved').firstOrNull;
+        if (db.auth.currentUser?.id != viewer || school != sid || member == null) {
           return Scaffold(
-            backgroundColor: Colors.white,
-            body: SafeArea(
-              child: desktopLayout(
-                page, viewer, member['display_name']?.toString() ?? 'Alumni',
-                destination: destination,
-              ),
-            ),
+            appBar: AppBar(title: Text(destination)),
+            body: const Center(child: Text('Halaman tidak tersedia.')),
           );
-        },
-      ),
-    ));
+        }
+        final page = KeyedSubtree(key: pageKey, child: builder(context));
+        if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return page;
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(
+            child: desktopLayout(
+              page, viewer, member['display_name']?.toString() ?? 'Alumni',
+              destination: destination,
+            ),
+          ),
+        );
+      },
+    );
+    final desktop = MediaQuery.sizeOf(context).width >= desktopBreakpoint;
+    final route = desktop
+        ? PageRouteBuilder<void>(
+            pageBuilder: (context, animation, secondaryAnimation) => buildPage(context),
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+          )
+        : MaterialPageRoute<void>(builder: buildPage);
+    await Navigator.of(context).push(route);
   }
 
   void returnToCommunity() {
@@ -150,6 +157,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         return mounted && db.auth.currentUser?.id == viewer ? profile : null;
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
+      banner: profileBanner(target, viewer),
       activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString()),
     ));
   }
@@ -683,6 +691,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     members = [];
     posts = [];
     directory = [];
+    uploadedBanner = null;
     avatarUrls.clear();
     avatarBytes.clear();
     avatarExpires.clear();
@@ -1430,6 +1439,67 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  Uint8List? uploadedBanner;
+
+  Widget profileBanner(String owner, String viewer) => AlumniBannerImage(
+    key: ValueKey((owner, viewer)),
+    uploadedBytes: owner == viewer ? uploadedBanner : null,
+    load: () async {
+      if (db.auth.currentUser?.id != viewer) return null;
+      final bytes = await db.storage.from('fam-avatars').download('$owner/banner');
+      return mounted && db.auth.currentUser?.id == viewer ? bytes : null;
+    },
+  );
+
+  bool bannerEditorOpen = false;
+
+  Future<void> editBanner() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || bannerEditorOpen) return;
+    bannerEditorOpen = true;
+    try {
+      final image = await PostPhotoDraft.pick();
+      if (image == null || !mounted || db.auth.currentUser?.id != uid) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pratinjau banner'),
+          scrollable: true,
+          content: SizedBox(
+            width: 540,
+            child: AspectRatio(
+              aspectRatio: 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.memory(image.bytes, fit: BoxFit.cover),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Simpan banner')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || db.auth.currentUser?.id != uid) return;
+      await run(() async {
+        await db.storage.from('fam-avatars').uploadBinary(
+          '$uid/banner', image.bytes,
+          fileOptions: FileOptions(upsert: true, contentType: image.contentType, cacheControl: '0'),
+        );
+        if (!mounted || db.auth.currentUser?.id != uid) return;
+        setState(() => uploadedBanner = image.bytes);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Banner profil tersimpan.')));
+      });
+    } on FormatException catch (error) {
+      if (mounted) setState(() => message = error.message);
+    } on PlatformException catch (_) {
+      if (mounted) setState(() => message = 'Pemilih gambar tidak dapat dibuka.');
+    } finally {
+      bannerEditorOpen = false;
+    }
+  }
+
   Future<void> editProfile() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
@@ -1782,6 +1852,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   final FocusNode composerFocus = FocusNode();
+  final desktopRailStorage = PageStorageBucket();
   Widget desktopLayout(Widget center, String uid, String label, {String? destination}) {
     final tabs = [
       (Icons.home_outlined, 'Beranda', 'Beranda'),
@@ -1809,13 +1880,13 @@ class _OnlineHomeState extends State<OnlineHome> {
       hoverColor: const Color(0xFFF3F7F5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       leading: icon,
-      title: Text(title, style: TextStyle(
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
         fontWeight: active == title ? FontWeight.w700 : FontWeight.w500,
       )),
       onTap: onTap,
     );
 
-    return Center(
+    final layout = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1320),
         child: Row(
@@ -1823,8 +1894,9 @@ class _OnlineHomeState extends State<OnlineHome> {
           children: [
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
-              width: 224,
+              width: 238,
               child: ListView(
+                key: const PageStorageKey('community-nav-scroll'),
                 primary: false,
                 padding: const EdgeInsets.all(14),
                 children: [
@@ -1896,6 +1968,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               key: const ValueKey('community-desktop-discovery'),
               width: 290,
               child: ListView(
+                key: const PageStorageKey('community-discovery-scroll'),
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -1943,6 +2016,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ),
       ),
     );
+    return PageStorage(bucket: desktopRailStorage, child: layout);
   }
 
   Widget loginPage(BuildContext context) {
@@ -2198,6 +2272,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                   editable: true,
                   showPreferences: !legacyBackend,
                   onEdit: busy ? null : editProfile,
+                  banner: profileBanner(user.id, user.id),
+                  onBannerEdit: busy ? null : editBanner,
                   onAvatarEdit: busy ? null : () => run(uploadAvatar),
                   onPreferences: busy ? null : openMemberPreferences,
                 ),
