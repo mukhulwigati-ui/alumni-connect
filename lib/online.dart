@@ -62,6 +62,62 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> posts = [];
   String? loadedUser;
+  final Set<String> savedIds = {};
+  List<Map<String,dynamic>> savedPosts = [];
+  List<Map<String,dynamic>> foundPosts = [];
+  String postSearch = '';
+  int savedOffset = 0;
+  bool moreSaved = false;
+  bool moreFound = false;
+  String activePostSearch = '';
+
+  Future<void> loadSaved({bool append = false}) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || school == null) return;
+    final offset = append ? savedOffset : 0;
+    final rows = await db.from('post_bookmarks').select('post_id,posts!inner(id,body,created_at,author_id,school_id)').eq('user_id',uid).eq('posts.school_id',school!).order('created_at',ascending:false).order('post_id').range(offset,offset+19);
+    final values = rows.map((r) => Map<String,dynamic>.from(r['posts'] as Map)).toList();
+    await loadInteractions(values);
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() { savedPosts = append ? [...savedPosts,...values] : values; savedOffset = offset + rows.length; moreSaved = rows.length == 20; });
+  }
+
+  Future<void> toggleSaved(Map<String,dynamic> p) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return;
+    final id = p['id'].toString();
+    if (savedIds.contains(id)) {
+      await db.from('post_bookmarks').delete().eq('user_id',uid).eq('post_id',id);
+      if (mounted && db.auth.currentUser?.id == uid) setState(() { savedIds.remove(id); savedPosts.removeWhere((v)=>v['id']==id); });
+    } else {
+      await db.from('post_bookmarks').insert({'post_id':id});
+      if (mounted && db.auth.currentUser?.id == uid) setState(() => savedIds.add(id));
+    }
+    if (tab == 4) await loadSaved();
+  }
+
+  Future<void> searchPosts({bool append = false}) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || school == null) return;
+    if (!append) activePostSearch = postSearch.trim();
+    final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
+    if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
+    var q = db.from('posts').select('id,body,created_at,author_id').eq('school_id',school!).ilike('body','%$term%');
+    if (append && foundPosts.isNotEmpty) {
+      final last = foundPosts.last;
+      q = q.or('created_at.lt.${last['created_at']},and(created_at.eq.${last['created_at']},id.lt.${last['id']})');
+    }
+    final rows = await q.order('created_at',ascending:false).order('id',ascending:false).limit(20);
+    await loadInteractions(rows);
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    setState(() { foundPosts = append ? [...foundPosts,...rows] : rows; moreFound = rows.length == 20; });
+  }
+
+  void selectTab(int value) {
+    setState(() => tab = value);
+    if (value == 4) run(() => loadSaved());
+  }
+
   static const feedPageSize = 20;
   bool moreFeed = false;
   bool feedLoading = false;
@@ -200,6 +256,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); }
     });
+    try {
+      final bookmarks = await db.from('post_bookmarks').select('post_id').eq('user_id',uid!).inFilter('post_id',ids);
+      if (mounted && db.auth.currentUser?.id == uid) setState(() { savedIds.removeAll(ids); savedIds.addAll(bookmarks.map((v)=>v['post_id'].toString())); });
+    } catch (_) { /* Migration may not yet be applied. */ }
     await loadAvatars(authors);
   }
   Future<void> toggleLike(Map<String,dynamic> p) async {
@@ -308,7 +368,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(Icons.repeat, null, 'Repost (belum tersedia)', null),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${likes.length}', 'Suka', busy?null:()=>run(()=>toggleLike(p)), active:liked),
         actionIcon(Icons.bar_chart, null, 'Tayangan (belum tersedia)', null),
-        actionIcon(Icons.bookmark_border, null, 'Simpan (belum tersedia)', null),
+        actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
           await Clipboard.setData(ClipboardData(text:p['body'].toString()));
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
@@ -421,14 +481,14 @@ class _OnlineHomeState extends State<OnlineHome> {
       SizedBox(width: 244, child: ListView(padding: const EdgeInsets.all(18), children: [
         const Row(children: [CircleAvatar(backgroundColor: green, child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w800))), SizedBox(width: 10), Expanded(child: Text('alumni connect', style: TextStyle(color: green, fontSize: 18, fontWeight: FontWeight.w700)))]),
         const SizedBox(height: 24),
-        for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi')].indexed)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => setState(() => tab = item.$1))),
+        for (final item in [(Icons.home_outlined,'Beranda'),(Icons.people_outline,'Alumni'),(Icons.person_outline,'Profil'),(Icons.notifications_outlined,'Notifikasi'),(Icons.bookmark_border,'Tersimpan'),(Icons.search,'Cari')].indexed)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: ListTile(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)), selected: tab == item.$1, selectedTileColor: Colors.transparent, hoverColor: const Color(0xFFF5F7F6), leading: item.$1 == 3 ? notificationIcon() : Icon(item.$2.$1), title: Text(item.$2.$2, style: TextStyle(fontSize: 18, fontWeight: tab == item.$1 ? FontWeight.w700 : FontWeight.w400)), onTap: () => selectTab(item.$1))),
         const SizedBox(height: 12),
         FilledButton(onPressed: () { setState(() => tab = 0); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) composerFocus.requestFocus(); }); }, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()), child: const Text('Posting')),
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -528,12 +588,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       final desktop = approved && MediaQuery.sizeOf(context).width >= 1050;
       return Scaffold(
         backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
-        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi')]) : null,
+        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan'), const NavigationDestination(icon: Icon(Icons.search), label: 'Cari')]) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: const Row(children: [CircleAvatar(backgroundColor: Color(0xFF185B47), child: Text('FAM', style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.w900))), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -579,6 +639,19 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
                 const Divider(height: 1, thickness: 0.6, color: Color(0xFFEFF3F4)),
 
+              ],
+              if (approved && tab == 4) ...[
+                heading('Postingan tersimpan', 'PRIBADI'),
+                if (savedPosts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada postingan tersimpan.')),
+                for (final p in savedPosts) feedCard(p),
+                if (moreSaved) TextButton(onPressed: busy ? null : () => run(() => loadSaved(append:true)), child: const Text('Muat berikutnya')),
+              ],
+              if (approved && tab == 5) ...[
+                heading('Cari postingan', 'JELAJAHI FAM'),
+                TextField(onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
+                TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
+                for (final p in foundPosts) feedCard(p),
+                if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
               ],
               if (approved && tab == 1) ...[
                 heading('Temukan alumni', 'JARINGAN FAM'),
