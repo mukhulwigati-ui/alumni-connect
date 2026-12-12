@@ -1675,7 +1675,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                       Expanded(child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
                         minLines: 3, maxLines: 8, maxLength: 2000,
                         decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
-                          border: InputBorder.none, filled: false))),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false))),
                     ]),
                     if (photo != null) ...[
                       const SizedBox(height: 8),
@@ -1711,7 +1712,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                       child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                     ),
                     if (sending) const LinearProgressIndicator(),
-                    const Divider(),
+                    const SizedBox(height: 10),
+                    const Divider(height: 1, thickness: 0.7, color: Color(0xFFEFF1F0)),
+                    const SizedBox(height: 10),
                     ValueListenableBuilder<TextEditingValue>(
                       valueListenable: draft,
                       builder: (context, value, child) => Wrap(
@@ -1846,13 +1849,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       onTap: onTap,
     );
 
-    return RawScrollbar(
-      interactive: false,
-      scrollbarOrientation: ScrollbarOrientation.right,
-      thickness: 7,
-      radius: const Radius.circular(8),
-      thumbColor: const Color(0xFFB6BCB9),
-      notificationPredicate: (notification) => notification.depth == 0 && notification.metrics.axis == Axis.vertical,
+    return _DesktopScrollFrame(
       child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1262),
@@ -2351,7 +2348,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
-          }, child: ListView.builder(key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
+          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < posts.length) return feedCard(posts[i]);
@@ -2407,7 +2404,7 @@ class _MemberPreferencesPageState extends State<MemberPreferencesPage> {
       IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
     ]),
     body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680),
-      child: ListView(padding: const EdgeInsets.all(16), children: [
+      child: ListView(primary: true, padding: const EdgeInsets.all(16), children: [
         if (loading) const LinearProgressIndicator(),
         if (error != null) Text(error!),
         if (!loading && error == null && rows.isEmpty) const Text('Belum ada alumni yang diblokir atau dimute.'),
@@ -2651,7 +2648,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
     body: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
       child: ListView(
-        primary: false,
+        primary: true,
         padding: const EdgeInsets.all(16),
         children: [
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
@@ -2765,10 +2762,37 @@ class _FamReportsPageState extends State<FamReportsPage> {
     }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(primary: true,padding:const EdgeInsets.all(16),children:[
     if(busy)const LinearProgressIndicator(),
     if(error.isNotEmpty)Text(error),
     if(!busy&&error.isEmpty&&rows.isEmpty)const Text('Tidak ada laporan terbuka.'),
     for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(row['body'].toString()),Text('Alasan: ${row['reason']}'),Wrap(spacing:8,children:[TextButton(onPressed:busy?null:()=>resolve(row,false),child:const Text('Tutup laporan')),OutlinedButton(onPressed:busy?null:()=>resolve(row,true),child:const Text('Hapus postingan'))])]))),
   ]));
+}
+
+class _DesktopScrollFrame extends StatefulWidget {
+  const _DesktopScrollFrame({required this.child});
+  final Widget child;
+  @override
+  State<_DesktopScrollFrame> createState() => _DesktopScrollFrameState();
+}
+class _DesktopScrollFrameState extends State<_DesktopScrollFrame> {
+  final controller = ScrollController();
+  @override
+  void dispose() { controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => PrimaryScrollController(
+    controller: controller,
+    child: RawScrollbar(
+      controller: controller,
+      thumbVisibility: true,
+      interactive: true,
+      scrollbarOrientation: ScrollbarOrientation.right,
+      thickness: 8,
+      radius: const Radius.circular(8),
+      thumbColor: const Color(0xFFB6BCB9),
+      notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.vertical,
+      child: widget.child,
+    ),
+  );
 }
