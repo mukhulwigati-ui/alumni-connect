@@ -28,7 +28,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const pageSize = 30;
 
   Future<List<Map<String, dynamic>>> directoryPage(String id, int offset) async {
-    var q = db.from('memberships').select('user_id,display_name,graduation_year,city,profession').eq('school_id', id).eq('status', 'approved');
+    var q = db.from('memberships').select('user_id,display_name,graduation_year,city,profession,mention_handle').eq('school_id', id).eq('status', 'approved');
     final term = activeSearch.trim();
     if (term.isNotEmpty) {
       final safe = term.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
@@ -173,10 +173,11 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Timer? notificationTimer;
   List<Map<String,dynamic>> notifications = [];
+  List<Map<String,dynamic>> mentionNotifications = [];
   String? notificationUser;
   bool notificationLoading = false;
   bool notificationError = false;
-  int get unread => notificationUser == db.auth.currentUser?.id ? notifications.where((n) => n['read_at'] == null).length : 0;
+  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
   Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: const Color(0xFF1D9BF0), label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
@@ -184,20 +185,30 @@ class _OnlineHomeState extends State<OnlineHome> {
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
-      final ids = rows.map((n) => n['post_comments']['author_id'].toString()).toSet().toList();
+      final mentions = await db.from('alumni_mentions').select('id,actor_id,post_id,read_at,created_at')
+          .order('read_at', nullsFirst: true).order('created_at', ascending: false).limit(100);
+      final ids = {
+        for (final n in rows) n['post_comments']['author_id'].toString(),
+        for (final n in mentions) n['actor_id'].toString(),
+      }.toList();
       final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',ids);
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { notificationUser = uid; notificationError = false; notifications = rows; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
+      setState(() { notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
-  Future<void> openNotification(Map<String,dynamic> n) async {
+  Future<void> openNotification(Map<String,dynamic> n, {bool mention = false}) async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
     await run(() async {
       final c = n['post_comments'];
-      final p = await db.from('posts').select(postFields).eq('id',c['post_id']).eq('school_id',school!).single();
+      final p = await db.from('posts').select(postFields).eq('id', mention ? n['post_id'] : c['post_id']).eq('school_id',school!).single();
       await loadInteractions([p]);
-      await db.from('reply_notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('recipient_id',uid).eq('comment_id',n['comment_id']);
+      final readAt = {'read_at': DateTime.now().toUtc().toIso8601String()};
+      if (mention) {
+        await db.from('alumni_mentions').update(readAt).eq('id', n['id']);
+      } else {
+        await db.from('reply_notifications').update(readAt).eq('recipient_id', uid).eq('comment_id', n['comment_id']);
+      }
       if (!mounted || db.auth.currentUser?.id != uid) return;
       setState(() { expanded.add(p['id'].toString()); for (final v in feedComments[p['id'].toString()] ?? []) { if (v['parent_id'] != null) expandedReplies.add(v['parent_id'].toString()); } });
       await loadNotifications();
@@ -298,6 +309,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   Future<void> writeComment(Map<String,dynamic> p, {String? parent}) async {
     String draft = '';
+    final replyDraft = TextEditingController();
     final target = parent == null ? p : (feedComments[p['id'].toString()] ?? []).where((c) => c['id'] == parent).firstOrNull ?? p;
     final author = target['author_id'].toString();
     final authorName = feedNames[author] ?? 'Alumni';
@@ -326,10 +338,15 @@ class _OnlineHomeState extends State<OnlineHome> {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           avatar(myName, uid: uid, radius: 21),
           const SizedBox(width: 12),
-          Expanded(child: TextField(autofocus: true, minLines: 2, maxLines: 6, maxLength: 4000, onChanged: (v) => update(() => draft = v), decoration: const InputDecoration(hintText: 'Posting balasan Anda', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 8), counterText: ''))),
+          Expanded(child: TextField(controller: replyDraft, autofocus: true, minLines: 2, maxLines: 6, maxLength: 4000, onChanged: (v) => update(() => draft = v), decoration: const InputDecoration(hintText: 'Posting balasan Anda', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 8), counterText: ''))),
         ]),
         const SizedBox(height: 12),
         Row(children: [
+          IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
+            onPressed: () async {
+              await insertMention(replyDraft, 4000);
+              if (ctx.mounted) update(() => draft = replyDraft.text);
+            }),
           const Spacer(),
           Text('${draft.length}/4000', style: const TextStyle(color: Colors.grey, fontSize: 11)),
           const SizedBox(width: 12),
@@ -337,6 +354,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ]),
       ]))),
     )));
+    WidgetsBinding.instance.addPostFrameCallback((_) => replyDraft.dispose());
     if (value==null || value.isEmpty || !mounted) return;
     await run(() async {
       await db.from('post_comments').insert({'post_id':p['id'],'parent_id':parent,'body':value});
@@ -352,7 +370,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     return Padding(padding:EdgeInsets.only(left:depth==0?0:12,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[avatar(label,radius:17,uid:uid),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13)),
-        Text(c['body'].toString()),
+        mentionText(c['body'].toString()),
         TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')),
         if(replies.isNotEmpty) TextButton(onPressed:()=>setState(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))]),
@@ -408,6 +426,33 @@ class _OnlineHomeState extends State<OnlineHome> {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Laporan dikirim untuk ditinjau admin.')));
     });
   }
+
+  Future<void> insertMention(TextEditingController editor, int maxLength) async {
+    final sid = school;
+    final uid = db.auth.currentUser?.id;
+    if (sid == null || uid == null) return;
+    final handle = await showDialog<String>(
+      context: context,
+      builder: (_) => AlumniMentionPicker(sid: sid, uid: uid),
+    );
+    if (!mounted || handle == null || db.auth.currentUser?.id != uid) return;
+    final selection = editor.selection;
+    final from = selection.isValid ? selection.start : editor.text.length;
+    final to = selection.isValid ? selection.end : from;
+    final mention = '${from > 0 && !RegExp(r'\s').hasMatch(editor.text[from - 1]) ? ' ' : ''}@$handle ';
+    final next = editor.text.replaceRange(from, to, mention);
+    if (next.length <= maxLength) {
+      editor.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: from + mention.length));
+    }
+  }
+
+  Widget mentionText(String value, {TextStyle? style}) => Text.rich(
+    TextSpan(style: style, children: [
+      for (final span in value.splitMapJoin(RegExp(r'(@alumni[0-9]+)', caseSensitive: false),
+        onMatch: (m) => '\u0000${m[0]}\u0000', onNonMatch: (text) => text).split('\u0000').indexed)
+        TextSpan(text: span.$2, style: span.$1.isOdd ? const TextStyle(color: green, fontWeight: FontWeight.w700) : null),
+    ]),
+  );
 
   Future<void> sharePost(Map<String, dynamic> p) async {
     final sid = school;
@@ -486,7 +531,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       Row(children:[Flexible(child: Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12)), const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v)=>v=='report'?reportPost(p):managePost(p,v),itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
-      if (p['is_repost'] != true) Text(p['body'].toString(),style:const TextStyle(fontSize:15,height:1.4)),
+      if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
       if (p['original_post_id'] != null || p['is_repost'] == true)
         originalPost(p['original'] as Map<String, dynamic>?),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
@@ -615,7 +660,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         const SizedBox(height: 28),
         ListTile(contentPadding: EdgeInsets.zero, leading: avatar(label,uid:uid), title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: const Text('Anggota FAM'), onTap: () => setState(() => tab = 2)),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Keluar'), onTap: busy ? null : () => run(() async { await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           })),
       ])),
       const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFEFF3F4)),
@@ -721,7 +766,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (approved) IconButton(tooltip: 'Cari alumni', onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.search)),
           IconButton(onPressed: busy ? null : () => run(() async {
             await Push.unregister(); await db.auth.signOut();
-            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
+            if (mounted) setState(() { schools = []; members = []; posts = []; directory = []; avatarUrls.clear(); avatarBytes.clear(); feedComments.clear(); feedLikes.clear(); feedNames.clear(); savedIds.clear(); savedPosts = []; foundPosts = []; savedOffset = 0; moreSaved = false; moreFound = false; postSearch = ''; activePostSearch = ''; notifications.clear(); mentionNotifications.clear(); notificationUser = null; notificationError = false; expanded.clear(); expandedReplies.clear(); name.clear(); year.clear(); city.clear(); profession.clear(); post.clear(); search = ''; activeSearch = ''; school = null; loadedUser = null; isAdmin = false; tab = 0; password.clear(); });
           }), icon: const Icon(Icons.logout))
         ]),
         body: Builder(builder: (context) {
@@ -754,6 +799,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                     TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
                     const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Row(children: [
+                      IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
+                        onPressed: busy ? null : () => insertMention(post, 2000)),
                       Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       const Spacer(),
                       FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : () => run(() async {
@@ -785,13 +832,21 @@ class _OnlineHomeState extends State<OnlineHome> {
                 heading('Temukan alumni', 'JARINGAN FAM'),
                 TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
                 OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text([d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
+                for (final d in directory) Card(child: ListTile(leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(['@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 3) ...[
                 if (!desktop) heading('Notifikasi', 'AKTIVITAS ALUMNI'),
                 if (notificationError) const Padding(padding: EdgeInsets.all(16), child: Text('Notifikasi belum dapat dimuat. Tarik untuk mencoba lagi.')),
-                if (!notificationError && notifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada balasan baru.')),
+                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                for (final n in mentionNotifications)
+                  ListTile(
+                    tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
+                    leading: const Icon(Icons.alternate_email, color: Color(0xFF1D9BF0)),
+                    title: Text('${feedNames[n['actor_id']] ?? 'Alumni'} menyebut Anda'),
+                    subtitle: Text(relativeTime(n['created_at'])),
+                    onTap: busy ? null : () => openNotification(n, mention: true),
+                  ),
                 for (final n in notifications)
                   ListTile(tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
                     leading: const Icon(Icons.chat_bubble_outline, color: Color(0xFF1D9BF0)),
@@ -823,6 +878,68 @@ class _OnlineHomeState extends State<OnlineHome> {
         }),
       );
     },
+  );
+}
+
+class AlumniMentionPicker extends StatefulWidget {
+  const AlumniMentionPicker({super.key, required this.sid, required this.uid});
+  final String sid;
+  final String uid;
+
+  @override
+  State<AlumniMentionPicker> createState() => _AlumniMentionPickerState();
+}
+
+class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
+  Timer? debounce;
+  late Future<List<Map<String, dynamic>>> results;
+
+  @override
+  void initState() {
+    super.initState();
+    results = search('');
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<List<Map<String, dynamic>>> search(String term) async {
+    var query = db.from('memberships').select('display_name,mention_handle')
+        .eq('school_id', widget.sid).eq('status', 'approved').neq('user_id', widget.uid);
+    final safe = term.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
+    if (safe.isNotEmpty) query = query.or('display_name.ilike.%$safe%,mention_handle.ilike.%$safe%');
+    return query.order('display_name').order('mention_handle').limit(20);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Sebut alumni'),
+    content: SizedBox(width: 400, height: 320, child: Column(children: [
+      TextField(autofocus: true, decoration: const InputDecoration(labelText: 'Nama atau username'),
+        onChanged: (term) {
+          debounce?.cancel();
+          debounce = Timer(const Duration(milliseconds: 250), () => setState(() => results = search(term)));
+        }),
+      Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: results,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) return const Center(child: Text('Pencarian gagal. Coba lagi.'));
+          final alumni = snapshot.data ?? [];
+          if (alumni.isEmpty) return const Center(child: Text('Alumni tidak ditemukan.'));
+          return ListView.builder(itemCount: alumni.length, itemBuilder: (context, index) {
+            final row = alumni[index];
+            return ListTile(title: Text(row['display_name'].toString()),
+              subtitle: Text('@${row['mention_handle']}'),
+              onTap: () => Navigator.pop(context, row['mention_handle']));
+          });
+        },
+      )),
+    ])),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal'))],
   );
 }
 
