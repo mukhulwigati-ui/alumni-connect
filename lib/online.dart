@@ -1373,7 +1373,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget promotionContact(String body) {
     final match = RegExp(r'^WhatsApp: (https://wa[.]me/[1-9][0-9]{7,14})$', multiLine: true).firstMatch(body);
     if (match == null) return const SizedBox.shrink();
-    final uri = Uri.parse(match[1]!).replace(queryParameters: {'text': 'Assalamualaikum, saya alumni FAM. Saya tertarik dengan produk Anda di ALUMNI CONNECT.'});
+    final uri = Uri.parse(match[1]!).replace(queryParameters: {'text': 'Assalamualaikum, saya anggota FAM. Saya tertarik dengan produk Anda di ALUMNI CONNECT.'});
     return Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity,
       child: FilledButton.icon(onPressed: () => openFamLink(context, uri), icon: const Icon(Icons.chat_outlined), label: const Text('Hubungi via WhatsApp'))));
   }
