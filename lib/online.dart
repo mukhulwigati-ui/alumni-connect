@@ -1105,7 +1105,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       updatePostDetail(() {
         pendingCommentText.remove(id);
         feedComments[id] = [row, ...?feedComments[id]?.where((c) => c['id'] != row['id'])];
-        if (uid != null) feedNames[uid] = myName;
+        feedNames[uid] = myName;
         expanded.add(id);
         if (parent != null) expandedReplies.add(parent);
         final metrics = feedMetrics[id];
