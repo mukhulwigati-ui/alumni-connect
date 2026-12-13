@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -1620,7 +1619,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (uid == null || bannerEditorOpen) return;
     bannerEditorOpen = true;
     try {
-      final image = await PostPhotoDraft.pick();
+      final image = await PostPhotoDraft.pick(width: 1500, height: 500, targetBytes: 150000);
       if (image == null || !mounted || db.auth.currentUser?.id != uid) return;
       final confirmed = await showDialog<bool>(
         context: context,
@@ -1788,18 +1787,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> uploadAvatar() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
-    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final image = await PostPhotoDraft.pick(width: 512, height: 512, targetBytes: 50000);
     if (image == null || !mounted || db.auth.currentUser?.id != uid) return;
-    final bytes = await image.readAsBytes();
-    if (bytes.length > 2097152) {
-      if (mounted) setState(() => message = 'Foto maksimal 2 MB.');
-      return;
-    }
-    final mime = bytes.length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 ? 'image/jpeg' :
-      bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 ? 'image/png' :
-      bytes.length >= 12 && String.fromCharCodes(bytes.sublist(0,4)) == 'RIFF' && String.fromCharCodes(bytes.sublist(8,12)) == 'WEBP' ? 'image/webp' : null;
-    if (mime == null) { if (mounted) setState(() => message = 'Gunakan foto JPG, PNG atau WebP.'); return; }
-    await db.storage.from('fam-avatars').uploadBinary('$uid/avatar', bytes, fileOptions: FileOptions(upsert: true, contentType: mime, cacheControl: '60'));
+    final bytes = image.bytes;
+    await db.storage.from('fam-avatars').uploadBinary('$uid/avatar', bytes, fileOptions: FileOptions(upsert: true, contentType: image.contentType, cacheControl: '60'));
     if (mounted && db.auth.currentUser?.id == uid) {
       final old = avatarUrls.remove(uid);
       if (old != null) await NetworkImage(old).evict();

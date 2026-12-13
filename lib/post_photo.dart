@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -87,21 +88,23 @@ class PostPhotoDraft {
   final Uint8List bytes;
   final String contentType;
 
-  static Future<PostPhotoDraft?> pick() async {
+  static Future<PostPhotoDraft?> pick({int width = 1440, int height = 1440, int targetBytes = 200000}) async {
     final file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1440,
-      maxHeight: 1440,
+      maxWidth: width.toDouble(),
+      maxHeight: height.toDouble(),
       imageQuality: 76,
     );
     if (file == null) return null;
-    if (await file.length() > PostPhotoClient.maxBytes) {
+    if (await file.length() > 8 * 1024 * 1024) {
       throw const FormatException('Foto maksimal 2 MB.');
     }
     final bytes = await file.readAsBytes();
-    if (bytes.length > PostPhotoClient.maxBytes) {
-      throw const FormatException('Foto maksimal 2 MB.');
+    final converted = await encodeWebp(bytes, width, height, targetBytes);
+    if (converted != null && PostPhotoClient.mime(converted) == 'image/webp' && converted.length <= PostPhotoClient.maxBytes) {
+      return PostPhotoDraft(name: 'photo.webp', bytes: converted, contentType: 'image/webp');
     }
+    if (bytes.length > PostPhotoClient.maxBytes) throw const FormatException('Foto maksimal 2 MB.');
     final type = PostPhotoClient.mime(bytes);
     if (type == null) throw const FormatException('Gunakan foto JPG, PNG, atau WebP.');
     return PostPhotoDraft(name: file.name, bytes: bytes, contentType: type);
