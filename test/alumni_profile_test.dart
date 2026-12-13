@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +67,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Aktivitas Media'), findsOneWidget);
     expect(opened, [ProfileActivityTab.posts, ProfileActivityTab.replies, ProfileActivityTab.media]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('profile banner waits without flashing the old or default artwork', (tester) async {
+    final pending = Completer<Uint8List?>();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AlumniProfileHeader(
+      profile: const {'display_name': 'Alumni uji'},
+      avatar: const CircleAvatar(radius: 48),
+      banner: AlumniBannerImage(load: () => pending.future),
+    ))));
+    expect(find.bySemanticsLabel('Banner default profil'), findsNothing);
+    pending.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Banner default profil'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

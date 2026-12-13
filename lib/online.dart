@@ -520,7 +520,21 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) updateQuotaMode(4);
     } catch (_) {} finally { quotaChecking = false; }
   }
-  Widget quotaNotice() => Container(padding: const EdgeInsets.all(12), color: const Color(0xFFFFF4D8), child: Text(quotaMode >= 4 ? 'Pemeliharaan sementara. Kapasitas layanan sedang dibatasi.' : quotaMode >= 3 ? 'Kuota hampir habis. Posting dan interaksi baru dibatasi sementara.' : 'Mode hemat kapasitas aktif. Foto dapat dimuat secara manual.'));
+  Widget quotaNotice() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    color: const Color(0xFFFFF4D8),
+    child: Row(children: [
+      Expanded(child: Text(quotaMode >= 4
+        ? 'Pemeliharaan sementara. Kapasitas layanan sedang dibatasi.'
+        : quotaMode >= 3
+          ? 'Proteksi kuota aktif. Posting dan interaksi dibatasi sementara.'
+          : 'Proteksi kuota otomatis aktif. Foto dapat dimuat manual; pengaturan pribadi tidak menonaktifkan proteksi ini.')),
+      TextButton(onPressed: () => unawaited(refreshQuotaMode()), child: const Text('Cek ulang')),
+    ]),
+  );
+  String get dataSaverMenuLabel => dataSaver
+    ? 'Matikan hemat data pribadi'
+    : 'Aktifkan hemat data pribadi';
   bool get effectiveDataSaver => dataSaver || quotaMode >= 2;
   DateTime? lastNotificationFetch;
   void schedulePushRefresh() {
@@ -531,6 +545,12 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   void toggleDataSaver() {
     setState(() => dataSaver = !dataSaver);
+    if (!dataSaver && quotaMode >= 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Hemat data pribadi nonaktif. Proteksi kuota otomatis masih berlaku.'),
+      ));
+      unawaited(refreshQuotaMode());
+    }
   }
   List<Map<String,dynamic>> notifications = [];
   List<Map<String,dynamic>> mentionNotifications = [];
@@ -2245,7 +2265,7 @@ update(() { sending = true; error = null; });
                         else { returnToCommunityTab(int.parse(value)); }
                       },
                       itemBuilder: (_) => [
-                        PopupMenuItem(value: 'data-saver', child: Text(dataSaver ? 'Matikan mode hemat data' : 'Aktifkan mode hemat data')),
+                        PopupMenuItem(value: 'data-saver', child: Text(dataSaverMenuLabel)),
                         for (final (index, item) in tabs.indexed)
                           if (!visible.contains(index))
                             PopupMenuItem(value: '$index', child: Text(item.$2)),
@@ -2534,7 +2554,7 @@ update(() { sending = true; error = null; });
             },
             itemBuilder: (_) => [
               if (approved) const PopupMenuItem(value: 'profile', child: ListTile(leading: Icon(Icons.person_outline), title: Text('Profil saya'))),
-              if (approved) PopupMenuItem(value: 'data-saver', child: ListTile(leading: const Icon(Icons.data_saver_on), title: Text(dataSaver ? 'Matikan mode hemat data' : 'Aktifkan mode hemat data'))),
+              if (approved) PopupMenuItem(value: 'data-saver', child: ListTile(leading: const Icon(Icons.data_saver_on), title: Text(dataSaverMenuLabel))),
                if (approved) const PopupMenuItem(value: 'umkm', child: ListTile(leading: Icon(Icons.storefront_outlined), title: Text('UMKM Alumni'))),
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),

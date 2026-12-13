@@ -107,13 +107,20 @@ class _AlumniBannerImageState extends State<AlumniBannerImage> {
     future: image,
     builder: (context, snapshot) {
       final bytes = widget.uploadedBytes ?? snapshot.data;
-      if (bytes == null || bytes.isEmpty) return const SizedBox.expand();
-      return Image.memory(
-        bytes,
-        fit: BoxFit.cover,
-        semanticLabel: 'Banner profil',
-        errorBuilder: (context, error, stack) => const SizedBox.expand(),
-      );
+      if (bytes != null && bytes.isNotEmpty) {
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          semanticLabel: 'Banner profil',
+          errorBuilder: (context, error, stack) => const _DefaultProfileBanner(),
+        );
+      }
+      // Do not flash a default banner before a custom banner is resolved.
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const ColoredBox(color: Color(0xFF124C39));
+      }
+      return const _DefaultProfileBanner();
     },
   );
 }
@@ -158,35 +165,12 @@ class AlumniProfileHeader extends StatelessWidget {
               height: coverHeight + 66,
               child: Stack(
                 children: [
-                  Container(
-                    height: coverHeight,
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    alignment: Alignment.centerRight,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF124C39), Color(0xFF287C58), Color(0xFF83B99A)],
-                        begin: Alignment.bottomLeft,
-                        end: Alignment.topRight,
-                      ),
-                    ),
-                    child: CustomPaint(
-                      painter: const _IslamicCoverPattern(),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
                   Positioned(
                     top: 0, left: 0, right: 0, height: coverHeight,
-                    child: Image.asset(
-                      'assets/images/peta-dunia.webp',
-                      fit: BoxFit.cover,
-                      semanticLabel: 'Banner default profil',
-                      errorBuilder: (context, error, stack) => const SizedBox.expand(),
+                    child: ColoredBox(
+                      color: const Color(0xFF124C39),
+                      child: banner ?? const _DefaultProfileBanner(),
                     ),
-                  ),
-                  if (banner != null) Positioned(
-                    top: 0, left: 0, right: 0, height: coverHeight,
-                    child: banner!,
                   ),
                   if (editable) Positioned(
                     top: 10,
@@ -475,27 +459,15 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
   );
 }
 
-class _IslamicCoverPattern extends CustomPainter {
-  const _IslamicCoverPattern();
+class _DefaultProfileBanner extends StatelessWidget {
+  const _DefaultProfileBanner();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0x38FFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (double x = 12; x < size.width + 30; x += 42) {
-      for (double y = 8; y < size.height + 30; y += 42) {
-        canvas.save();
-        canvas.translate(x, y);
-        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
-        canvas.rotate(0.7853981633974483);
-        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
-        canvas.restore();
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _IslamicCoverPattern oldDelegate) => false;
+  Widget build(BuildContext context) => Image.asset(
+    'assets/images/peta-dunia.webp',
+    fit: BoxFit.cover,
+    semanticLabel: 'Banner default profil',
+    errorBuilder: (context, error, stack) =>
+      const ColoredBox(color: Color(0xFF124C39)),
+  );
 }
