@@ -21,6 +21,7 @@ jobs:
       - name: Test quota guard without production access
         run: |
           node --check cloudflare/media.mjs
+          node --test cloudflare/cleanup.test.mjs
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {handleMedia} from './cloudflare/media.mjs';
