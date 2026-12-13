@@ -109,12 +109,20 @@ jobs:
           unset FAM_SIGN_KEYSTORE
           python3 tool/configure_android.py
           flutter build apk --no-pub --release --split-per-abi --build-number="$VERSION_CODE" --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
-          sdk_tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          test -x "$sdk_tools"
+          sdk_tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          if [ ! -x "$sdk_tools" ]; then
+            echo "Android apksigner executable not found."
+            exit 1
+          fi
           for abi in armeabi-v7a arm64-v8a x86_64; do
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            cert=$("$sdk_tools" verify --print-certs "$apk" | awk -F ': ' '/certificate SHA-256 digest:/ { print $2 }')
-            test "$cert" = "$expected"
+            report=$("$sdk_tools" verify --print-certs "$apk")
+            cert=$(printf '%s\n' "$report" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' | tr 'A-F' 'a-f')
+            if [ "$cert" != "$expected" ]; then
+              echo "Certificate fingerprint mismatch for $abi."
+              exit 1
+            fi
+            echo "Certificate verified for $abi."
             case "$abi" in
               armeabi-v7a) offset=1000 ;;
               arm64-v8a) offset=2000 ;;
@@ -122,8 +130,12 @@ jobs:
             esac
             abi_version=$((offset + VERSION_CODE))
             metadata=$("${sdk_tools%/*}/aapt" dump badging "$apk")
-            printf '%s\n' "$metadata" | grep -F "package: name='id.alumniconnect.alumni_connect'" |
-              grep -F "versionCode='$abi_version'" >/dev/null
+            package_line=$(printf '%s\n' "$metadata" | grep '^package:')
+            if ! printf '%s\n' "$package_line" | grep -F "name='id.alumniconnect.alumni_connect'" | grep -F "versionCode='$abi_version'" >/dev/null; then
+              printf 'APK metadata mismatch for %s; expected versionCode %s. Actual: %s\n' "$abi" "$abi_version" "$package_line"
+              exit 1
+            fi
+            echo "Package and version verified for $abi."
           done
           cd build/app/outputs/flutter-apk
           sha256sum app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk > SHA256SUMS
