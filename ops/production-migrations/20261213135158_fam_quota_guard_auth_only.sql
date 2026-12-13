@@ -1,0 +1,1 @@
+revoke execute on function public.fam_quota_mode() from anon; revoke select(singleton,manual_mode,database_mode) on fam_private.quota_guard from anon; alter policy quota_guard_read on fam_private.quota_guard to authenticated;
