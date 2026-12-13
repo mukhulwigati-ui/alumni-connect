@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/fam_theme.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:flutter/material.dart';
@@ -163,9 +164,18 @@ void main() {
   });
 
   testWidgets('password visibility starts hidden and toggles without changing the text', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
     await tester.pumpAndSettle();
     final field = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.labelText == 'Kata sandi');
+    final decoration = tester.widget<InputDecorator>(
+      find.descendant(of: field, matching: find.byType(InputDecorator)),
+    ).decoration;
+    final enabledBorder = decoration.enabledBorder as OutlineInputBorder;
+    final focusedBorder = decoration.focusedBorder as OutlineInputBorder;
+    expect(enabledBorder.borderRadius.topLeft.x, 8);
+    expect(enabledBorder.borderSide.width, lessThan(1));
+    expect(focusedBorder.borderSide.width, 1);
+    expect(focusedBorder.borderSide.color, FamUi.focus);
     await tester.enterText(field, 'password fixture');
     expect(tester.widget<TextField>(field).obscureText, true);
     await tester.tap(find.byTooltip('Lihat kata sandi'));

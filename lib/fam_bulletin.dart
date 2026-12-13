@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -164,7 +165,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: const Color(0xFFF3F7F5),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: FamUi.panelRadius,
               ),
               child: Column(children: [
                 Icon(widget.agenda ? Icons.event_outlined : Icons.campaign_outlined, color: const Color(0xFF164D30)),
@@ -179,8 +180,8 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
               elevation: 0,
               color: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7),
+                borderRadius: FamUi.panelRadius,
+                side: FamUi.panelSide,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),

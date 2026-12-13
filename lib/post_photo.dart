@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -116,7 +117,7 @@ class _PostPhotoState extends State<PostPhoto> {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: FamUi.panelRadius,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 420),
             child: Image.memory(

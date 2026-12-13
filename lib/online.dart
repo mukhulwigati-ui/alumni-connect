@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
@@ -233,7 +234,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               border: Border.all(color: const Color(0xFFDCE7E1)),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: FamUi.panelRadius,
                             ),
                             child: Text(originalBody ?? 'Postingan asli tidak tersedia',
                               maxLines: 3, overflow: TextOverflow.ellipsis),
@@ -266,7 +267,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget profileLink(String uid, String label, Widget child) => Tooltip(
     message: 'Buka profil $label',
     child: InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: FamUi.controlRadius,
       onTap: () => openAlumniProfile(uid),
       child: child,
     ),
@@ -461,7 +462,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool notificationLoading = false;
   bool notificationError = false;
   int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
-  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: const Color(0xFF1D9BF0), label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: FamUi.primary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
@@ -841,9 +842,9 @@ class _OnlineHomeState extends State<OnlineHome> {
               ? Builder(builder: (context) {
                   final votes = (results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] as num?)?.toInt() ?? 0;
                   final fraction = total == 0 ? 0.0 : (votes / total).clamp(0.0, 1.0).toDouble();
-                  return ClipRRect(borderRadius: BorderRadius.circular(8), child: Stack(children: [
+                  return ClipRRect(borderRadius: FamUi.controlRadius, child: Stack(children: [
                     Positioned.fill(child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: fraction,
-                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFD0E9DC) : const Color(0xFFF0F2F1)))),
+                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFE0EEE6) : const Color(0xFFF0F2F1)))),
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
                       Expanded(child: Text(option, style: const TextStyle(color: Color(0xFF202522), fontWeight: FontWeight.w600))),
                       if (selected == index + 1) const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_outline, size: 17, color: green)),
@@ -852,7 +853,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   ]));
                 })
               : OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(42), shape: const StadiumBorder(), side: const BorderSide(color: green)),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(42), shape: FamUi.controlShape, side: FamUi.controlSide),
                 onPressed: busy || !pollResults.containsKey(id) ? null : () => run(() async {
                   try {
                     await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
@@ -1000,12 +1001,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     final authorName = feedNames[author] ?? 'Alumni';
     final uid = db.auth.currentUser?.id;
     final myName = members.where((m) => m['user_id'] == uid && m['school_id'] == school).firstOrNull?['display_name']?.toString() ?? 'Alumni';
-    final value = await showDialog<String>(context: context, barrierColor: Colors.black38, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => Dialog(
+    final value = await showDialog<String>(context: context, barrierColor: FamUi.scrim, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => Dialog(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.dialogRadius),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 600), child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         IconButton(tooltip: 'Tutup', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
         IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1035,7 +1036,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           const Spacer(),
           Text('${draft.length}/4000', style: const TextStyle(color: Colors.grey, fontSize: 11)),
           const SizedBox(width: 12),
-          FilledButton(onPressed: draft.trim().isEmpty ? null : () => Navigator.pop(ctx, draft.trim()), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Balas')),
+          FilledButton(onPressed: draft.trim().isEmpty ? null : () => Navigator.pop(ctx, draft.trim()), style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Balas')),
         ]),
       ]))),
     )));
@@ -1106,7 +1107,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]));
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
-    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
+    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:FamUi.controlRadius,child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,size:19,color:active?green:action==null?Colors.grey.shade400:Colors.grey.shade700),
       if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active?green:Colors.grey.shade700)))],
     ])))));
@@ -1278,7 +1279,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       border: Border.all(color: const Color(0xFFE4E9E7)),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: FamUi.panelRadius,
     ),
     child: original == null ? const Text('Postingan asli tidak tersedia') : Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1605,13 +1606,13 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget banner(String title, String subtitle) => Container(
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.all(22),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), gradient: const LinearGradient(colors: [Color(0xFF052C23), Color(0xFF087758)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+    decoration: const BoxDecoration(borderRadius: FamUi.panelRadius, color: FamUi.selected),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('F A M   /   J E P A R A', style: TextStyle(color: gold, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2)),
+      const Text('FAM / JEPARA', style: TextStyle(color: FamUi.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
       const SizedBox(height: 14),
-      Text(title, style: const TextStyle(color: Colors.white, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
+      Text(title, style: const TextStyle(color: FamUi.text, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      Text(subtitle, style: const TextStyle(color: Color(0xFFDCEFE6), height: 1.5)),
+      Text(subtitle, style: const TextStyle(color: FamUi.muted, height: 1.5)),
     ]),
   );
 
@@ -1648,6 +1649,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       final route = DialogRoute<bool>(
         context: context,
         barrierDismissible: false,
+        barrierColor: FamUi.scrim,
         builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
           final saved = savedPostId != null;
           final editing = !sending && !picking && !saved;
@@ -1684,7 +1686,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         SizedBox(
                           width: double.infinity,
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: FamUi.panelRadius,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 300),
                               child: Image.memory(photo!.bytes, fit: BoxFit.contain, semanticLabel: 'Pratinjau foto'),
@@ -1784,7 +1786,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                                 });
                               }
                             },
-                            style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                            style: FilledButton.styleFrom(shape: FamUi.controlShape),
                             child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
                           ),
                         ],
@@ -1837,10 +1839,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       horizontalTitleGap: 12,
       minTileHeight: 54,
       selected: active == title,
-      selectedTileColor: Colors.transparent,
-      selectedColor: green,
+      selectedTileColor: FamUi.selected,
+      selectedColor: FamUi.primary,
       hoverColor: const Color(0xFFF3F7F5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius),
       leading: icon,
       title: Text(title, style: TextStyle(
         fontSize: 18,
@@ -1907,7 +1909,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     const SizedBox(height: 8),
                     FilledButton(
                       onPressed: busy ? null : () => openPostComposer(uid, label),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: FamUi.controlShape),
                       child: const Text('Posting'),
                     ),
                     const Spacer(),
@@ -1974,9 +1976,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                     decoration: InputDecoration(
                       hintText: 'Cari postingan atau alumni',
                       filled: true,
-                      fillColor: const Color(0xFFF1F6F3),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                      fillColor: FamUi.field,
+                      border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
+                      enabledBorder: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: IconButton(tooltip: 'Cari', icon: const Icon(Icons.arrow_forward), onPressed: searchFromSidebar),
                     ),
@@ -1986,9 +1988,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                   if (!legacyBackend) trendingPanel(),
                   Card(
                     elevation: 0,
-                    color: const Color(0xFFF7FAF8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: Color(0xFFF0F2F1))),
+                    color: FamUi.wash,
+                    shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius,
+                      side: FamUi.panelSide),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2017,20 +2019,36 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget loginPage(BuildContext context) {
     final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(40),
-      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF062D25), Color(0xFF087354)])),
-      child: Center(child: SingleChildScrollView(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        famLogo(88),
-        const SizedBox(height: 24),
-        const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, letterSpacing: 2, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 20),
-        Text('Satu almamater.\nSejuta cerita.', style: TextStyle(color: Colors.white, fontSize: wide ? 48 : 32, height: 1.12, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 18),
-        const Text('Merajut ukhuwah, menjaga silaturahmi.', style: TextStyle(color: Colors.white70, fontSize: 18)),
-        const SizedBox(height: 24),
-        const Text('FAM FALUJA / JEPARA', style: TextStyle(color: gold, letterSpacing: 3)),
-      ]))),
+      padding: const EdgeInsets.all(48),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [FamUi.selected, FamUi.wash],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                famLogo(76),
+                const SizedBox(height: 24),
+                const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(
+                  color: FamUi.muted, letterSpacing: 1.4, fontWeight: FontWeight.w600,
+                )),
+                const SizedBox(height: 12),
+                const Text('Satu almamater.\nSejuta cerita.', style: TextStyle(
+                  color: FamUi.primary, fontSize: 44, height: 1.1, fontWeight: FontWeight.w800,
+                )),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
     Future<void> authenticate(bool register) async {
       if (!email.text.trim().contains('@') || password.text.isEmpty) {
@@ -2049,15 +2067,15 @@ class _OnlineHomeState extends State<OnlineHome> {
       });
     }
     final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Center(child: famLogo(92)),
+      Center(child: famLogo(72)),
       const SizedBox(height: 16),
       const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
-      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted)),
       const SizedBox(height: 28),
       if (busy) const LinearProgressIndicator(),
-      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: Colors.red))),
-      TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: InputDecoration(labelText: 'Email', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: FamUi.error))),
+      TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'Email')),
       const SizedBox(height: 14),
       TextField(
         controller: password,
@@ -2068,7 +2086,6 @@ class _OnlineHomeState extends State<OnlineHome> {
         onSubmitted: (_) { if (!busy) authenticate(false); },
         decoration: InputDecoration(
           labelText: 'Kata sandi',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
           suffixIcon: IconButton(
             tooltip: showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi',
             onPressed: () => setState(() => showPassword = !showPassword),
@@ -2078,12 +2095,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       ),
       const SizedBox(height: 20),
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
-      const SizedBox(height: 24),
-      const Divider(),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
       const SizedBox(height: 30),
-      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted, fontSize: 12)),
     ]))));
     return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: wide
       ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: branding), Expanded(flex: 9, child: form)])
@@ -2120,7 +2135,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       return Scaffold(
         backgroundColor: Colors.white,
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: FamUi.wash, foregroundColor: FamUi.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: FamUi.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
@@ -2215,7 +2230,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         post.clear();
                         setState(() => pollOptions = null);
                         await load();
-                      }), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Posting')),
+                      }), style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
                     ])),
                   ])),
                 ]))),
@@ -2239,7 +2254,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                       hintText: 'Cari di FAM FALUJA',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: IconButton(tooltip: 'Cari', onPressed: busy ? null : () => run(() => searchPosts()), icon: const Icon(Icons.arrow_forward)),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                      border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
                     )),
                 ),
                 Row(children: [
@@ -2295,20 +2310,49 @@ class _OnlineHomeState extends State<OnlineHome> {
                 ],
               ],
               if (approved && tab == 1) ...[
-                heading('Temukan alumni', 'JARINGAN FAM'),
-                searchModeSelector(),
-                TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
-                OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) Card(child: ListTile(
-                  onTap: () => openAlumniProfile(d['user_id'] as String),
-                  leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
-                    enabled: !busy, onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
-                      PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
-                    ]),
-                  subtitle: Text([if (!legacyBackend) '@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (!desktop) heading('Temukan alumni', 'JARINGAN FAM'),
+                    searchModeSelector(),
+                    TextField(
+                      key: ValueKey('search-$school'),
+                      enabled: !busy,
+                      onChanged: (value) => search = value,
+                      onSubmitted: (_) => run(() => refreshDirectory()),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: 'Cari nama, angkatan, kota atau profesi',
+                        suffixIcon: IconButton(
+                          tooltip: 'Cari alumni',
+                          onPressed: busy ? null : () => run(() => refreshDirectory()),
+                          icon: const Icon(Icons.arrow_forward),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ]),
+                ),
+                for (final d in directory) ...[
+                  const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    onTap: () => openAlumniProfile(d['user_id'] as String),
+                    leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()),
+                    title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
+                      enabled: !busy,
+                      onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
+                        PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
+                      ],
+                    ),
+                    subtitle: Text([
+                      if (!legacyBackend) '@${d['mention_handle']}',
+                      d['graduation_year'], d['city'], d['profession'],
+                    ].where((value) => value != null && value.toString().isNotEmpty).join(' • ')),
+                  ),
+                ],
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 3) ...[
@@ -2317,15 +2361,15 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
                 for (final n in mentionNotifications)
                   ListTile(
-                    tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
-                    leading: const Icon(Icons.alternate_email, color: Color(0xFF1D9BF0)),
+                    tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
+                    leading: const Icon(Icons.alternate_email, color: FamUi.primary),
                     title: Text('${feedNames[n['actor_id']] ?? 'Alumni'} menyebut Anda'),
                     subtitle: Text(relativeTime(n['created_at'])),
                     onTap: busy ? null : () => openNotification(n, mention: true),
                   ),
                 for (final n in notifications)
-                  ListTile(tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
-                    leading: const Icon(Icons.chat_bubble_outline, color: Color(0xFF1D9BF0)),
+                  ListTile(tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
+                    leading: const Icon(Icons.chat_bubble_outline, color: FamUi.primary),
                     title: Text('${feedNames[n['post_comments']['author_id'].toString()] ?? 'Alumni'} membalas percakapan Anda'),
                     subtitle: Text('${n['post_comments']['body']} · ${relativeTime(n['post_comments']['created_at'])}', maxLines: 3, overflow: TextOverflow.ellipsis),
                     onTap: busy ? null : () => openNotification(n)),
@@ -2473,7 +2517,7 @@ class _PollEditorState extends State<PollEditor> {
       content: const Text('Perubahan yang belum disimpan akan hilang.'),
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batalkan')),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red, shape: const StadiumBorder()), onPressed: () => Navigator.pop(context, true), child: const Text('Buang')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: FamUi.error, shape: FamUi.controlShape), onPressed: () => Navigator.pop(context, true), child: const Text('Buang')),
       ],
     ));
     if (discard == true && mounted) Navigator.pop(context);
@@ -2496,11 +2540,11 @@ class _PollEditorState extends State<PollEditor> {
           key: ValueKey(index), initialValue: options[index], maxLength: 60,
           decoration: InputDecoration(hintText: 'Pilihan ${index + 1}', counterText: '',
             fillColor: const Color(0xFFF5F6F5),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none)),
+            border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide)),
           onChanged: (value) => options[index] = value)),
       if (visibleOptions < 4) OutlinedButton.icon(
         onPressed: () => setState(() => visibleOptions++),
-        style: OutlinedButton.styleFrom(shape: const StadiumBorder(), side: const BorderSide(color: Color(0xFFE1E5E3))),
+        style: OutlinedButton.styleFrom(shape: FamUi.controlShape, side: FamUi.controlSide),
         icon: const Icon(Icons.add), label: const Text('Tambahkan pilihan')),
       const SizedBox(height: 16),
       const Divider(),
@@ -2524,7 +2568,7 @@ class _PollEditorState extends State<PollEditor> {
           return;
         }
         Navigator.pop(context, (entries, hours, question.trim()));
-      }, style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Simpan polling')),
+      }, style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Simpan polling')),
     ],
   );
 }
@@ -2676,7 +2720,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: FamUi.panelRadius,
                     border: Border.all(color: const Color(0xFFF0F2F1)),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

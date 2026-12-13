@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'push.dart';
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -36,32 +37,10 @@ class AlumniConnectApp extends StatelessWidget {
       title: 'FAM FALUJA',
       scrollBehavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
+      theme: famTheme().copyWith(
         pageTransitionsTheme: PageTransitionsTheme(builders: {
           for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
         }),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF07543D), primary: const Color(0xFF07543D), secondary: const Color(0xFFB68A35), surface: const Color(0xFFFFFFFF)),
-        scaffoldBackgroundColor: Colors.white,
-        dividerTheme: const DividerThemeData(color: Color(0xFFF0F2F1), thickness: 0.7, space: 1),
-        fontFamily: 'Roboto',
-        appBarTheme: const AppBarTheme(elevation: 0, centerTitle: false, surfaceTintColor: Colors.transparent),
-        popupMenuTheme: PopupMenuThemeData(
-          color: Colors.white, surfaceTintColor: Colors.transparent,
-          elevation: 6, shadowColor: const Color(0x22000000),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFECEFED))),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xFF202522)),
-        ),
-        dialogTheme: DialogThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-        cardTheme: CardThemeData(color: Colors.white, elevation: 0, margin: const EdgeInsets.symmetric(vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7))),
-        navigationBarTheme: NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: const Color(0xFFDCEFE6), elevation: 0, height: 70, labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
-        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), textStyle: const TextStyle(fontWeight: FontWeight.w700))),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true, fillColor: const Color(0xFFF5F8F6),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: Color(0xFF07543D), width: 1.5)),
-        ),
       ),
       home: const OnlineHome(),
     );
