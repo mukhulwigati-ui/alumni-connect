@@ -1,0 +1,58 @@
+name: Refresh FAM staging quota observations
+on:
+  push:
+    branches: [ops/fam-staging-quota-refresh]
+    paths: ['.github/workflows/fam-staging-observations-refresh.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fam-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/ops/fam-staging-quota-refresh'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish and verify fresh staging-only measurements
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          FAM_STAGING_DATABASE_URL: ${{ secrets.FAM_STAGING_DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import tomllib
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          sys.path.insert(0, 'tool')
+          from verify_cloudflare_staging import PostgresFailure, database_environment, postgres_root_bundle, query, telemetry
+
+          try:
+              config = tomllib.loads(Path('cloudflare/wrangler.media-staging.toml').read_text())
+              os.environ['FAM_QUOTA_PUBLISHABLE_KEY'] = config['vars']['SUPABASE_PUBLISHABLE_KEY']
+              with TemporaryDirectory() as temp:
+                  env = database_environment(os.environ['FAM_STAGING_DATABASE_URL'], postgres_root_bundle(Path(temp)))
+                  secret = query("select decrypted_secret from vault.decrypted_secrets where name = 'fam_quota_ingest_secret';", env)
+                  if len(secret) < 32:
+                      raise RuntimeError("Missing staging telemetry key")
+                  telemetry({'fam_quota_ingest_secret': secret}, env)
+                  fresh = query("""
+                      select count(*) from fam_private.quota_metrics
+                      where metric in ('worker_requests','r2_class_a','r2_class_b','r2_storage_bytes')
+                      and not fam_private.quota_stale(quota_metrics);
+                  """, env)
+                  if fresh != '4':
+                      raise RuntimeError("Staging shows stale telemetry")
+                  print('Four observations are fresh. No Worker deployment was performed.')
+          except PostgresFailure as error:
+              raise SystemExit(str(error)) from None
+          except Exception as error:
+              raise SystemExit('Staging refresh failed (' + type(error).__name__ + ')') from None
+          PY
