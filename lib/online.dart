@@ -1806,6 +1806,29 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  Future<void> publishPopupText(String uid, String sid, String body, List<String>? options, int hours) async {
+    if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    final preview = ++pendingPostSequence;
+    updatePostDetail(() => pendingPostText[preview] = body);
+    try {
+      final row = await db.from('posts').insert({
+        'school_id': sid, 'body': body,
+        if (options != null) ...{
+          'poll_options': options,
+          'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
+        },
+      }).select('id').single();
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      await quietly('published:${row['id']}', () => refreshPublishedPost(row['id'] as String, uid, sid, preview: preview));
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid && school == sid) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: const Text('Postingan gagal dikirim.'), action: SnackBarAction(label: 'Salin draf', onPressed: () { Clipboard.setData(ClipboardData(text: body)); })));
+      }
+    } finally {
+      if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() => pendingPostText.remove(preview));
+    }
+  }
+
   bool composerOpen = false;
 
   Future<void> openPostComposer(String uid, String label, {bool fromFeed = false}) async {
@@ -1820,6 +1843,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     String? error;
     var sending = false;
     var picking = false;
+    String? queuedText;
+    List<String>? queuedOptions;
+    var queuedHours = 24;
 
     try {
       if (fromFeed) {
@@ -1844,6 +1870,15 @@ class _OnlineHomeState extends State<OnlineHome> {
           Future<void> submitDraft() async {
             final value = draft.value;
             if (sending || picking || (photo == null && value.text.trim().isEmpty) || value.text.length > 2000) return;
+            if (photo == null && savedPostId == null) {
+              if (db.auth.currentUser?.id != uid || school != sid) return;
+              sending = true;
+              queuedText = value.text.trim();
+              queuedOptions = options == null ? null : List<String>.of(options!);
+              queuedHours = hours;
+              Navigator.pop(ctx, true);
+              return;
+            }
 update(() { sending = true; error = null; });
                               try {
                                 if (db.auth.currentUser?.id != uid || school != sid) {
@@ -1993,6 +2028,10 @@ update(() { sending = true; error = null; });
       );
       await navigator.push(route);
       await route.completed;
+      if (queuedText != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
+        returnToCommunityTab(0);
+        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours));
+      }
       if (savedPostId != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         if (fromFeed) {
           post.clear();

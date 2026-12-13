@@ -118,7 +118,11 @@ void main() {
             if (modern && request.url.queryParameters['author_id'] != null) {
               return json(request.url.queryParameters['author_id'] == 'eq.$authorId' ? [row] : []);
             }
-            return json(idFilter != null ? matching : [...newPhotoPosts, row]);
+            if (idFilter != null) {
+              if (matching == null) return json({'code': 'PGRST116', 'message': 'No matching post'}, status: 406);
+              return json(matching);
+            }
+            return json([...newPhotoPosts, row]);
           case '/rest/v1/reply_notifications':
             if (request.method == 'PATCH') {
               await readReceipt?.future;
