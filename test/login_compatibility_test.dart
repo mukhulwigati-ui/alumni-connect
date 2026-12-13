@@ -25,7 +25,7 @@ void main() {
   late Future<Uint8List?> Function(Uint8List, int, int, int) originalEncoder;
   setUp(() {
     originalEncoder = PostPhotoDraft.encoder;
-    PostPhotoDraft.encoder = (_, _, _, _) async => null;
+    PostPhotoDraft.encoder = (bytes, width, height, target) async => null;
   });
   tearDown(() { PostPhotoDraft.encoder = originalEncoder; });
   final requests = <Uri>[];
