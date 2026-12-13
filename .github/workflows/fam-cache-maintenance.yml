@@ -1,0 +1,58 @@
+name: FAM Actions cache maintenance
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fam-cache-maintenance.yml']
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: fam-cache-maintenance
+  cancel-in-progress: false
+jobs:
+  prune:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Prune old caches only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          inventory=$(mktemp)
+          trap 'rm -f "$inventory"' EXIT
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s '.' > "$inventory"
+          python3 - "$inventory" <<'PY'
+          import json, os, subprocess, sys
+          from datetime import datetime, timezone, timedelta
+          rows = json.load(open(sys.argv[1]))
+          now = datetime.now(timezone.utc)
+          def access(row):
+              return datetime.fromisoformat(row['last_accessed_at'].replace('Z', '+00:00'))
+          total = sum(row['size_in_bytes'] for row in rows)
+          print(f'Cache before: {total} bytes', flush=True)
+          target = 5_000_000_000
+          if total <= 7_000_000_000:
+              print('Below cleanup trigger; no deletion.')
+              sys.exit(0)
+          main = sorted((r for r in rows if r['ref'] == 'refs/heads/main'), key=access, reverse=True)
+          protected = {r['id'] for r in main[:2]}
+          candidates = sorted((r for r in rows if r['id'] not in protected and now-access(r) > timedelta(hours=1)), key=lambda r: (r['ref'] == 'refs/heads/main', access(r)))
+          for row in candidates:
+              if total <= target:
+                  break
+              result = subprocess.run(['gh','api','--method','DELETE',f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/caches/{int(row['id'])}"], capture_output=True)
+              if result.returncode == 0:
+                  total -= row['size_in_bytes']
+                  print(f"Deleted cache {row['id']}: {row['size_in_bytes']} bytes", flush=True)
+              else:
+                  print(f"Cache {row['id']} could not be deleted.", flush=True)
+          print(f'Estimated remaining cache: {total} bytes')
+          if total > target:
+              print('Protected or recent caches retained; target not reached.')
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" --jq '{active_caches_size_in_bytes, active_caches_count}'

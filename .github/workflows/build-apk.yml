@@ -3,7 +3,9 @@ name: Build Android APK
 on:
   push:
     branches: [main, development/admin-batch]
+    paths: ['lib/**', 'assets/**', 'android/**', 'tool/configure_android.py', 'tool/android/**', 'pubspec.yaml', 'pubspec.lock', '.github/workflows/build-apk.yml']
   pull_request:
+    paths: ['lib/**', 'assets/**', 'android/**', 'tool/configure_android.py', 'tool/android/**', 'pubspec.yaml', 'pubspec.lock', '.github/workflows/build-apk.yml']
   workflow_dispatch:
     inputs:
       signed_release:
@@ -41,13 +43,15 @@ jobs:
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
 
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # Flutter Action used by PR #8 CI
         with:
           channel: stable
           flutter-version: '3.35.7'
-          cache: true
+          cache: false
 
       - name: Generate Android project
         run: flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect --no-pub .
@@ -167,7 +171,7 @@ jobs:
           name: alumni-connect-android-release
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
 
       - name: Enable Android emulator acceleration
@@ -196,7 +200,7 @@ jobs:
             build/app/outputs/flutter-apk/SHA256SUMS
             build/app/outputs/flutter-apk/candidate.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
   publish-signed-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_candidate_run != ''

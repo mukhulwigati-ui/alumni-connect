@@ -30,7 +30,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # Flutter Action used by PR #8 CI
         with:
           flutter-version: '3.35.7'
-          cache: true
+          cache: false
       - run: flutter create --platforms=web --org id.alumniconnect --project-name alumni_connect --no-pub .
       - name: Install FAM web icons
         run: |
