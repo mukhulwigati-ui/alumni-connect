@@ -28,3 +28,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/fam_logo.png
+    - assets/images/peta-dunia.webp

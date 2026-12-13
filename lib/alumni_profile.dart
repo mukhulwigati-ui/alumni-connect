@@ -175,6 +175,15 @@ class AlumniProfileHeader extends StatelessWidget {
                       child: const SizedBox.expand(),
                     ),
                   ),
+                  Positioned(
+                    top: 0, left: 0, right: 0, height: coverHeight,
+                    child: Image.asset(
+                      'assets/images/peta-dunia.webp',
+                      fit: BoxFit.cover,
+                      semanticLabel: 'Banner default profil',
+                      errorBuilder: (context, error, stack) => const SizedBox.expand(),
+                    ),
+                  ),
                   if (banner != null) Positioned(
                     top: 0, left: 0, right: 0, height: coverHeight,
                     child: banner!,
