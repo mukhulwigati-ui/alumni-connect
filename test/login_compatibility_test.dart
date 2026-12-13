@@ -22,6 +22,12 @@ const postId = '30000000-0000-4000-8000-000000000001';
 const commentId = '40000000-0000-4000-8000-000000000001';
 
 void main() {
+  late Future<Uint8List?> Function(Uint8List, int, int, int) originalEncoder;
+  setUp(() {
+    originalEncoder = PostPhotoDraft.encoder;
+    PostPhotoDraft.encoder = (_, _, _, _) async => null;
+  });
+  tearDown(() { PostPhotoDraft.encoder = originalEncoder; });
   final requests = <Uri>[];
   final comments = <Map<String, dynamic>>[];
   var liked = false;

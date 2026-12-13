@@ -484,6 +484,19 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool dataSaver = false;
   int quotaMode = 0;
   bool quotaChecking = false;
+  Timer? quotaRecoveryTimer;
+  void updateQuotaMode(int mode) {
+    if (!mounted) return;
+    if (quotaMode != mode) setState(() => quotaMode = mode);
+    if (mode >= 4) {
+      quotaRecoveryTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
+        if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(refreshQuotaMode());
+      });
+    } else {
+      quotaRecoveryTimer?.cancel();
+      quotaRecoveryTimer = null;
+    }
+  }
   Future<void> refreshQuotaMode() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || quotaChecking) return;
@@ -492,10 +505,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       final result = await db.rpc('fam_quota_mode');
       if (mounted && db.auth.currentUser?.id == uid && result is num) {
         final mode = result.toInt();
-        if (quotaMode != mode) setState(() => quotaMode = mode);
+        updateQuotaMode(mode);
       }
     } on PostgrestException catch (e) {
-      if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) setState(() => quotaMode = 4);
+      if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) updateQuotaMode(4);
     } catch (_) {} finally { quotaChecking = false; }
   }
   Widget quotaNotice() => Container(padding: const EdgeInsets.all(12), color: const Color(0xFFFFF4D8), child: Text(quotaMode >= 4 ? 'Pemeliharaan sementara. Kapasitas layanan sedang dibatasi.' : quotaMode >= 3 ? 'Kuota hampir habis. Posting dan interaksi baru dibatasi sementara.' : 'Mode hemat kapasitas aktif. Foto dapat dimuat secara manual.'));
@@ -699,6 +712,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   @override
   void dispose() {
+    quotaRecoveryTimer?.cancel();
     pushTap?.cancel();
     pushForeground?.cancel();
     pushDebounce?.cancel();
@@ -725,7 +739,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       await action();
     } on PostgrestException catch (e) {
-      if (e.code == '402' && mounted) setState(() => quotaMode = 4);
+      if (e.code == '402' && mounted) updateQuotaMode(4);
       if (mounted) setState(() => message = e.code == '23505' ? 'Data sudah digunakan. Pilih username lain jika sedang mengedit profil.' : 'Operasi gagal. Periksa data dan izin akses.');
     } on StorageException catch (e) {
       if (mounted) setState(() => message = 'Penyimpanan foto: ${e.message}');
@@ -753,6 +767,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     lastNotificationFetch = null;
     dataSaver = false;
     quotaMode = 0;
+    quotaRecoveryTimer?.cancel();
+    quotaRecoveryTimer = null;
     notificationTimer?.cancel();
     notificationTimer = null;
     pendingInbox = false;
@@ -855,8 +871,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     unawaited(Push.register());
     notificationTimer ??= Timer.periodic(const Duration(minutes: 2), (_) {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
-      unawaited(refreshQuotaMode());
       if (quotaMode >= 4) return;
+      unawaited(refreshQuotaMode());
       final last = lastNotificationFetch;
       final interval = quotaMode >= 2 ? const Duration(minutes: 10) : tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5);
       if (last == null || DateTime.now().difference(last) >= interval) unawaited(loadNotifications());

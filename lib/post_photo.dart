@@ -88,6 +88,9 @@ class PostPhotoDraft {
   final Uint8List bytes;
   final String contentType;
 
+  @visibleForTesting
+  static Future<Uint8List?> Function(Uint8List, int, int, int) encoder = encodeWebp;
+
   static Future<PostPhotoDraft?> pick({int width = 1440, int height = 1440, int targetBytes = 200000}) async {
     final file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
@@ -100,9 +103,9 @@ class PostPhotoDraft {
       throw const FormatException('Foto maksimal 2 MB.');
     }
     final bytes = await file.readAsBytes();
-    final converted = await encodeWebp(bytes, width, height, targetBytes);
+    final converted = await encoder(bytes, width, height, targetBytes);
     if (converted != null && PostPhotoClient.mime(converted) == 'image/webp' && converted.length <= PostPhotoClient.maxBytes) {
-      return PostPhotoDraft(name: 'photo.webp', bytes: converted, contentType: 'image/webp');
+      return PostPhotoDraft(name: file.name, bytes: converted, contentType: 'image/webp');
     }
     if (bytes.length > PostPhotoClient.maxBytes) throw const FormatException('Foto maksimal 2 MB.');
     final type = PostPhotoClient.mime(bytes);
