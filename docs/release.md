@@ -60,6 +60,9 @@ Setelah lulus, jalankan ulang workflow tanpa `signed_release`, isi
 `publish_candidate_run` dengan ID run kandidat tersebut, lalu aktifkan
 `physical_fcm_verified`. Workflow memverifikasi commit, fingerprint, dan
 SHA-256 kandidat sebelum menerbitkan APK yang sama dan memeriksa unduhan publik.
+Rilis berikutnya harus memakai fingerprint rilis sebelumnya dan nomor build yang
+lebih tinggi. Simpan salinan keystore distribusi secara privat agar pembaruan
+berikutnya bisa dipasang di atas versi sebelumnya.
 
 ### Provisioning quota produksi
 
