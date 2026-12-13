@@ -25,6 +25,10 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var modern = false;
+  String? membershipStatus = 'approved';
+  Map<String, dynamic>? membershipApplication;
+  var adminAlert = false;
+  var adminAlertRead = false;
   final newPhotoPosts = <Map<String, dynamic>>[];
   String? readAt;
   Completer<void>? readReceipt;
@@ -75,11 +79,23 @@ void main() {
           case '/rest/v1/schools':
             return json([{'id': schoolId, 'name': 'FAM'}]);
           case '/rest/v1/memberships':
+            if (request.method == 'POST') {
+              membershipApplication = jsonDecode(request.body) as Map<String, dynamic>;
+              membershipStatus = 'pending';
+              return http.Response('', 201, request: request);
+            }
             if (!modern && select.contains('mention_handle')) {
               return json({'code': '42703', 'message': 'column memberships.mention_handle does not exist'}, status: 400);
             }
             final filter = request.url.queryParameters['user_id'];
             if (filter == 'eq.$authorId') return json(author);
+            if (filter == 'eq.$userId') {
+              return json([
+                if (membershipStatus != null) {
+                  ...member, ...?membershipApplication, 'status': membershipStatus,
+                },
+              ]);
+            }
             if (filter?.startsWith('in.') == true) return json([author]);
             if (modern && filter == null) return json([member, author]);
             return json([member]);
@@ -135,6 +151,19 @@ void main() {
             return json(comments);
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
+          case '/rest/v1/fam_application_notifications':
+            if (request.method == 'PATCH') {
+              adminAlertRead = true;
+              return http.Response('', 204, request: request);
+            }
+            return json([
+              if (adminAlert) {
+                'applicant_id': '20000000-0000-4000-8000-000000000003',
+                'applicant_name': 'Alumni Baru',
+                'created_at': now.toIso8601String(),
+                'read_at': adminAlertRead ? now.toIso8601String() : null,
+              },
+            ]);
           case '/rest/v1/rpc/fam_dashboard':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1});
           case '/rest/v1/alumni_events':
@@ -378,6 +407,79 @@ void main() {
     expectThreeColumns();
     expect(find.text('Statistik komunitas'), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('membership card stays narrow and refreshes from pending to approved', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    membershipStatus = null;
+    addTearDown(() { membershipStatus = 'approved'; membershipApplication = null; });
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('membership-application-card'));
+    expect(tester.getSize(card).width, 480);
+    expect(tester.getCenter(card).dx, closeTo(800, 1));
+    final submit = find.text('Ajukan keanggotaan');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('Masukkan nama lengkap.'), findsOneWidget);
+    expect(membershipApplication, isNull);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Nama lengkap'), 'Alumni Baru');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Tahun kelulusan'), '2026');
+    tester.view.physicalSize = const Size(390, 760);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(card).width, lessThan(390));
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(membershipApplication?['graduation_year'], 2026);
+    expect(find.text('Menunggu verifikasi'), findsOneWidget);
+    expect(find.text('Alumni Baru'), findsOneWidget);
+    expect(find.textContaining('Status keanggotaan:'), findsNothing);
+
+    expect(find.text('Periksa status'), findsOneWidget);
+    membershipStatus = 'approved';
+    await tester.tap(find.text('Periksa status'));
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    expect(find.text('Postingan dari skema lama', findRichText: true), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('admin application notification opens the approval dashboard', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    modern = true;
+    addTearDown(() { modern = false; adminAlert = false; adminAlertRead = false; });
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+
+    adminAlert = true;
+    await tester.tap(find.text('Notifikasi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pengajuan anggota baru'), findsOneWidget);
+    expect(find.textContaining('Alumni Baru'), findsOneWidget);
+    await tester.tap(find.text('Pengajuan anggota baru'));
+    await tester.pumpAndSettle();
+    expect(adminAlertRead, isTrue);
+    expect(find.text('Admin FAM'), findsOneWidget);
+    expect(find.text('Pendaftaran anggota'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
