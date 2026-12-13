@@ -15,6 +15,11 @@ select pg_temp.expect(fam_private.quota_level(200,400,0) = 1 and
 select pg_temp.expect(not has_function_privilege('anon','public.fam_quota_dashboard(uuid)','execute')
   and not has_table_privilege('authenticated','fam_private.quota_metrics','select'),
   'dashboard and raw measurements are private');
+select pg_temp.expect(not exists (
+  select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.proname in ('fam_ingest_quota','fam_claim_r2_cleanup','fam_reserve_r2')
+    and p.prosecdef
+), 'API wrappers execute with caller privileges');
 set role authenticated;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
 select pg_temp.expect(public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'metrics' is not null
