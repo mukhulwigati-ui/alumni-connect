@@ -10,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlsplit
 
 from collect_quota import cloudflare, publish, request
@@ -208,6 +209,21 @@ def telemetry(secrets, env):
     print("All four Cloudflare observations were verified in staging Supabase.", flush=True)
 
 
+def wait_for_worker(worker):
+    for attempt in range(8):
+        try:
+            if request(f"{worker}/media/health").get("quota_guard") == 2:
+                return
+        except HTTPError as error:
+            if error.code not in (404, 429) and not 500 <= error.code < 600:
+                raise
+        except URLError:
+            pass
+        if attempt < 7:
+            time.sleep(3)
+    raise RuntimeError("The Worker did not reach the expected revision")
+
+
 def main(analytics_only=False):
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     token = os.environ["CLOUDFLARE_API_TOKEN"]
@@ -244,12 +260,7 @@ def main(analytics_only=False):
             step = "staging Worker deployment"
             wrangler("deploy", "--config", "cloudflare/wrangler.media-staging.toml",
                      "--secrets-file", str(binding_file))
-            for _ in range(8):
-                if request(f"{WORKER}/media/health").get("quota_guard") == 2:
-                    break
-                time.sleep(3)
-            else:
-                raise RuntimeError("The staging Worker did not reach the expected revision")
+            wait_for_worker(WORKER)
             step = "signed R2 preview"
             preview_fixture(env, directory)
         step = "Cloudflare observations"
