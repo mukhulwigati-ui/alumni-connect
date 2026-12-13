@@ -8,6 +8,32 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 VALUE = ANDROID + "value"
 
+def configure_signing() -> None:
+    if environ.get("FAM_ANDROID_SIGNED_RELEASE") != "true":
+        return
+    variables = ("FAM_SIGN_STORE", "FAM_SIGN_STORE_PASSWORD", "FAM_SIGN_ALIAS", "FAM_SIGN_KEY_PASSWORD")
+    if not all(environ.get(name) for name in variables) or not Path(environ["FAM_SIGN_STORE"]).is_file():
+        raise ValueError("Release signing credentials are incomplete")
+    gradle = Path("android/app/build.gradle.kts")
+    source = gradle.read_text()
+    scaffold = 'signingConfig = signingConfigs.getByName("debug")'
+    if source.count(scaffold) != 1 or source.count("    buildTypes {") != 1:
+        raise ValueError("Unexpected Gradle signing scaffold")
+    release_config = """
+    signingConfigs {
+        create("famRelease") {
+            storeFile = file(System.getenv("FAM_SIGN_STORE"))
+            storePassword = System.getenv("FAM_SIGN_STORE_PASSWORD")
+            keyAlias = System.getenv("FAM_SIGN_ALIAS")
+            keyPassword = System.getenv("FAM_SIGN_KEY_PASSWORD")
+        }
+    }
+
+"""
+    gradle.write_text(source.replace("    buildTypes {", release_config + "    buildTypes {").replace(
+        scaffold, 'signingConfig = signingConfigs.getByName("famRelease")'))
+
+
 def configure() -> None:
     import xml.etree.ElementTree as xml
 
@@ -60,3 +86,4 @@ def configure() -> None:
 
 if __name__ == "__main__":
     configure()
+    configure_signing()

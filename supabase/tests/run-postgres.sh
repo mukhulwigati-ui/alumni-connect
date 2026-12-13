@@ -15,4 +15,5 @@ for migration in supabase/migrations/*.sql; do
   sed '/^create extension if not exists pg_net with schema extensions;/d' "$migration" | run_sql
 done
 docker cp supabase/tests/. "$container:/tmp/"
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -c "begin" -f /tmp/quota_retention.sql -c "rollback"
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/community.sql

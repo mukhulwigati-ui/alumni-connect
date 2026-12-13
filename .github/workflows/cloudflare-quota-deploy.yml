@@ -1,8 +1,5 @@
 name: Deploy FAM media quota guard
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/cloudflare-quota-deploy.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -69,6 +67,7 @@ jobs:
           assert byname['MEDIA_BUCKET']['bucket_name']=='fam-media'
           assert byname['FIREBASE_SERVICE_ACCOUNT']['type']=='secret_text'
           assert byname['PUSH_WEBHOOK_SECRET']['type']=='secret_text'
+          assert byname['MEDIA_QUOTA_SECRET']['type']=='secret_text', 'Provision and verify the R2 budget secret first'
           assert all(b['type'] in ('secret_text','plain_text','r2_bucket') for b in bindings)
           keep=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')} for b in bindings]
           (w/'metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':keep,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))
@@ -85,7 +84,7 @@ jobs:
           assert bindings('settings.json')==bindings('after.json')
           PY
           for attempt in $(seq 1 8); do
-            if curl -fsS "https://fam-media-api.mukhulwigati.workers.dev/media/health?check=$(date +%s)" | jq -e '.quota_guard == 1'; then exit 0; fi
+            if curl -fsS "https://fam-media-api.mukhulwigati.workers.dev/media/health?check=$(date +%s)" | jq -e '.quota_guard == 2'; then exit 0; fi
             sleep 5
           done
           exit 1

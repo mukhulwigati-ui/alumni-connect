@@ -484,6 +484,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool dataSaver = false;
   int quotaMode = 0;
   bool quotaChecking = false;
+  bool maintenanceAdmin = false;
   Timer? quotaRecoveryTimer;
   void updateQuotaMode(int mode) {
     if (!mounted) return;
@@ -506,6 +507,14 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (mounted && db.auth.currentUser?.id == uid && result is num) {
         final mode = result.toInt();
         updateQuotaMode(mode);
+        if (mode >= 4) {
+          final allowed = await db.rpc('fam_is_admin', params: {'sid': famId}) == true;
+          if (mounted && db.auth.currentUser?.id == uid && quotaMode >= 4) {
+            setState(() => maintenanceAdmin = allowed);
+          }
+        } else if (maintenanceAdmin) {
+          setState(() => maintenanceAdmin = false);
+        }
       }
     } on PostgrestException catch (e) {
       if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) updateQuotaMode(4);
@@ -532,7 +541,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: FamUi.primary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
-    if (uid == null || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    if (uid == null || quotaMode >= 4 || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
@@ -767,6 +776,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     lastNotificationFetch = null;
     dataSaver = false;
     quotaMode = 0;
+    maintenanceAdmin = false;
     quotaRecoveryTimer?.cancel();
     quotaRecoveryTimer = null;
     notificationTimer?.cancel();
@@ -874,7 +884,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (quotaMode >= 4) return;
       unawaited(refreshQuotaMode());
       final last = lastNotificationFetch;
-      final interval = quotaMode >= 2 ? const Duration(minutes: 10) : tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5);
+      final interval = switch (quotaMode) {
+        >= 3 => const Duration(minutes: 20),
+        2 => const Duration(minutes: 10),
+        1 => const Duration(minutes: 6),
+        _ => tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5),
+      };
       if (last == null || DateTime.now().difference(last) >= interval) unawaited(loadNotifications());
     });
     await Future.wait([
@@ -1193,7 +1208,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   String? commentViewDay;
 
   void queueCommentView(String id) {
-    if (legacyBackend || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (legacyBackend || quotaMode >= 2 || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (commentViewDay != today) {
       recordedCommentViews.clear();
@@ -1467,7 +1482,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void queueView(String id) {
-    if (legacyBackend || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (legacyBackend || quotaMode >= 2 || !mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (viewDay != today) {
       recordedViews.clear();
@@ -1783,7 +1798,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final id = postRow['id'] as String;
     if (uid == null || postRow['author_id'] != uid) return;
     try {
-      final photo = await PostPhotoDraft.pick();
+      final isUmkm = postRow['body'].toString().startsWith(promotionPrefix);
+      final photo = await PostPhotoDraft.pick(targetBytes: isUmkm ? 300000 : 200000);
       if (photo == null || !mounted || db.auth.currentUser?.id != uid) return;
       await uploadPostPhoto(id, uid, photo);
       if (!mounted || db.auth.currentUser?.id != uid) return;
@@ -2450,7 +2466,31 @@ update(() { sending = true; error = null; });
     builder: (context, snapshot) {
       final user = db.auth.currentUser;
       if (user == null) return loginPage(context);
-      if (quotaMode >= 4) return Scaffold(body: SafeArea(child: Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [famLogo(76), const SizedBox(height: 20), const Text('Pemeliharaan sementara', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)), const SizedBox(height: 12), const Text('Untuk menjaga ALUMNI CONNECT tetap gratis, layanan dibatasi sementara. Silakan coba kembali setelah kuota tersedia.', textAlign: TextAlign.center), const SizedBox(height: 20), OutlinedButton(onPressed: quotaChecking ? null : refreshQuotaMode, child: const Text('Periksa kembali')), TextButton(onPressed: () => run(signOut), child: const Text('Keluar'))])))));
+      if (quotaMode >= 4) {
+        return Scaffold(body: SafeArea(child: Center(child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            famLogo(76),
+            const SizedBox(height: 20),
+            const Text('Pemeliharaan sementara',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            const Text('Untuk menjaga ALUMNI CONNECT tetap gratis, layanan dibatasi sementara.',
+              textAlign: TextAlign.center),
+            const SizedBox(height: 20),
+            OutlinedButton(onPressed: quotaChecking ? null : refreshQuotaMode,
+              child: const Text('Periksa kembali')),
+            if (maintenanceAdmin)
+              TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const FamAdminPage.quotaOnly(sid: famId),
+                )),
+                child: const Text('Pantau kuota administrator'),
+              ),
+            TextButton(onPressed: () => run(signOut), child: const Text('Keluar')),
+          ]),
+        ))));
+      }
       if (loadedUser != user.id && !busy && message.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !busy && loadedUser != user.id) run(load); });
       }
@@ -2985,10 +3025,13 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 }
 
 class FamAdminPage extends StatefulWidget {
-  const FamAdminPage({super.key, required this.sid, required this.openReports, required this.openAnnouncements, required this.openAgenda, required this.openDirectory});
+  const FamAdminPage({super.key, required this.sid, required this.openReports,
+    required this.openAnnouncements, required this.openAgenda, required this.openDirectory}) : quotaOnly = false;
+  const FamAdminPage.quotaOnly({super.key, required this.sid})
+    : quotaOnly = true, openReports = null, openAnnouncements = null, openAgenda = null, openDirectory = null;
+  final bool quotaOnly;
   final String sid;
-  final Future<void> Function() openReports;
-  final Future<void> Function() openAnnouncements, openAgenda, openDirectory;
+  final Future<void> Function()? openReports, openAnnouncements, openAgenda, openDirectory;
   @override
   State<FamAdminPage> createState() => _FamAdminPageState();
 }
@@ -3012,29 +3055,99 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
 
   Widget quotaPanel() {
-    final bytes = (quotaStats['database_bytes'] as num?) ?? 0;
-    final ratio = (bytes / 500000000).clamp(0.0, 1.0).toDouble();
-    final mode = (quotaStats['mode'] as num?)?.toInt() ?? 0;
-    final checked = DateTime.tryParse('${quotaStats['checked_at']}')?.toLocal();
-    final status = switch (mode) { 0 => 'Normal', 1 => 'Waspada', 2 => 'Hemat data', 3 => 'Posting dibatasi', _ => 'Pemeliharaan' };
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Quota Guard', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      if (quotaError) const Text('Data kuota belum tersedia. Muat ulang untuk mencoba lagi.')
-      else if (quotaStats.isEmpty) const Text('Memuat kapasitas database...')
-      else ...[
-        Text('Status: $status', style: TextStyle(fontWeight: FontWeight.bold, color: mode >= 3 ? Colors.red : mode >= 1 ? Colors.orange.shade900 : Colors.green.shade800)),
+    final metrics = quotaStats['metrics'] as List?;
+    final mode = (quotaStats['mode'] as num?)?.toInt();
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('FAM Zero Bill Guard', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
-        Text('Database: ${(bytes / 1000000).toStringAsFixed(2)} MB / 500 MB (${(ratio * 100).toStringAsFixed(1)}%)'),
-        const SizedBox(height: 6),
-        LinearProgressIndicator(value: ratio),
-        const SizedBox(height: 8),
-        if (checked != null) Text('Diperiksa: ${checked.toString().substring(0, 16)}'),
-        if (mode >= 1) const Text('Kapasitas mendekati batas. Periksa dashboard penyedia layanan.'),
+        if (quotaError)
+          const Text('Data kuota belum tersedia. Muat ulang untuk mencoba lagi.')
+        else if (quotaStats.isEmpty)
+          const Text('Memuat pemantauan kuota…')
+        else ...[
+          if (mode != null)
+            Text('Pembatasan komunitas: ${quotaStatus(mode)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (metrics == null)
+            const Text('Rincian kuota belum tersedia.')
+          else
+            for (final item in metrics.whereType<Map<String, dynamic>>()) quotaMetric(item),
+        ],
       ],
-      const SizedBox(height: 8),
-      const Text('Hanya kapasitas database; bandwidth, R2, dan Workers belum terukur di sini.'),
-    ])));
+    )));
+  }
+
+  String quotaStatus(int mode) => switch (mode) {
+    0 => 'Normal',
+    1 => 'Hemat',
+    2 => 'Hemat maksimum',
+    3 => 'Pembatasan',
+    _ => 'Pemeliharaan',
+  };
+
+  Widget quotaMetric(Map<String, dynamic> item) {
+    final id = item['id'] as String;
+    final used = item['used'] as num?;
+    final limit = item['limit'] as num?;
+    final estimate = item['estimated_upper'] as num?;
+    final mode = (item['mode'] as num?)?.toInt();
+    final stale = item['stale'] == true;
+    final reset = DateTime.tryParse('${item['reset_at']}');
+    final checked = DateTime.tryParse('${item['checked_at']}')?.toLocal();
+    final ratio = used != null && limit != null ? used / limit : null;
+    final label = switch (id) {
+      'database_bytes' => 'Database Supabase',
+      'storage_bytes' => 'Storage Supabase',
+      'supabase_uncached_egress' => 'Egress Supabase tanpa cache',
+      'supabase_cached_egress' => 'Egress Supabase dari cache',
+      'r2_storage_bytes' => 'Kapasitas R2',
+      'r2_class_a' => 'Operasi R2 Kelas A',
+      'r2_class_b' => 'Operasi R2 Kelas B',
+      'worker_requests' => 'Permintaan Cloudflare Workers',
+      'github_actions_minutes' => 'Menit GitHub Actions',
+      'github_actions_cache_bytes' => 'Cache GitHub Actions',
+      'github_actions_artifact_bytes' => 'Artefak GitHub Actions',
+      'fcm_messages' => 'Pesan Firebase Cloud Messaging',
+      _ => id,
+    };
+    final bytes = id.endsWith('_bytes') || id.endsWith('egress');
+    String amount(num value) => bytes ? '${(value / 1000000).toStringAsFixed(2)} MB' : value.toString();
+    String date(DateTime value) => value.toString().substring(0, 16);
+    final source = switch (item['source']) {
+      'provider' => 'Metrik penyedia',
+      'database' => 'Pengukuran database',
+      'estimate' => 'Estimasi',
+      _ => 'Sumber belum tersedia',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+        if (used == null)
+          Text(limit == null ? 'Data belum tersedia' : 'Data belum tersedia · Batas ${amount(limit)}')
+        else if (stale)
+          Text('Kedaluwarsa · Pengukuran terakhir ${amount(used)}')
+        else if (limit != null && ratio != null) ...[
+          Text('Terpakai ${amount(used)} dari ${amount(limit)} · ${(ratio * 100).toStringAsFixed(1)}%'),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(value: ratio.clamp(0.0, 1.0).toDouble()),
+          Text('Sisa ${amount((limit - used).clamp(0, limit))} · ${quotaStatus(mode ?? 0)}'),
+          if (estimate != null && estimate > used)
+            Text('Estimasi pembatasan termasuk reservasi ${amount(estimate)}'),
+        ] else
+          Text('Terpakai ${amount(used)} · Batas belum tersedia'),
+        Text([
+          source,
+          if (checked != null) 'Diperbarui ${date(checked)}',
+          if (reset != null) 'Reset ${date(reset.toUtc())} UTC'
+          else if (item['cadence'] == 'capacity') 'Kapasitas tersimpan'
+          else 'Waktu reset belum tersedia',
+        ].join(' · ')),
+        if ((mode ?? 0) >= 3)
+          const Text('Mendekati batas operasional. Periksa potensi biaya di dashboard penyedia.'),
+      ]),
+    );
   }
 
   Future<void> loadStats() async {
@@ -3050,6 +3163,11 @@ class _FamAdminPageState extends State<FamAdminPage> {
   void initState() { super.initState(); refresh(); }
   Future<void> refresh({bool append = false}) async {
     setState(() { loading = true; error = ''; });
+    if (widget.quotaOnly) {
+      await loadQuota();
+      if (mounted) setState(() => loading = false);
+      return;
+    }
     if (!append) { unawaited(loadStats()); unawaited(loadQuota()); }
     try {
       final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
@@ -3085,6 +3203,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
         padding: const EdgeInsets.all(16),
         children: [
           quotaPanel(),
+          if (!widget.quotaOnly) ...[
           const SizedBox(height: 16),
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
@@ -3135,7 +3254,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
               title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(description),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () async { await action(); if (mounted) await loadStats(); },
+              onTap: action == null ? null : () async { await action(); if (mounted) await loadStats(); },
             ),
             const Divider(height: 1, color: Color(0xFFF0F2F1)),
           ],
@@ -3160,6 +3279,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
             ),
           ),
           if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
+          ],
         ],
       ),
     )),

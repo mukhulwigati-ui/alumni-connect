@@ -1,15 +1,5 @@
 name: Publish production web
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'lib/**'
-      - 'test/**'
-      - 'tool/android/**'
-      - 'assets/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - '.github/workflows/web-preview.yml'
   workflow_dispatch:
     inputs:
       release_commit:
@@ -34,10 +24,8 @@ jobs:
         run: |
           test "$GITHUB_REF" = "refs/heads/main"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
-          # Database batch applied and verified; R2 staging integration passed.
-          # Physical Android notification validation remains a separate APK release check.
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
-          curl -fsS --retry 3 "$MEDIA_API_URL/" | jq -e '.upload_enabled == true'
+          curl -fsS --retry 3 "$MEDIA_API_URL/media/health" | jq -e '.quota_guard >= 1'
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:

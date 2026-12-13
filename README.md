@@ -25,6 +25,8 @@ Untuk mengarahkan build ke Supabase staging, gunakan `--dart-define=SUPABASE_URL
 
 ## APK dan rilis
 
-Workflow **Build Android APK** mengunggah artefak `alumni-connect-android-release` berisi APK untuk ARM, ARM64, dan x86_64. Pilih build berstatus sukses dari commit yang akan diuji. Build workflow menggunakan penandatanganan scaffold Flutter. Distribusi yang harus memperbarui instalasi lama memerlukan kunci penandatanganan yang sama dengan APK lama.
+Workflow **Build Android APK** mengunggah artefak `alumni-connect-android-release` berisi APK untuk ARM, ARM64, dan x86_64. Pilih build berstatus sukses dari commit yang akan diuji. Artefak CI biasa menggunakan penandatanganan scaffold Flutter. Jalur rilis bertanda tangan menggunakan keystore lama dan memverifikasi sidik jari sertifikat sebelum menghasilkan artefak distribusi.
 
 Workflow **Publish production web** dijalankan secara manual untuk satu commit di `main` setelah pengujian selesai. Prosedur pemeriksaan migrasi dan perangkat ada di [panduan rilis](docs/release.md).
+
+Lihat [FAM Zero Bill Guard](docs/zero-bill-guard.md) untuk metrik biaya, retensi foto dan prosedur dry-run.

@@ -1,0 +1,27 @@
+name: FAM quota observations
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: fam-quota-observations
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN }}
+      FAM_CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      FAM_QUOTA_INGEST_SECRET: ${{ secrets.FAM_QUOTA_INGEST_SECRET }}
+      FAM_QUOTA_SUPABASE_URL: ${{ vars.FAM_QUOTA_SUPABASE_URL }}
+      FAM_QUOTA_PUBLISHABLE_KEY: ${{ vars.FAM_QUOTA_PUBLISHABLE_KEY }}
+      FAM_GITHUB_BILLING_TOKEN: ${{ secrets.FAM_GITHUB_BILLING_TOKEN }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tool/collect_quota.py

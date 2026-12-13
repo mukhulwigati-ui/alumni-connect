@@ -5,6 +5,14 @@ on:
     branches: [main, development/admin-batch]
   pull_request:
   workflow_dispatch:
+    inputs:
+      signed_release:
+        description: Sign with the existing FAM distribution key
+        type: boolean
+        default: false
+      version_code:
+        description: Android version code higher than the last published APK
+        type: string
 
 permissions:
   contents: read
@@ -46,6 +54,7 @@ jobs:
         run: flutter analyze lib
 
       - name: Build installable APK
+        if: inputs.signed_release != true
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: |
@@ -59,7 +68,46 @@ jobs:
           done
           exit 1
 
+      - name: Build and verify FAM signed release
+        if: inputs.signed_release == true
+        env:
+          FAM_ANDROID_SIGNED_RELEASE: 'true'
+          FAM_SIGN_KEYSTORE: ${{ secrets.FAM_ANDROID_KEYSTORE_BASE64 }}
+          FAM_SIGN_STORE_PASSWORD: ${{ secrets.FAM_ANDROID_STORE_PASSWORD }}
+          FAM_SIGN_ALIAS: ${{ secrets.FAM_ANDROID_KEY_ALIAS }}
+          FAM_SIGN_KEY_PASSWORD: ${{ secrets.FAM_ANDROID_KEY_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
+        run: |
+          set -eu
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+          test -n "$FAM_SIGN_KEYSTORE"
+          test -n "$MEDIA_API_URL"
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          umask 077
+          FAM_SIGN_STORE=$(mktemp "$RUNNER_TEMP/fam-signing.XXXXXX")
+          export FAM_SIGN_STORE
+          trap 'rm -f "$FAM_SIGN_STORE"' EXIT
+          printf '%s' "$FAM_SIGN_KEYSTORE" | base64 --decode > "$FAM_SIGN_STORE"
+          unset FAM_SIGN_KEYSTORE
+          python3 tool/configure_android.py
+          flutter build apk --no-pub --release --split-per-abi --build-number="$VERSION_CODE" --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+          sdk_tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$sdk_tools"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            cert=$("$sdk_tools" verify --print-certs "$apk" | awk -F ': ' '/certificate SHA-256 digest:/ { print $2 }')
+            test "$cert" = "$expected"
+            metadata=$("${sdk_tools%/*}/aapt" dump badging "$apk")
+            printf '%s\n' "$metadata" | grep -F "package: name='id.alumniconnect.alumni_connect'" |
+              grep -F "versionCode='$VERSION_CODE'" >/dev/null
+          done
+
       - name: Upload APK
+        if: inputs.signed_release != true
         uses: actions/upload-artifact@v4
         with:
           name: alumni-connect-android-release
@@ -82,3 +130,13 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash tool/android/smoke.sh build/app/outputs/flutter-apk/app-x86_64-release.apk
+
+
+      - name: Upload verified FAM release APKs
+        if: inputs.signed_release == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: alumni-connect-fam-signed-release
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+          if-no-files-found: error
+          retention-days: 30
