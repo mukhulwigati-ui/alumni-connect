@@ -3,6 +3,7 @@ import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart'
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/services.dart' show MethodChannel, PlatformException, MissingPluginException;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
