@@ -20,8 +20,7 @@ from verify_cloudflare_staging import (
     private_bucket, provision_keys, query, wrangler as run_wrangler, WORKER,
 )
 
-WORKER_NAME = "fam-r2-cleanup-proof-staging"
-ENDPOINT = f"https://{WORKER_NAME}.mukhulwigati.workers.dev/media/internal/cleanup"
+ENDPOINT = f"{WORKER}/media/internal/cleanup"
 JOB = "fam-r2-cleanup-dispatch"
 
 
@@ -63,15 +62,17 @@ def send(batch, post, secret):
         return error.code, None
 
 
-def deploy(directory, object_key, secret):
+def deploy(directory, object_key, keys):
     base = Path("cloudflare")
     source = directory / "media.mjs"
     source.write_bytes((base / "media.mjs").read_bytes())
+    (directory / "media-worker.mjs").write_bytes((base / "media-worker.mjs").read_bytes())
     entry = directory / "entry.mjs"
     entry.write_text(
+        "import normal from './media-worker.mjs';\n"
         "import { handleMedia } from './media.mjs';\n"
-        "export default { fetch(request, env) {\n"
-        "  if (new URL(request.url).pathname !== '/media/internal/cleanup') return new Response(null, {status:404});\n"
+        "export default { fetch(request, env, ctx) {\n"
+        "  if (new URL(request.url).pathname !== '/media/internal/cleanup') return normal.fetch(request, env, ctx);\n"
         "  const MEDIA_BUCKET = {async delete(keys) {\n"
         f"    if (keys.length !== 1 || keys[0] !== {json.dumps(object_key)}) throw Error('Fixture only');\n"
         "    await env.MEDIA_BUCKET.delete(keys);\n"
@@ -80,14 +81,16 @@ def deploy(directory, object_key, secret):
         "} };\n"
     )
     config = tomllib.loads((base / "wrangler.media-staging.toml").read_text())
-    config.update(name=WORKER_NAME, main=entry.name)
+    config["main"] = entry.name
     config["vars"]["MEDIA_CLEANUP_DELETE"] = "true"
     config_path = directory / "wrangler.json"
     config_path.write_text(json.dumps(config))
     secrets_path = directory / "secrets.json"
-    secrets_path.write_text(json.dumps({"MEDIA_CLEANUP_SECRET": secret}))
-    wrangler("deploy", "--config", str(config_path), "--secrets-file", str(secrets_path))
-    return config_path
+    secrets_path.write_text(json.dumps({
+        "MEDIA_CLEANUP_SECRET": keys["fam_r2_cleanup_secret"],
+        "MEDIA_QUOTA_SECRET": keys["fam_r2_quota_secret"],
+    }))
+    return config_path, secrets_path
 
 
 def verify(directory, env):
@@ -103,12 +106,12 @@ def verify(directory, env):
     marker = f"[FAM SYNTHETIC CLEANUP {active}]"
     fixture = directory / "fixture.png"
     fixture.write_bytes(FIXTURE)
-    config = None
     uploaded = []
     paused = False
+    config, secrets_path = deploy(directory, target, keys)
     try:
-        print("Deploying the fixture-only staging Worker.", flush=True)
-        config = deploy(directory, target, secret)
+        print("Enabling only the synthetic deletion on the existing staging Worker.", flush=True)
+        wrangler("deploy", "--config", str(config), "--secrets-file", str(secrets_path))
         for object_key in [target, *protected]:
             wrangler("r2", "object", "put", f"{BUCKET}/{object_key}", "--remote",
                      "--content-type", "image/png", "--file", str(fixture))
@@ -180,10 +183,10 @@ def verify(directory, env):
             raise RuntimeError("The staging cleanup object still exists")
         uploaded.remove(target)
     finally:
-        if paused:
-            # If a runner is interrupted before this transaction, the dispatcher
-            # remains paused. Restore dry-run before allowing it to run again.
-            query(f"""
+        try:
+            if paused:
+                # If interrupted, the dispatcher remains paused until dry-run is restored.
+                query(f"""
                 begin;
                 update fam_private.r2_cleanup_settings set mode='dry-run' where singleton;
                 delete from public.posts where id='{active}' and body='{marker}';
@@ -191,11 +194,12 @@ def verify(directory, env):
                 delete from fam_private.r2_cleanup_batches where id in ('{batch}','{denied}');
                 select cron.alter_job(jobid, active := true) from cron.job where jobname='{JOB}';
                 commit;
-            """, env)
-        for object_key in uploaded:
-            wrangler("r2", "object", "delete", f"{BUCKET}/{object_key}", "--remote")
-        if config is not None:
-            wrangler("delete", "--config", str(config), "--force")
+                """, env)
+            for object_key in uploaded:
+                wrangler("r2", "object", "delete", f"{BUCKET}/{object_key}", "--remote")
+        finally:
+            wrangler("deploy", "--config", "cloudflare/wrangler.media-staging.toml",
+                     "--secrets-file", str(secrets_path))
 
 
 def main():
