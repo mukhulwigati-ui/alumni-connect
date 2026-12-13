@@ -465,12 +465,12 @@ void main() {
     visibility.updateInterval = Duration.zero;
     addTearDown(() => visibility.updateInterval = interval);
     modern = true;
-    adminAlert = true;
     addTearDown(() { modern = false; adminAlert = false; adminAlertRead = false; });
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
 
+    adminAlert = true;
     await tester.tap(find.text('Notifikasi'));
     await tester.pumpAndSettle();
     expect(find.text('Pengajuan anggota baru'), findsOneWidget);

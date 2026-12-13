@@ -375,6 +375,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       tab = value;
       if (value == 5) { exploreMode = 0; activePostSearch = ''; }
     });
+    if (value == 3) unawaited(loadNotifications());
     if (value == 4) run(() => loadSaved());
     if (value == 5 && !legacyBackend) run(loadTrending);
   }
