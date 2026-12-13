@@ -57,7 +57,9 @@ class AlumniProfileDetails extends StatelessWidget {
     final profession = profile['profession']?.toString().trim() ?? '';
     final details = <(IconData, String)>[
       if (profile['graduation_year'] != null)
-        (Icons.school_outlined, 'Angkatan ${profile['graduation_year']}'),
+        (Icons.school_outlined, 'Lulus ${profile['graduation_year']}'),
+      if (profile['cohort_number'] != null)
+        (Icons.groups_outlined, 'Angkatan ke-${profile['cohort_number']}'),
       if (city.isNotEmpty) (Icons.location_on_outlined, city),
       if (profession.isNotEmpty) (Icons.work_outline, profession),
       if (gender != null) (Icons.person_outline, gender),
@@ -254,6 +256,10 @@ class AlumniProfileHeader extends StatelessWidget {
                     style: const TextStyle(color: Color(0xFF53665D)),
                   ),
                   const SizedBox(height: 10),
+                  if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) ...[
+                    Text(profile['bio'].toString()),
+                    const SizedBox(height: 10),
+                  ],
                   const Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF164D30))),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 6),
