@@ -53,3 +53,21 @@ Flutter build number yang lebih tinggi daripada build terpasang. Flutter
 menambahkan offset ABI ke versionCode setiap APK split. Setelah verifikasi
 sertifikat, package, versionCode, dan smoke test emulator lulus, workflow
 menerbitkan GitHub Release dan memverifikasi checksum dari unduhan publik.
+
+### Provisioning quota produksi
+
+Setelah staging lulus dan migrasi kuota produksi diterapkan, jalankan
+**Deploy FAM media quota guard** pada `main` untuk SHA rilis yang tepat.
+Gunakan `FAM_PRODUCTION_DATABASE_URL` dari Session pooler proyek produksi
+`wkcqdolvkggokbpiyelc`, `FAM_QUOTA_INGEST_SECRET` dengan minimal 32 karakter
+acak, dan `FAM_CF_ANALYTICS_TOKEN` dengan izin Analytics Read. Ketiganya
+disimpan sebagai GitHub Actions Secrets. Token Cloudflare produksi dan Account
+ID tetap menggunakan pengaturan repository yang sudah ada.
+
+Workflow memasangkan Vault dan Worker, memeriksa bahwa empat observasi
+Cloudflare tersimpan serta mode kuota mengizinkan media, lalu mengganti
+modul media dengan binding FCM tetap terjaga. Cleanup produksi berjalan
+dalam mode dry-run. **FAM quota observations** memakai kunci ingest yang sama
+untuk pengukuran terjadwal. Jalankan **Publish production web** setelah
+endpoint Worker produksi mengembalikan `quota_guard: 2` dan
+`upload_enabled: true`.

@@ -25,7 +25,7 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
-          curl -fsS --retry 3 "$MEDIA_API_URL/media/health" | jq -e '.quota_guard >= 1'
+          curl -fsS --retry 3 "$MEDIA_API_URL/media/health" | jq -e '.quota_guard == 2 and .upload_enabled == true'
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:

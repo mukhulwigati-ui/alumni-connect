@@ -10,7 +10,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlsplit
 
 from collect_quota import cloudflare, publish, request
@@ -25,14 +24,14 @@ FIXTURE = base64.b64decode(
 WRANGLER = ("npx", "--yes", "wrangler@4.173.1")
 
 
-def database_environment(uri, root_certificate="/etc/ssl/certs/ca-certificates.crt"):
+def database_environment(uri, root_certificate="/etc/ssl/certs/ca-certificates.crt", *, project=PROJECT):
     db = urlsplit(uri)
-    direct = db.hostname == f"db.{PROJECT}.supabase.co" and db.username == "postgres"
+    direct = db.hostname == f"db.{project}.supabase.co" and db.username == "postgres"
     pooler = re.fullmatch(r"[a-z0-9.-]+\.pooler\.supabase\.com", db.hostname or "") and (
-        db.username == f"postgres.{PROJECT}"
+        db.username == f"postgres.{project}"
     )
     if db.scheme not in ("postgresql", "postgres") or not (direct or pooler) or db.path != "/postgres":
-        raise ValueError("Use only the staging Supabase database connection")
+        raise ValueError("Use only the database connection for the expected Supabase project")
     if not db.password or db.port not in (None, 5432):
         raise ValueError("A password and direct or session-pooler port are required")
     return {
@@ -46,6 +45,15 @@ def database_environment(uri, root_certificate="/etc/ssl/certs/ca-certificates.c
         "PGSSLROOTCERT": str(root_certificate),
         "PGCONNECT_TIMEOUT": "15",
     }
+
+
+def postgres_root_bundle(directory):
+    root_certificate = directory / "postgres-roots.pem"
+    root_certificate.write_bytes(
+        Path("/etc/ssl/certs/ca-certificates.crt").read_bytes() + b"\n"
+        + (Path(__file__).parent / "certs" / "supabase-root-2021.pem").read_bytes()
+    )
+    return root_certificate
 
 
 def postgres_failure(stderr):
@@ -108,7 +116,10 @@ def private_bucket(account, token):
         raise RuntimeError("The staging bucket must have no custom domains")
 
 
-def staging_keys(env):
+def provision_keys(env, worker, ingest_secret=None):
+    endpoint = f"{worker}/media/internal/cleanup"
+    ingest_value = ("encode(extensions.gen_random_bytes(32), 'hex')" if ingest_secret is None
+                    else f"convert_from(decode('{ingest_secret.encode().hex()}', 'hex'), 'UTF8')")
     result = query(f"""
         begin;
         do $$
@@ -116,17 +127,18 @@ def staging_keys(env):
         begin
           if (select mode from fam_private.r2_cleanup_settings where singleton for update)
              is distinct from 'dry-run' then
-            raise exception 'The staging database must be in dry-run mode';
+            raise exception 'The database must be in dry-run mode';
           end if;
-          foreach item in array array[
-            'fam_r2_cleanup_secret', 'fam_r2_quota_secret', 'fam_quota_ingest_secret'
-          ] loop
+          foreach item in array array['fam_r2_cleanup_secret', 'fam_r2_quota_secret'] loop
             if not exists (select 1 from vault.secrets where name = item) then
               perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), item);
             end if;
           end loop;
+          if not exists (select 1 from vault.secrets where name = 'fam_quota_ingest_secret') then
+            perform vault.create_secret({ingest_value}, 'fam_quota_ingest_secret');
+          end if;
           if not exists (select 1 from vault.secrets where name = 'fam_r2_cleanup_url') then
-            perform vault.create_secret('{WORKER}/media/internal/cleanup', 'fam_r2_cleanup_url');
+            perform vault.create_secret('{endpoint}', 'fam_r2_cleanup_url');
           end if;
         end $$;
         select json_object_agg(name, decrypted_secret) from vault.decrypted_secrets
@@ -134,10 +146,12 @@ def staging_keys(env):
         commit;
     """, env)
     secrets = json.loads(result.splitlines()[-1])
-    if secrets.pop("fam_r2_cleanup_url", None) != f"{WORKER}/media/internal/cleanup" or any(
-        len(value) < 32 for value in secrets.values()
-    ):
-        raise RuntimeError("Staging Vault settings do not match the expected Worker")
+    values = ("fam_r2_cleanup_secret", "fam_r2_quota_secret", "fam_quota_ingest_secret")
+    if (secrets.pop("fam_r2_cleanup_url", None) != endpoint or
+            any(len(secrets.get(name, "")) < 32 for name in values)):
+        raise RuntimeError("Vault settings do not match the expected Worker")
+    if ingest_secret is not None and secrets["fam_quota_ingest_secret"] != ingest_secret:
+        raise RuntimeError("Existing Vault telemetry key differs from the GitHub secret")
     return secrets
 
 
@@ -209,21 +223,6 @@ def telemetry(secrets, env):
     print("All four Cloudflare observations were verified in staging Supabase.", flush=True)
 
 
-def wait_for_worker(worker):
-    for attempt in range(8):
-        try:
-            if request(f"{worker}/media/health").get("quota_guard") == 2:
-                return
-        except HTTPError as error:
-            if error.code not in (404, 429) and not 500 <= error.code < 600:
-                raise
-        except URLError:
-            pass
-        if attempt < 7:
-            time.sleep(3)
-    raise RuntimeError("The Worker did not reach the expected revision")
-
-
 def main(analytics_only=False):
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     token = os.environ["CLOUDFLARE_API_TOKEN"]
@@ -242,16 +241,13 @@ def main(analytics_only=False):
         step = "staging database access"
         with TemporaryDirectory() as work:
             directory = Path(work)
-            root_certificate = directory / "postgres-roots.pem"
-            root_certificate.write_bytes(
-                Path("/etc/ssl/certs/ca-certificates.crt").read_bytes() + b"\n"
-                + (Path(__file__).parent / "certs" / "supabase-root-2021.pem").read_bytes()
+            env = database_environment(
+                os.environ["FAM_STAGING_DATABASE_URL"], postgres_root_bundle(directory)
             )
-            env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"], root_certificate)
             query("select 1;", env)
             print("Connected to staging PostgreSQL with verified TLS.", flush=True)
             step = "staging Vault provisioning"
-            secrets = staging_keys(env)
+            secrets = provision_keys(env, WORKER)
             binding_file = directory / "worker.json"
             binding_file.write_text(json.dumps({
                 "MEDIA_CLEANUP_SECRET": secrets["fam_r2_cleanup_secret"],
@@ -260,7 +256,6 @@ def main(analytics_only=False):
             step = "staging Worker deployment"
             wrangler("deploy", "--config", "cloudflare/wrangler.media-staging.toml",
                      "--secrets-file", str(binding_file))
-            wait_for_worker(WORKER)
             step = "signed R2 preview"
             preview_fixture(env, directory)
         step = "Cloudflare observations"

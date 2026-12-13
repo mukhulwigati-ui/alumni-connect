@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 import re
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -182,10 +183,23 @@ def publish(sample, now):
     print(f"Published {metric}")
 
 
+def production_defaults():
+    # Use the same public client configuration as the deployed Flutter app.
+    app = (Path(__file__).resolve().parents[1] / "lib" / "main.dart").read_text()
+    for name in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"):
+        output = f"FAM_QUOTA_{name}" if name == "SUPABASE_URL" else "FAM_QUOTA_PUBLISHABLE_KEY"
+        if not os.getenv(output):
+            match = re.search(rf"fromEnvironment\('{name}',\s*defaultValue: '([^']+)'", app)
+            if not match:
+                raise ValueError("Production public client configuration is missing")
+            os.environ[output] = match.group(1)
+
+
 def main():
     if len(os.getenv("FAM_QUOTA_INGEST_SECRET", "")) < 32:
         print("Quota publication is unconfigured.")
-        return 0
+        return 1
+    production_defaults()
     now = datetime.now(UTC).replace(microsecond=0)
     month = now.replace(day=1, hour=0, minute=0, second=0)
     reset = (month + timedelta(days=32)).replace(day=1)
