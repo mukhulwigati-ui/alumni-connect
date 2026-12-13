@@ -67,6 +67,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const green = Color(0xFF164D30);
   bool busy = false;
   bool feedSubmitting = false;
+  final Map<String, String> pendingCommentText = {};
+  final Map<int, String> pendingPostText = {};
+  int pendingPostSequence = 0;
+
   final Set<String> pendingLikes = {};
   final Set<String> pendingCommentLoads = {};
   final Set<String> pendingPages = {};
@@ -714,6 +718,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     schools = [];
     members = [];
     posts = [];
+    pendingCommentText.clear();
+    pendingPostText.clear();
     directory = [];
     uploadedBanner = null;
     avatarUrls.clear();
@@ -1086,10 +1092,18 @@ class _OnlineHomeState extends State<OnlineHome> {
     WidgetsBinding.instance.addPostFrameCallback((_) => replyDraft.dispose());
     if (value==null || value.isEmpty || !mounted) return;
     final id = p['id'] as String;
+    if (uid == null || db.auth.currentUser?.id != uid || (pendingCommentText.containsKey(id) || pendingPages.contains('write:$id'))) return;
+    updatePostDetail(() {
+      pendingCommentText[id] = value;
+      expanded.add(id);
+      if (parent != null) expandedReplies.add(parent);
+    });
+    try {
     await quietly('write:$id', () async {
       final row = await db.from('post_comments').insert({'post_id':id,'parent_id':parent,'body':value}).select('id,author_id,parent_id,body,created_at').single();
       if (!mounted || db.auth.currentUser?.id != uid) return;
       updatePostDetail(() {
+        pendingCommentText.remove(id);
         feedComments[id] = [row, ...?feedComments[id]?.where((c) => c['id'] != row['id'])];
         if (uid != null) feedNames[uid] = myName;
         expanded.add(id);
@@ -1100,6 +1114,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       await Future.wait([loadMetrics([p]), loadComments(id)]);
       if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
     });
+    } finally {
+      if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() => pendingCommentText.remove(id));
+    }
   }
   final Set<String> pendingCommentViews = {};
   final Set<String> recordedCommentViews = {};
@@ -1458,13 +1475,14 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
-      if(totalComments != 0) Align(alignment: Alignment.centerLeft, child: TextButton(
+      if(totalComments != 0 || pendingCommentText.containsKey(id)) Align(alignment: Alignment.centerLeft, child: TextButton(
         onPressed: busy ? null : () => toggleComments(id),
         child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat $totalComments komentar'))),
       if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         for (final c in children[null] ?? []) commentRow(p, c, children, highlightedComment: highlightedComment),
+        if (pendingCommentText[id] case final text?) ListTile(dense: true, title: Text(text), subtitle: const Text('Mengirim…')),
         if (moreComments.contains(id)) TextButton(
-          onPressed: busy ? null : () => run(() => loadComments(id, append: true)),
+          onPressed: busy ? null : () => quietly('comments:$id', () async { await loadComments(id, append: true); if (mounted) updatePostDetail(() {}); }),
           child: const Text('Muat komentar berikutnya'),
         ),
         TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
@@ -1743,10 +1761,11 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
 
-  Future<void> refreshPublishedPost(String id, String uid, String sid) async {
+  Future<void> refreshPublishedPost(String id, String uid, String sid, {int? preview}) async {
     final row = await db.from('posts').select(activePostFields).eq('id', id).eq('school_id', sid).single();
     if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
     updatePostDetail(() {
+      if (preview != null) pendingPostText.remove(preview);
       posts = [row, ...posts.where((p) => p['id'] != id)];
       final member = members.where((m) => m['user_id'] == uid && m['school_id'] == sid).firstOrNull;
       if (member != null) feedNames[uid] = member['display_name'].toString();
@@ -1761,6 +1780,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     if (busy || feedSubmitting || uid == null || sid == null || value.text.trim().isEmpty || value.text.length > 2000) return;
     feedSubmitting = true;
+    final preview = ++pendingPostSequence;
+    updatePostDetail(() => pendingPostText[preview] = value.text.trim());
     try {
       final row = await db.from('posts').insert({
         'school_id': sid, 'body': value.text.trim(),
@@ -1774,12 +1795,15 @@ class _OnlineHomeState extends State<OnlineHome> {
         post.clear();
         setState(() => pollOptions = null);
       }
-      await quietly('published:${row['id']}', () => refreshPublishedPost(row['id'] as String, uid, sid));
+      await quietly('published:${row['id']}', () => refreshPublishedPost(row['id'] as String, uid, sid, preview: preview));
     } catch (_) {
       if (mounted && db.auth.currentUser?.id == uid) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Postingan gagal dikirim. Coba lagi.')));
       }
-    } finally { feedSubmitting = false; }
+    } finally {
+      feedSubmitting = false;
+      if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() => pendingPostText.remove(preview));
+    }
   }
 
   bool composerOpen = false;
@@ -2389,7 +2413,7 @@ update(() { sending = true; error = null; });
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       ),
-                      FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : submitFeed, style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
+                      FilledButton(onPressed: busy || feedSubmitting || value.text.trim().isEmpty ? null : submitFeed, style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
                     ])),
                   ])),
                 ]))),
@@ -2551,6 +2575,9 @@ update(() { sending = true; error = null; });
             ],
         ];
           final showFeed = approved && tab == 0 && loadedUser == user.id;
+          if (showFeed) for (final entry in pendingPostText.entries.toList().reversed) {
+            items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
+          }
           final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
             if (showFeed && n.depth == 0 && n.metrics.extentAfter < 500 && !feedError && !busy && !feedLoading && moreFeed) {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });

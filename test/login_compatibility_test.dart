@@ -113,11 +113,12 @@ void main() {
               }]);
             }
             final row = modern ? {...post, 'body': 'Postingan alumni di desktop'} : post;
-            final single = request.url.queryParameters['id'] == 'eq.$postId';
+            final idFilter = request.url.queryParameters['id'];
+            final matching = [...newPhotoPosts, row].where((p) => 'eq.${p['id']}' == idFilter).firstOrNull;
             if (modern && request.url.queryParameters['author_id'] != null) {
               return json(request.url.queryParameters['author_id'] == 'eq.$authorId' ? [row] : []);
             }
-            return json(single ? row : [...newPhotoPosts, row]);
+            return json(idFilter != null ? matching : [...newPhotoPosts, row]);
           case '/rest/v1/reply_notifications':
             if (request.method == 'PATCH') {
               await readReceipt?.future;
@@ -135,6 +136,7 @@ void main() {
                 'id': '40000000-0000-4000-8000-000000000002',
                 'author_id': userId, 'created_at': now.toIso8601String(),
               });
+              if (select.isNotEmpty) return json(comments[1], status: 201);
               return http.Response('', 204, request: request);
             }
             return json(comments);
