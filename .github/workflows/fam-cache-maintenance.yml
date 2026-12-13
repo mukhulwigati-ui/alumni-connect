@@ -25,12 +25,22 @@ jobs:
           set -euo pipefail
           inventory=$(mktemp)
           trap 'rm -f "$inventory"' EXIT
+          # Never prune during a concurrent build. When runners are idle, even
+          # recently accessed caches from old refs can be safely evicted.
+          active=0
+          for status in queued in_progress waiting pending requested; do
+            count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100" --jq '.workflow_runs[] | .id' | awk -v current="$GITHUB_RUN_ID" '$0 != current { n++ } END { print n+0 }')
+            active=$((active + count))
+          done
+          if [ "$active" -gt 0 ]; then
+            echo "Other workflows are active; cache deletion skipped."
+            exit 0
+          fi
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s '.' > "$inventory"
           python3 - "$inventory" <<'PY'
           import json, os, subprocess, sys
-          from datetime import datetime, timezone, timedelta
+          from datetime import datetime
           rows = json.load(open(sys.argv[1]))
-          now = datetime.now(timezone.utc)
           def access(row):
               return datetime.fromisoformat(row['last_accessed_at'].replace('Z', '+00:00'))
           total = sum(row['size_in_bytes'] for row in rows)
@@ -41,7 +51,7 @@ jobs:
               sys.exit(0)
           main = sorted((r for r in rows if r['ref'] == 'refs/heads/main'), key=access, reverse=True)
           protected = {r['id'] for r in main[:2]}
-          candidates = sorted((r for r in rows if r['id'] not in protected and now-access(r) > timedelta(hours=1)), key=lambda r: (r['ref'] == 'refs/heads/main', access(r)))
+          candidates = sorted((r for r in rows if r['id'] not in protected), key=lambda r: (r['ref'] == 'refs/heads/main', access(r)))
           for row in candidates:
               if total <= target:
                   break
@@ -53,6 +63,7 @@ jobs:
                   print(f"Cache {row['id']} could not be deleted.", flush=True)
           print(f'Estimated remaining cache: {total} bytes')
           if total > target:
-              print('Protected or recent caches retained; target not reached.')
+              print('Protected caches retained or deletion failed; target not reached.')
           PY
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s '{remaining_cache_count: length, remaining_cache_bytes: (map(.size_in_bytes) | add // 0)}'
           gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" --jq '{active_caches_size_in_bytes, active_caches_count}'
