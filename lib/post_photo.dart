@@ -37,6 +37,7 @@ class PostPhotoClient {
     ).timeout(const Duration(seconds: 20));
     if (response.statusCode >= 200 && response.statusCode < 300) {
       _cacheBytes -= _cache.remove(id)?.length ?? 0;
+      _cacheExpiry.remove(id);
       _inflight.remove(id);
       await _diskCall('remove', {'id': id, 'token': token});
     }
@@ -54,16 +55,23 @@ class PostPhotoClient {
   }
   static const cacheLimit = 8 * 1024 * 1024;
   static final Map<String, Uint8List> _cache = {};
+  static final Map<String, DateTime> _cacheExpiry = {};
+  static const cacheTtl = Duration(minutes: 10);
   static final Map<String, Future<Uint8List>> _inflight = {};
   static String? _cacheToken;
   static int _cacheBytes = 0;
   static void clearCache() { _clearMemory(); _diskCall('clear'); }
-  static void _clearMemory() { _cache.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
+  static void _clearMemory() { _cache.clear(); _cacheExpiry.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
 
   static Future<Uint8List> get(String id, String token) async {
     if (_cacheToken != token) { _clearMemory(); _cacheToken = token; }
     final cached = _cache.remove(id);
-    if (cached != null) { _cache[id] = cached; return cached; }
+    if (cached != null) {
+      final expiry = _cacheExpiry[id];
+      if (expiry != null && DateTime.now().isBefore(expiry)) { _cache[id] = cached; return cached; }
+      _cacheBytes -= cached.length;
+      _cacheExpiry.remove(id);
+    }
     final pending = _inflight[id];
     if (pending != null) return pending;
     final request = _readOrDownload(id, token);
@@ -72,8 +80,13 @@ class PostPhotoClient {
       final bytes = await request;
       if (_cacheToken == token && identical(_inflight[id], request)) {
         _cache[id] = bytes;
+        _cacheExpiry[id] = DateTime.now().add(cacheTtl);
         _cacheBytes += bytes.length;
-        while (_cacheBytes > cacheLimit && _cache.isNotEmpty) { _cacheBytes -= _cache.remove(_cache.keys.first)!.length; }
+        while (_cacheBytes > cacheLimit && _cache.isNotEmpty) {
+          final oldest = _cache.keys.first;
+          _cacheBytes -= _cache.remove(oldest)!.length;
+          _cacheExpiry.remove(oldest);
+        }
       }
       return bytes;
     } finally {
