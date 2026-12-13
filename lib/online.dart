@@ -144,7 +144,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       'user_id,display_name,graduation_year,city,profession',
       if (own!.containsKey('gender')) 'gender,whatsapp_number',
       if (!legacyBackend) 'mention_handle',
-      if (own!.containsKey('bio')) 'bio,cohort_number',
+      if (own.containsKey('bio')) 'bio,cohort_number',
     ].join(',');
     await openCommunityPage('Alumni', (_) => AlumniProfilePage(
       readProfile: () async {

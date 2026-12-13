@@ -49,14 +49,14 @@ with replaced as (
   update storage.objects set name = name where name like '%/banner' returning 1
 )
 select pg_temp.ok((select count(*) from replaced) = 0, 'peer cannot replace a banner');
-select pg_temp.denied($insert into storage.objects(bucket_id, name)
-  values ('fam-avatars', '20000000-0000-0000-0000-000000000003/banner')$,
+select pg_temp.denied($$insert into storage.objects(bucket_id, name)
+  values ('fam-avatars', '20000000-0000-0000-0000-000000000003/banner')$$,
   'peer cannot upload to another banner path');
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000004';
 select pg_temp.ok(not exists(select 1 from storage.objects where name like '%/banner'),
   'pending members cannot view banners');
-select pg_temp.denied($insert into storage.objects(bucket_id, name)
-  values ('fam-avatars', '20000000-0000-0000-0000-000000000004/banner')$,
+select pg_temp.denied($$insert into storage.objects(bucket_id, name)
+  values ('fam-avatars', '20000000-0000-0000-0000-000000000004/banner')$$,
   'pending account cannot upload its banner');
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
 select pg_temp.ok(not exists(select 1 from storage.objects where name like '%/banner'),
@@ -89,6 +89,18 @@ insert into public.posts(school_id, body, original_post_id)
 values ('7612b62c-9db4-46a8-8fb2-77be080e25d1','My quote','30000000-0000-0000-0000-000000000001');
 select pg_temp.ok((select count(*) from public.posts where original_post_id='30000000-0000-0000-0000-000000000001') = 2,
   'quotes and reposts appear in feed');
+savepoint custom_profile;
+update public.memberships set bio = 'Bio alumni uji', cohort_number = 12, mention_handle = 'custom_alumni'
+where user_id = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok(exists(select 1 from public.memberships where user_id = '20000000-0000-0000-0000-000000000002' and bio = 'Bio alumni uji' and cohort_number = 12 and mention_handle = 'custom_alumni'), 'owner can customize profile');
+select pg_temp.denied($$update public.memberships set mention_handle = 'Invalid Handle' where user_id = '20000000-0000-0000-0000-000000000002'$$, 'invalid username rejected', '23514');
+select pg_temp.denied($$update public.memberships set mention_handle = (select mention_handle from public.memberships where user_id = '20000000-0000-0000-0000-000000000001') where user_id = '20000000-0000-0000-0000-000000000002'$$, 'duplicate username rejected', '23505');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
+insert into public.posts(school_id,body) values ('7612b62c-9db4-46a8-8fb2-77be080e25d1','Halo @custom_alumni!');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select count(*) from public.alumni_mentions) = 1, 'custom username receives mention');
+rollback to savepoint custom_profile;
+release savepoint custom_profile;
 insert into public.posts(school_id, body)
 select school_id, 'Hai @' || mention_handle || '!' from public.memberships
 where user_id='20000000-0000-0000-0000-000000000001';
