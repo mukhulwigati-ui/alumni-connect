@@ -182,14 +182,22 @@ class AlumniProfileHeader extends StatelessWidget {
                   if (editable) Positioned(
                     top: 10,
                     right: 12,
-                    child: IconButton(
-                      tooltip: 'Ganti banner',
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xC0182C25),
-                        foregroundColor: Colors.white,
+                    child: Tooltip(
+                      message: 'Ganti banner',
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: FamUi.primary,
+                          disabledBackgroundColor: const Color(0xFFE8F2ED),
+                          disabledForegroundColor: FamUi.muted,
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: FamUi.controlShape,
+                        ),
+                        onPressed: onBannerEdit,
+                        icon: const Icon(Icons.photo_camera_outlined, size: 19, color: FamUi.primary),
+                        label: const Text('Edit banner', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: onBannerEdit,
-                      icon: const Icon(Icons.add_photo_alternate_outlined),
                     ),
                   ),
                   Positioned(
