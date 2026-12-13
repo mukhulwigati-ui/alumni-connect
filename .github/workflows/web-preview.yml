@@ -27,7 +27,7 @@ jobs:
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
           curl -fsS --retry 3 "$MEDIA_API_URL/media/health" | jq -e '.quota_guard == 2 and .upload_enabled == true'
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # Flutter Action used by PR #8 CI
         with:
           flutter-version: '3.35.7'
           cache: true
