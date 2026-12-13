@@ -88,7 +88,7 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: |
-          set -eu
+          set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,2}$ ]]
           test "$VERSION_CODE" -gt "$(awk -F+ '/^version:/ { print $2 }' pubspec.yaml)"
@@ -107,6 +107,12 @@ jobs:
           trap 'rm -f "$FAM_SIGN_STORE"' EXIT
           printf '%s' "$FAM_SIGN_KEYSTORE" | base64 --decode > "$FAM_SIGN_STORE"
           unset FAM_SIGN_KEYSTORE
+          actual_keystore=$(keytool -exportcert -keystore "$FAM_SIGN_STORE" -alias "$FAM_SIGN_ALIAS" -storepass:env FAM_SIGN_STORE_PASSWORD | sha256sum | awk '{print $1}')
+          if [ "$actual_keystore" != "$expected" ]; then
+            printf 'Keystore certificate mismatch. Expected: %s; actual: %s\n' "$expected" "$actual_keystore"
+            exit 1
+          fi
+          echo "Keystore certificate verified before compilation."
           python3 tool/configure_android.py
           flutter build apk --no-pub --release --split-per-abi --build-number="$VERSION_CODE" --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
           sdk_tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -116,12 +122,20 @@ jobs:
           fi
           for abi in armeabi-v7a arm64-v8a x86_64; do
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            report=$("$sdk_tools" verify --print-certs "$apk")
+            # Explicitly sign the finished, aligned APK with the verified distribution key.
+            # This avoids relying on Flutter's generated Gradle signing defaults.
+            signed="$apk.fam-signed.apk"
+            "$sdk_tools" sign --ks "$FAM_SIGN_STORE" --ks-key-alias "$FAM_SIGN_ALIAS" \
+              --ks-pass env:FAM_SIGN_STORE_PASSWORD --key-pass env:FAM_SIGN_KEY_PASSWORD \
+              --out "$signed" "$apk"
+            report=$("$sdk_tools" verify --verbose --print-certs "$signed")
             cert=$(printf '%s\n' "$report" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' | tr 'A-F' 'a-f')
-            if [ "$cert" != "$expected" ]; then
-              echo "Certificate fingerprint mismatch for $abi."
+            if [ "$cert" != "$expected" ] || ! printf '%s\n' "$report" | grep -Fx 'Number of signers: 1' >/dev/null; then
+              printf 'Certificate verification failed for %s; expected %s, actual %s.\n' "$abi" "$expected" "$cert"
               exit 1
             fi
+            mv "$signed" "$apk"
+            rm -f "$signed.idsig"
             echo "Certificate verified for $abi."
             case "$abi" in
               armeabi-v7a) offset=1000 ;;
