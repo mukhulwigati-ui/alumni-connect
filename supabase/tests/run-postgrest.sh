@@ -43,5 +43,17 @@ done
 python3 supabase/tests/postgrest.py "$base/"
 
 if [[ "${1:-}" == "--media" ]]; then
+  sql <<'SQL'
+insert into vault.decrypted_secrets values
+  ('fam_r2_quota_secret','synthetic-quota-key-32-characters'),
+  ('fam_r2_cleanup_secret','synthetic-cleanup-key-32-characters');
+select fam_private.save_quota_metric('worker_requests', 1, now(), now() + interval '1 day', 'provider');
+select fam_private.save_quota_metric('r2_storage_bytes', 1, now(), null, 'provider');
+select fam_private.save_quota_metric('r2_class_a', 1, now(), now() + interval '1 month', 'estimate');
+select fam_private.save_quota_metric('r2_class_b', 1, now(), now() + interval '1 month', 'estimate');
+update fam_private.r2_cleanup_settings set mode = 'live';
+insert into fam_private.r2_cleanup_batches(id,action,post_ids) values
+  ('40100000-0000-0000-0000-000000000001','delete',array['30100000-0000-0000-0000-000000000005'::uuid]);
+SQL
   ALUMNI_TEST_POSTGREST_URL="$base" node --test cloudflare/media.test.mjs
 fi

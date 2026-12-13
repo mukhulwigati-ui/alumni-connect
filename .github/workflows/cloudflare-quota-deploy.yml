@@ -1,9 +1,11 @@
 name: Deploy FAM media quota guard
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/cloudflare-quota-deploy.yml']
   workflow_dispatch:
+    inputs:
+      release_commit:
+        description: Exact tested commit on main
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -11,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -36,14 +39,32 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
+          FAM_QUOTA_INGEST_SECRET: ${{ secrets.FAM_QUOTA_INGEST_SECRET }}
+          FAM_QUOTA_SUPABASE_URL: ${{ vars.FAM_QUOTA_SUPABASE_URL }}
+          FAM_QUOTA_PUBLISHABLE_KEY: ${{ vars.FAM_QUOTA_PUBLISHABLE_KEY }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
           set -eu
+          test "$RELEASE_COMMIT" = "$GITHUB_SHA"
+          for name in CF_TOKEN CF_ACCOUNT FAM_CF_ANALYTICS_TOKEN FAM_PRODUCTION_DATABASE_URL FAM_QUOTA_INGEST_SECRET; do
+            if [ -z "${!name}" ]; then
+              printf 'Missing production configuration: %s\n' "$name"
+              missing=true
+            fi
+          done
+          test "${missing:-false}" = false
           umask 077
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -D "$work/headers" -o "$work/source"
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o "$work/settings.json"
+          jq -e '.success and any(.result.bindings[]; .name == "MEDIA_BUCKET" and .bucket_name == "fam-media")' "$work/settings.json" >/dev/null
+          python3 tool/prepare_production_quota.py "$work"
+          unset FAM_PRODUCTION_DATABASE_URL FAM_QUOTA_INGEST_SECRET FAM_CF_ANALYTICS_TOKEN
           python3 - "$work" <<'PY'
           import email,email.policy,json,sys
           from pathlib import Path
@@ -70,7 +91,12 @@ jobs:
           assert byname['FIREBASE_SERVICE_ACCOUNT']['type']=='secret_text'
           assert byname['PUSH_WEBHOOK_SECRET']['type']=='secret_text'
           assert all(b['type'] in ('secret_text','plain_text','r2_bucket') for b in bindings)
-          keep=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')} for b in bindings]
+          quota=json.loads((w/'quota-bindings.json').read_text())
+          assert set(quota)=={'MEDIA_QUOTA_SECRET','MEDIA_CLEANUP_SECRET'}
+          replaced=set(quota) | {'MEDIA_CLEANUP_DELETE'}
+          keep=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')} for b in bindings if b['name'] not in replaced]
+          keep.extend({'name':name,'type':'secret_text','text':value} for name,value in quota.items())
+          keep.append({'name':'MEDIA_CLEANUP_DELETE','type':'plain_text','text':'false'})
           (w/'metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':keep,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))
           PY
           cd "$work"
@@ -81,11 +107,16 @@ jobs:
           python3 - <<'PY'
           import json
           def bindings(p):
-              return sorted((b['name'],b['type'],b.get('bucket_name')) for b in json.load(open(p))['result']['bindings'])
-          assert bindings('settings.json')==bindings('after.json')
+              return {b['name']:(b['type'],b.get('bucket_name')) for b in json.load(open(p))['result']['bindings']}
+          before,after=bindings('settings.json'),bindings('after.json')
+          new={'MEDIA_QUOTA_SECRET':('secret_text',None),'MEDIA_CLEANUP_SECRET':('secret_text',None),
+               'MEDIA_CLEANUP_DELETE':('plain_text',None)}
+          assert after==before | new
+          live={b['name']:b for b in json.load(open('after.json'))['result']['bindings']}
+          assert live['MEDIA_CLEANUP_DELETE']['text']=='false'
           PY
           for attempt in $(seq 1 8); do
-            if curl -fsS "https://fam-media-api.mukhulwigati.workers.dev/media/health?check=$(date +%s)" | jq -e '.quota_guard == 1'; then exit 0; fi
+            if curl -fsS "https://fam-media-api.mukhulwigati.workers.dev/media/health?check=$(date +%s)" | jq -e '.quota_guard == 2 and .upload_enabled == true'; then exit 0; fi
             sleep 5
           done
           exit 1

@@ -1,0 +1,1 @@
+revoke all on table net.http_request_queue, net._http_response from public, anon, authenticated; revoke execute on all functions in schema net from public, anon, authenticated; revoke usage on schema net from public, anon, authenticated;

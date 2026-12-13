@@ -1,0 +1,45 @@
+name: Encrypt FAM production database backup
+on:
+  push:
+    branches: [codex/fam-zero-bill-final]
+    paths: ['.github/workflows/fam-production-backup.yml', 'tool/backup_production_database.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fam-production-database-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: (github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main') && vars.FAM_BACKUP_AGE_RECIPIENT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install age
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          install_dir="$RUNNER_TEMP/fam-age-bin"
+          mkdir -p "$install_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz -o "$archive"
+          printf '%s  %s\n' 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$install_dir" --strip-components=1 age/age
+          printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
+      - name: Backup, check recoverability, and encrypt for the owner
+        env:
+          FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
+          FAM_BACKUP_AGE_RECIPIENT: ${{ vars.FAM_BACKUP_AGE_RECIPIENT }}
+        run: python3 tool/backup_production_database.py "$RUNNER_TEMP/fam-encrypted-backup"
+      - name: Upload ciphertext and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: fam-production-encrypted-backup
+          path: |
+            ${{ runner.temp }}/fam-encrypted-backup/fam-production.dump.age
+            ${{ runner.temp }}/fam-encrypted-backup/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3

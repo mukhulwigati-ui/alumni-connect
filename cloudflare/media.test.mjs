@@ -8,6 +8,10 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { withPhotoMedia } from './media-worker.mjs';
 
 const post = '30000000-0000-0000-0000-000000000001';
+const quotaKey = 'synthetic-quota-key-32-characters';
+const cleanupKey = 'synthetic-cleanup-key-32-characters';
+const cleanupBatch = '40100000-0000-0000-0000-000000000001';
+const orphanPost = '30100000-0000-0000-0000-000000000005';
 const secondPost = '30000000-0000-0000-0000-000000000003';
 const postgrest = process.env.ALUMNI_TEST_POSTGREST_URL;
 const key = process.env.ALUMNI_TEST_JWT_KEY;
@@ -45,7 +49,7 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
       const upstream = await fetch(new URL(req.url.replace(/^\/rest\/v1/, ''), postgrest), {
         method: req.method,
         headers: {
-          authorization: req.headers.authorization,
+          ...(req.headers.authorization && { authorization: req.headers.authorization }),
           ...(req.headers['content-type'] && { 'Content-Type': req.headers['content-type'] }),
           ...(req.headers.prefer && { Prefer: req.headers.prefer }),
         },
@@ -72,6 +76,9 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
       SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`,
       SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
       MEDIA_UPLOADS: 'true',
+      MEDIA_QUOTA_SECRET: quotaKey,
+      MEDIA_CLEANUP_SECRET: cleanupKey,
+      MEDIA_CLEANUP_DELETE: 'true',
       MEDIA_ALLOWED_ORIGINS: 'https://example.test',
     },
   };
@@ -145,6 +152,22 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   assert.equal((await request(secondPost, { token: owner, method: 'PUT', body: png })).status, 200);
   assert.deepEqual(Buffer.from(await (await request(secondPost, { token: owner })).arrayBuffer()), png);
 
+  const bucket = await worker.getR2Bucket('MEDIA_BUCKET');
+  await bucket.put(`posts/${orphanPost}/photo`, png);
+  await bucket.put(`profiles/${ids[0]}/banner`, png);
+  const payload = JSON.stringify({ batch: cleanupBatch, action: 'delete', ids: [orphanPost] });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', cleanupKey).update(`fam-r2-cleanup-v2\n${timestamp}\n${payload}`).digest('hex');
+  const cleanup = () => worker.dispatchFetch('http://localhost/media/internal/cleanup', {
+    method: 'POST',
+    headers: { 'X-FAM-Timestamp': timestamp, 'X-FAM-Signature': signature },
+    body: JSON.stringify({ payload }),
+  });
+  assert.equal((await cleanup()).status, 200);
+  assert.equal(await bucket.head(`posts/${orphanPost}/photo`), null);
+  assert.ok(await bucket.head(`profiles/${ids[0]}/banner`));
+  assert.equal((await cleanup()).status, 409);
+
   const disabled = new Miniflare(convertV4MiniflareOptions({ ...options, bindings: { ...options.bindings, MEDIA_UPLOADS: 'false' } }));
   t.after(() => disabled.dispose());
   assert.equal((await (await disabled.dispatchFetch('http://localhost/media/health')).json()).upload_enabled, false);
@@ -162,7 +185,7 @@ test('the adapter preserves legacy FCM and changes only the health capability', 
     },
   });
   const env = {
-    MEDIA_BUCKET: {}, MEDIA_UPLOADS: 'true',
+    MEDIA_BUCKET: {}, MEDIA_UPLOADS: 'true', MEDIA_QUOTA_SECRET: quotaKey,
     SUPABASE_URL: 'https://example.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-only',
   };
   const health = await routed.fetch(new Request('https://example.test/'), env);

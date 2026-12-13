@@ -100,7 +100,29 @@ export function mediaQuotaMode(env) {
 }
 
 export function uploadEnabled(env) {
-  return mediaQuotaMode(env) === 'normal' && env.MEDIA_UPLOADS === 'true' && settings(env) !== null;
+  return mediaQuotaMode(env) === 'normal' && env.MEDIA_UPLOADS === 'true' &&
+    quotaConfigured(env) && settings(env) !== null;
+}
+
+function quotaConfigured(env) {
+  return typeof env.MEDIA_QUOTA_SECRET === 'string' && env.MEDIA_QUOTA_SECRET.length >= 32;
+}
+
+async function reservePhotoQuota(env, db, headers, userId, bytes) {
+  const sentAt = Math.floor(Date.now() / 1000);
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(env.MEDIA_QUOTA_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const proof = await crypto.subtle.sign('HMAC', key,
+    encoder.encode(`fam-r2-quota-v1\n${userId}\n${bytes}\n${sentAt}`));
+  const signature = Array.from(new Uint8Array(proof), byte => byte.toString(16).padStart(2, '0')).join('');
+  const response = await fetch(new URL('/rest/v1/rpc/fam_reserve_r2', db), {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bytes, sent_at: sentAt, signature }),
+  });
+  return response.ok && await response.json() === true;
 }
 
 async function servePhoto(request, env, db, postId) {
@@ -110,6 +132,7 @@ async function servePhoto(request, env, db, postId) {
   const quotaMode = mediaQuotaMode(env);
   if (quotaMode === 'maintenance' || (upload && quotaMode === 'limited')) return error(503, 'media_quota_limited');
   if (upload && env.MEDIA_UPLOADS !== 'true') return error(503, 'uploads_disabled');
+  if (!quotaConfigured(env)) return error(503, 'media_quota_unavailable');
 
   const headers = { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization };
   const userResponse = await fetch(new URL('/auth/v1/user', db), { headers });
@@ -130,6 +153,7 @@ async function servePhoto(request, env, db, postId) {
 
   if (!upload) {
     if (!post.photo_attached) return error(404, 'photo_unavailable');
+    if (!await reservePhotoQuota(env, db, headers, user.id, 0)) return error(503, 'media_quota_limited');
     const photo = await env.MEDIA_BUCKET.get(key);
     if (!photo || !contentTypes.has(photo.httpMetadata?.contentType)) return error(404, 'photo_unavailable');
     return new Response(photo.body, {
@@ -149,6 +173,8 @@ async function servePhoto(request, env, db, postId) {
   const bytes = await readPhoto(request);
   if (bytes === null) return error(413, 'photo_too_large');
   if (!validPhoto(bytes, type)) return error(415, 'invalid_photo');
+
+  if (!await reservePhotoQuota(env, db, headers, user.id, bytes.byteLength)) return error(503, 'media_quota_limited');
 
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     value => value.toString(16).padStart(2, '0')).join('');
@@ -179,42 +205,70 @@ async function servePhoto(request, env, db, postId) {
 const cleanupPath = '/media/internal/cleanup';
 const cleanupId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Only the trusted retention dispatcher can authorize exact post-object keys.
-// Keep disabled until a dedicated secret is provisioned.
+// The dispatcher signs the exact inner JSON string. The DB also issues a one-use claim.
 async function cleanupPhotos(request, env) {
   if (request.method !== 'POST') return error(405, 'method_not_allowed');
-  if (!env.MEDIA_CLEANUP_SECRET || !env.MEDIA_BUCKET) return error(503, 'cleanup_disabled');
+  const db = settings(env);
+  const secret = env.MEDIA_CLEANUP_SECRET;
+  if (!db || !secret || secret.length < 32) return error(503, 'cleanup_disabled');
+
   const timestamp = request.headers.get('X-FAM-Timestamp') ?? '';
   const signature = request.headers.get('X-FAM-Signature') ?? '';
   if (!/^\d{10}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
       !/^[0-9a-f]{64}$/.test(signature)) return error(401, 'cleanup_unauthorized');
+
   const reader = request.body?.getReader();
   if (!reader) return error(400, 'invalid_cleanup');
-  let body = '';
+  let raw = '';
   let size = 0;
-  const decoder = new TextDecoder('utf-8', {fatal:true});
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let payload;
   try {
     while (true) {
-      const {done,value} = await reader.read();
+      const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 8192) { await reader.cancel(); return error(413, 'cleanup_too_large'); }
-      body += decoder.decode(value,{stream:true});
+      if (size > 8192) {
+        await reader.cancel();
+        return error(413, 'cleanup_too_large');
+      }
+      raw += decoder.decode(value, { stream: true });
     }
-    body += decoder.decode();
-  } finally { reader.releaseLock(); }
+    raw += decoder.decode();
+    payload = JSON.parse(raw).payload;
+    if (typeof payload !== 'string') return error(400, 'invalid_cleanup');
+  } catch {
+    return error(400, 'invalid_cleanup');
+  } finally {
+    reader.releaseLock();
+  }
+
   const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw',encoder.encode(env.MEDIA_CLEANUP_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
-  const valid = await crypto.subtle.verify('HMAC',key,Uint8Array.from(signature.match(/../g),x=>parseInt(x,16)),
-    encoder.encode('fam-r2-cleanup-v1\n'+timestamp+'\n'+body));
-  if (!valid) return error(401,'cleanup_unauthorized');
-  let ids;
-  try { ids = JSON.parse(body).ids; } catch { return error(400,'invalid_cleanup'); }
-  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 ||
-      ids.some(id=>typeof id !== 'string' || !cleanupId.test(id))) return error(400,'invalid_cleanup');
-  const keys = [...new Set(ids)].map(id=>'posts/'+id+'/photo');
-  await env.MEDIA_BUCKET.delete(keys);
-  return Response.json({deleted:keys.length});
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['verify', 'sign']);
+  const signatureBytes = Uint8Array.from(signature.match(/../g), value => Number.parseInt(value, 16));
+  const valid = await crypto.subtle.verify('HMAC', key, signatureBytes,
+    encoder.encode(`fam-r2-cleanup-v2\n${timestamp}\n${payload}`));
+  if (!valid) return error(401, 'cleanup_unauthorized');
+
+  let batch, action, ids;
+  try { ({ batch, action, ids } = JSON.parse(payload)); } catch { return error(400, 'invalid_cleanup'); }
+  if (typeof batch !== 'string' || !cleanupId.test(batch) || !['preview', 'delete'].includes(action) ||
+      !Array.isArray(ids) || ids.length < 1 || ids.length > 100 || new Set(ids).size !== ids.length ||
+      ids.some(id => typeof id !== 'string' || !cleanupId.test(id))) return error(400, 'invalid_cleanup');
+  if (action === 'delete' && env.MEDIA_CLEANUP_DELETE !== 'true') return error(503, 'cleanup_dry_run');
+
+  const signedClaim = await crypto.subtle.sign('HMAC', key, encoder.encode(`fam-r2-claim-v2\n${batch}`));
+  const proof = Array.from(new Uint8Array(signedClaim), byte => byte.toString(16).padStart(2, '0')).join('');
+  const claim = await fetch(new URL('/rest/v1/rpc/fam_claim_r2_cleanup', db), {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ batch_id: batch, proof }),
+  });
+  if (!claim.ok) return error(503, 'cleanup_claim_unavailable');
+  if (await claim.json() !== true) return error(409, 'cleanup_claim_denied');
+  if (action === 'delete') await env.MEDIA_BUCKET.delete(ids.map(id => `posts/${id}/photo`));
+  return Response.json({ batch, action, count: ids.length });
 }
 
 export async function handleMedia(request, env) {
@@ -233,7 +287,7 @@ export async function handleMedia(request, env) {
   try {
     const db = settings(env);
     if (path === '/media/health' && request.method === 'GET') {
-      response = Response.json({ upload_enabled: uploadEnabled(env), quota_guard: 1 });
+      response = Response.json({ upload_enabled: uploadEnabled(env), quota_guard: 2 });
     } else if (request.method === 'OPTIONS') {
       headers['Access-Control-Allow-Methods'] = 'GET, PUT, OPTIONS';
       headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
