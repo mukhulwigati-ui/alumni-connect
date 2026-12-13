@@ -483,6 +483,24 @@ class _OnlineHomeState extends State<OnlineHome> {
   Timer? notificationTimer;
   Timer? pushDebounce;
   bool dataSaver = false;
+  int quotaMode = 0;
+  bool quotaChecking = false;
+  Future<void> refreshQuotaMode() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || quotaChecking) return;
+    quotaChecking = true;
+    try {
+      final result = await db.rpc('fam_quota_mode');
+      if (mounted && db.auth.currentUser?.id == uid && result is num) {
+        final mode = result.toInt();
+        if (quotaMode != mode) setState(() => quotaMode = mode);
+      }
+    } on PostgrestException catch (e) {
+      if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) setState(() => quotaMode = 4);
+    } catch (_) {} finally { quotaChecking = false; }
+  }
+  Widget quotaNotice() => Container(padding: const EdgeInsets.all(12), color: const Color(0xFFFFF4D8), child: Text(quotaMode >= 4 ? 'Pemeliharaan sementara. Kapasitas layanan sedang dibatasi.' : quotaMode >= 3 ? 'Kuota hampir habis. Posting dan interaksi baru dibatasi sementara.' : 'Mode hemat kapasitas aktif. Foto dapat dimuat secara manual.'));
+  bool get effectiveDataSaver => dataSaver || quotaMode >= 2;
   DateTime? lastNotificationFetch;
   void schedulePushRefresh() {
     pushDebounce ??= Timer(const Duration(seconds: 3), () {
@@ -708,6 +726,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       await action();
     } on PostgrestException catch (e) {
+      if (e.code == '402' && mounted) setState(() => quotaMode = 4);
       if (mounted) setState(() => message = e.code == '23505' ? 'Data sudah digunakan. Pilih username lain jika sedang mengedit profil.' : 'Operasi gagal. Periksa data dan izin akses.');
     } on StorageException catch (e) {
       if (mounted) setState(() => message = 'Penyimpanan foto: ${e.message}');
@@ -734,6 +753,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     pushDebounce = null;
     lastNotificationFetch = null;
     dataSaver = false;
+    quotaMode = 0;
     notificationTimer?.cancel();
     notificationTimer = null;
     pendingInbox = false;
@@ -795,6 +815,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
     if (loadedUser != null && loadedUser != uid) setState(clearAccount);
+    await refreshQuotaMode();
+    if (quotaMode >= 4) return;
     final [s, m] = await Future.wait([
       db.from('schools').select('id,name').order('name'),
       db.from('memberships').select().eq('user_id', uid),
@@ -834,8 +856,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     unawaited(Push.register());
     notificationTimer ??= Timer.periodic(const Duration(minutes: 2), (_) {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      unawaited(refreshQuotaMode());
+      if (quotaMode >= 4) return;
       final last = lastNotificationFetch;
-      final interval = tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5);
+      final interval = quotaMode >= 2 ? const Duration(minutes: 10) : tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5);
       if (last == null || DateTime.now().difference(last) >= interval) unawaited(loadNotifications());
     });
     await Future.wait([
@@ -1403,7 +1427,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           Text(feedNames[original['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.w700))),
         mentionText(original['body'].toString()),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
-          PostPhoto(id: original['id'] as String, manual: dataSaver, readToken: () => db.auth.currentSession?.accessToken),
+          PostPhoto(id: original['id'] as String, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       ],
     ),
   );
@@ -1503,7 +1527,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
       if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
-        PostPhoto(key: ValueKey(id), id: id, manual: dataSaver, readToken: () => db.auth.currentSession?.accessToken),
+        PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
       if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
@@ -1825,6 +1849,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final value = post.value;
     final uid = db.auth.currentUser?.id;
     final sid = school;
+    if (quotaMode >= 3) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Posting dibatasi sementara untuk menghemat kuota.'))); return; }
     if (busy || feedSubmitting || uid == null || sid == null || value.text.trim().isEmpty || value.text.length > 2000) return;
     feedSubmitting = true;
     final preview = ++pendingPostSequence;
@@ -1880,6 +1905,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> openPostComposer(String uid, String label, {bool fromFeed = false, bool promote = false}) async {
     final sid = school;
+    if (quotaMode >= 3) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Posting dibatasi sementara untuk menghemat kuota.'))); return; }
     if (sid == null || db.auth.currentUser?.id != uid || composerOpen) return;
     composerOpen = true;
     final draft = TextEditingController(text: fromFeed ? post.text : '');
@@ -2417,6 +2443,7 @@ update(() { sending = true; error = null; });
     builder: (context, snapshot) {
       final user = db.auth.currentUser;
       if (user == null) return loginPage(context);
+      if (quotaMode >= 4) return Scaffold(body: SafeArea(child: Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [famLogo(76), const SizedBox(height: 20), const Text('Pemeliharaan sementara', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)), const SizedBox(height: 12), const Text('Untuk menjaga ALUMNI CONNECT tetap gratis, layanan dibatasi sementara. Silakan coba kembali setelah kuota tersedia.', textAlign: TextAlign.center), const SizedBox(height: 20), OutlinedButton(onPressed: quotaChecking ? null : refreshQuotaMode, child: const Text('Periksa kembali')), TextButton(onPressed: () => run(signOut), child: const Text('Keluar'))])))));
       if (loadedUser != user.id && !busy && message.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !busy && loadedUser != user.id) run(load); });
       }
@@ -2496,6 +2523,7 @@ update(() { sending = true; error = null; });
                 }), child: const Text('Ajukan keanggotaan')),
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
+              if (approved && quotaMode >= 2) quotaNotice(),
               if (approved && tab == 0) ...[
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
@@ -2705,7 +2733,7 @@ update(() { sending = true; error = null; });
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
           final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
-            if (showFeed && n.depth == 0 && n.metrics.extentAfter < (dataSaver ? 900 : feedPrefetchDistance) && !feedError && !busy && !feedLoading && moreFeed) {
+            if (showFeed && n.depth == 0 && n.metrics.extentAfter < (effectiveDataSaver ? 900 : feedPrefetchDistance) && !feedError && !busy && !feedLoading && moreFeed) {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
