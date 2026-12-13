@@ -3,6 +3,7 @@ import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart'
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException, MissingPluginException;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
@@ -37,24 +38,33 @@ class PostPhotoClient {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       _cacheBytes -= _cache.remove(id)?.length ?? 0;
       _inflight.remove(id);
+      await _diskCall('remove', {'id': id, 'token': token});
     }
     return response.statusCode;
   }
 
+  static const _disk = MethodChannel('fam/photo-cache');
+  static Future<Uint8List?> _diskCall(String method, [Map<String, Object>? args]) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try { return await _disk.invokeMethod<Uint8List>(method, args); }
+    on MissingPluginException { return null; }
+    on PlatformException { return null; }
+  }
   static const cacheLimit = 8 * 1024 * 1024;
   static final Map<String, Uint8List> _cache = {};
   static final Map<String, Future<Uint8List>> _inflight = {};
   static String? _cacheToken;
   static int _cacheBytes = 0;
-  static void clearCache() { _cache.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
+  static void clearCache() { _clearMemory(); _diskCall('clear'); }
+  static void _clearMemory() { _cache.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
 
   static Future<Uint8List> get(String id, String token) async {
-    if (_cacheToken != token) { clearCache(); _cacheToken = token; }
+    if (_cacheToken != token) { _clearMemory(); _cacheToken = token; }
     final cached = _cache.remove(id);
     if (cached != null) { _cache[id] = cached; return cached; }
     final pending = _inflight[id];
     if (pending != null) return pending;
-    final request = _download(id, token);
+    final request = _readOrDownload(id, token);
     _inflight[id] = request;
     try {
       final bytes = await request;
@@ -67,6 +77,14 @@ class PostPhotoClient {
     } finally {
       if (identical(_inflight[id], request)) _inflight.remove(id);
     }
+  }
+
+  static Future<Uint8List> _readOrDownload(String id, String token) async {
+    final stored = await _diskCall('read', {'id': id, 'token': token});
+    if (stored != null && mime(stored) != null && _cacheToken == token) return stored;
+    final bytes = await _download(id, token);
+    if (_cacheToken == token) await _diskCall('write', {'id': id, 'token': token, 'bytes': bytes});
+    return bytes;
   }
 
   static Future<Uint8List> _download(String id, String token) async {

@@ -17,6 +17,47 @@ import io.flutter.embedding.android.FlutterActivity
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/photo-cache").setMethodCallHandler { call, result ->
+            val folder = java.io.File(cacheDir, "fam-private-photos")
+            val token = call.argument<String>("token") ?: ""
+            val id = call.argument<String>("id") ?: ""
+            try {
+                if (call.method == "clear") {
+                    folder.deleteRecursively()
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                if (token.isEmpty() || !id.matches(Regex("[0-9a-fA-F-]{36}"))) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                val scope = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+                folder.mkdirs()
+                val file = java.io.File(folder, "$scope-$id")
+                val now = System.currentTimeMillis()
+                val ttl = 10 * 60 * 1000L
+                folder.listFiles()?.filter { now - it.lastModified() > ttl || !it.name.startsWith("$scope-") }?.forEach { it.delete() }
+                when (call.method) {
+                    "read" -> result.success(if (file.isFile && file.length() in 1L..2097152L && now - file.lastModified() in 0..ttl) file.readBytes() else null)
+                    "remove" -> { file.delete(); result.success(null) }
+                    "write" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes != null && bytes.size in 1..2097152) {
+                            file.writeBytes(bytes)
+                            val files = folder.listFiles()?.sortedBy { it.lastModified() } ?: emptyList()
+                            var total = files.sumOf { it.length() }
+                            for (item in files) {
+                                if (total <= 16 * 1024 * 1024L) break
+                                val size = item.length()
+                                if (item.delete()) total -= size
+                            }
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) { result.success(null) }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/image").setMethodCallHandler { call, result ->
             if (call.method != "webp") { result.notImplemented(); return@setMethodCallHandler }
             val bytes = call.argument<ByteArray>("bytes")
