@@ -171,3 +171,18 @@ test('the adapter preserves legacy FCM and changes only the health capability', 
   assert.equal(push.status, 202);
   assert.deepEqual(await push.json(), { sent: true });
 });
+
+
+test('media quota switch blocks uploads or all media before upstream calls, preserves push', async () => {
+  const routed = withPhotoMedia({fetch: async () => Response.json({sent:true})});
+  const env = {MEDIA_BUCKET:{}, MEDIA_UPLOADS:'true', SUPABASE_URL:'https://example.invalid', SUPABASE_PUBLISHABLE_KEY:'test-only', MEDIA_QUOTA_MODE:'limited'};
+  const url = 'https://example.test/media/photos/' + post;
+  const req = method => new Request(url, {method, headers:{Authorization:'Bearer test'}});
+  assert.equal((await routed.fetch(req('PUT'),env)).status,503);
+  assert.equal((await (await routed.fetch(new Request('https://example.test/media/health'),env)).json()).upload_enabled,false);
+  env.MEDIA_QUOTA_MODE='maintenance';
+  assert.equal((await routed.fetch(req('GET'),env)).status,503);
+  assert.equal((await routed.fetch(new Request('https://example.test/push/send',{method:'POST'}),env)).status,200);
+  env.MEDIA_QUOTA_MODE='invalid';
+  assert.equal((await routed.fetch(req('GET'),env)).status,503);
+});

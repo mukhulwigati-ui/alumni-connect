@@ -94,14 +94,21 @@ function settings(env) {
   return url;
 }
 
+export function mediaQuotaMode(env) {
+  const value = env.MEDIA_QUOTA_MODE ?? 'normal';
+  return ['normal', 'limited', 'maintenance'].includes(value) ? value : 'maintenance';
+}
+
 export function uploadEnabled(env) {
-  return env.MEDIA_UPLOADS === 'true' && settings(env) !== null;
+  return mediaQuotaMode(env) === 'normal' && env.MEDIA_UPLOADS === 'true' && settings(env) !== null;
 }
 
 async function servePhoto(request, env, db, postId) {
   const upload = request.method === 'PUT';
   const authorization = request.headers.get('Authorization');
   if (!authorization || !/^Bearer \S+$/i.test(authorization)) return error(401, 'sign_in_required');
+  const quotaMode = mediaQuotaMode(env);
+  if (quotaMode === 'maintenance' || (upload && quotaMode === 'limited')) return error(503, 'media_quota_limited');
   if (upload && env.MEDIA_UPLOADS !== 'true') return error(503, 'uploads_disabled');
 
   const headers = { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization };
