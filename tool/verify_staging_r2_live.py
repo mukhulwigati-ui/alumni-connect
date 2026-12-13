@@ -11,8 +11,6 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 import tomllib
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from verify_cloudflare_staging import (
@@ -46,20 +44,31 @@ def wrangler(*args):
         raise RuntimeError(f"{action}: {category}{code}") from None
 
 
-def send(batch, post, secret):
+def send(env, batch, post, secret):
     stamp = str(int(datetime.now(timezone.utc).timestamp()))
     payload = json.dumps({"batch": batch, "action": "delete", "ids": [post]}, separators=(",", ":"))
     signature = hmac.new(
         secret.encode(), f"fam-r2-cleanup-v2\n{stamp}\n{payload}".encode(), hashlib.sha256,
     ).hexdigest()
-    request = Request(ENDPOINT, data=json.dumps({"payload": payload}).encode(), headers={
+    body = json.dumps({"payload": payload}).encode().hex()
+    headers = json.dumps({
         "Content-Type": "application/json", "X-FAM-Timestamp": stamp, "X-FAM-Signature": signature,
-    })
-    try:
-        with urlopen(request, timeout=25) as response:
-            return response.status, json.load(response)
-    except HTTPError as error:
-        return error.code, None
+    }).encode().hex()
+    request_id = int(query(f"""
+        select net.http_post(url := '{ENDPOINT}', timeout_milliseconds := 20000,
+          headers := convert_from(decode('{headers}', 'hex'), 'UTF8')::jsonb,
+          body := convert_from(decode('{body}', 'hex'), 'UTF8')::jsonb);
+    """, env))
+    for _ in range(15):
+        response = query(f"""
+            select json_build_array(status_code,
+              case when pg_input_is_valid(content, 'jsonb') then content::jsonb end)
+            from net._http_response where id = {request_id};
+        """, env)
+        if response:
+            return tuple(json.loads(response))
+        time.sleep(2)
+    raise RuntimeError("No staging pg_net cleanup response")
 
 
 def deploy(directory, object_key, keys):
@@ -150,18 +159,13 @@ def verify(directory, env):
               ('{denied}','delete',array['{active}'::uuid]);
             commit;
         """, env)
-        status = None
-        for _ in range(6):
-            status, _ = send(denied, active, secret)
-            if status == 409:
-                break
-            time.sleep(3)
+        status, _ = send(env, denied, active, secret)
         if status != 409:
             raise RuntimeError(f"Active fixture claim was not denied (HTTP {status})")
-        status, result = send(batch, post, secret)
+        status, result = send(env, batch, post, secret)
         if status != 200 or result != {"batch": batch, "action": "delete", "count": 1}:
             raise RuntimeError(f"Valid staging cleanup failed (HTTP {status})")
-        if send(batch, post, secret)[0] != 409:
+        if send(env, batch, post, secret)[0] != 409:
             raise RuntimeError("Staging cleanup replay was not rejected")
         print("Signed cleanup and replay checks passed.", flush=True)
         returned = directory / "returned.png"
