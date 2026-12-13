@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
 Future<Uint8List?> encodeWebp(Uint8List bytes, int width, int height, int target) async {

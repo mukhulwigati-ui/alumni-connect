@@ -2983,6 +2983,43 @@ class _FamAdminPageState extends State<FamAdminPage> {
   String error = '';
   Map<String, dynamic> stats = {};
   bool statsError = false;
+  Map<String, dynamic> quotaStats = {};
+  bool quotaError = false;
+
+  Future<void> loadQuota() async {
+    try {
+      final result = await db.rpc('fam_quota_dashboard', params: {'sid': widget.sid}) as Map<String, dynamic>;
+      if (mounted) setState(() { quotaStats = result; quotaError = false; });
+    } catch (_) {
+      if (mounted) setState(() { quotaStats = {}; quotaError = true; });
+    }
+  }
+
+  Widget quotaPanel() {
+    final bytes = (quotaStats['database_bytes'] as num?) ?? 0;
+    final ratio = (bytes / 500000000).clamp(0.0, 1.0).toDouble();
+    final mode = (quotaStats['mode'] as num?)?.toInt() ?? 0;
+    final checked = DateTime.tryParse('${quotaStats['checked_at']}')?.toLocal();
+    final status = switch (mode) { 0 => 'Normal', 1 => 'Waspada', 2 => 'Hemat data', 3 => 'Posting dibatasi', _ => 'Pemeliharaan' };
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Quota Guard', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      if (quotaError) const Text('Data kuota belum tersedia. Muat ulang untuk mencoba lagi.')
+      else if (quotaStats.isEmpty) const Text('Memuat kapasitas database...')
+      else ...[
+        Text('Status: $status', style: TextStyle(fontWeight: FontWeight.bold, color: mode >= 3 ? Colors.red : mode >= 1 ? Colors.orange.shade900 : Colors.green.shade800)),
+        const SizedBox(height: 8),
+        Text('Database: ${(bytes / 1000000).toStringAsFixed(2)} MB / 500 MB (${(ratio * 100).toStringAsFixed(1)}%)'),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(value: ratio),
+        const SizedBox(height: 8),
+        if (checked != null) Text('Diperiksa: ${checked.toString().substring(0, 16)}'),
+        if (mode >= 1) const Text('Kapasitas mendekati batas. Periksa dashboard penyedia layanan.'),
+      ],
+      const SizedBox(height: 8),
+      const Text('Hanya kapasitas database; bandwidth, R2, dan Workers belum terukur di sini.'),
+    ])));
+  }
 
   Future<void> loadStats() async {
     try {
@@ -2997,7 +3034,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
   void initState() { super.initState(); refresh(); }
   Future<void> refresh({bool append = false}) async {
     setState(() { loading = true; error = ''; });
-    if (!append) unawaited(loadStats());
+    if (!append) { unawaited(loadStats()); unawaited(loadQuota()); }
     try {
       final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
       final next = (result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
@@ -3031,6 +3068,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
         primary: true,
         padding: const EdgeInsets.all(16),
         children: [
+          quotaPanel(),
+          const SizedBox(height: 16),
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
           if (statsError) const Text('Statistik gagal dimuat. Ketuk muat ulang untuk mencoba lagi.'),
