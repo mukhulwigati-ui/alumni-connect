@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -131,25 +132,45 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
         primary: true,
         padding: const EdgeInsets.all(16),
         children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: Text(widget.agenda ? 'Temukan jadwal silaturahmi dan kegiatan keluarga alumni.' : 'Informasi resmi dari pengurus Forum Alumni Al Muttaqin.', style: const TextStyle(fontSize: 15, color: Color(0xFF68736D))),
-          ),
-          if (widget.isAdmin) Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: loading ? null : () => edit(),
-              icon: const Icon(Icons.add),
-              label: Text('Buat $entry'),
+          if (widget.agenda)
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: FamUi.wash,
+                border: Border.fromBorderSide(FamUi.panelSide),
+                borderRadius: FamUi.panelRadius,
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(Icons.calendar_month_outlined, color: FamUi.primary),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(
+                    'Temukan jadwal silaturahmi dan kegiatan keluarga alumni.',
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: FamUi.muted),
+                  )),
+                ]),
+                if (widget.isAdmin) ...[
+                  const SizedBox(height: 12),
+                  Align(alignment: Alignment.centerRight, child: _createButton()),
+                ],
+              ]),
+            )
+          else ...[
+            const Padding(
+              padding: EdgeInsets.only(bottom: 18),
+              child: Text('Informasi resmi dari pengurus Forum Alumni Al Muttaqin.',
+                style: TextStyle(fontSize: 15, color: Color(0xFF68736D))),
             ),
-          ),
-          if (widget.isAdmin && widget.agenda) const SizedBox(height: 12),
+            if (widget.isAdmin) Align(alignment: Alignment.centerRight, child: _createButton()),
+          ],
           if (widget.agenda)
             SegmentedButton<bool>(
               segments: const [
-                ButtonSegment(value: false, label: Text('Mendatang')),
-                ButtonSegment(value: true, label: Text('Riwayat')),
+                ButtonSegment(value: false, icon: Icon(Icons.event_outlined), label: Text('Mendatang')),
+                ButtonSegment(value: true, icon: Icon(Icons.history), label: Text('Riwayat')),
               ],
+              showSelectedIcon: false,
               selected: {past},
               onSelectionChanged: loading ? null : (selected) {
                 setState(() { past = selected.single; rows = []; more = false; });
@@ -164,51 +185,41 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: const Color(0xFFF3F7F5),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: FamUi.panelRadius,
               ),
               child: Column(children: [
                 Icon(widget.agenda ? Icons.event_outlined : Icons.campaign_outlined, color: const Color(0xFF164D30)),
                 const SizedBox(height: 8),
-                Text(widget.agenda ? 'Belum ada kegiatan dalam daftar ini.' : 'Belum ada pengumuman resmi.',
+                Text(widget.agenda
+                  ? (past ? 'Belum ada kegiatan yang selesai.' : 'Belum ada kegiatan mendatang.')
+                  : 'Belum ada pengumuman resmi.',
                   textAlign: TextAlign.center),
               ]),
             ),
           for (final row in rows)
-            Card(
+            if (widget.agenda)
+              _AgendaCard(row: row, actions: widget.isAdmin ? _entryActions(row) : null)
+            else Card(
               margin: const EdgeInsets.only(bottom: 12),
               elevation: 0,
               color: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: Color(0xFFF0F2F1), width: 0.7),
+                borderRadius: FamUi.panelRadius,
+                side: FamUi.panelSide,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(
-                    widget.agenda ? bulletinDate(context, DateTime.parse(row['starts_at']).toLocal())
-                        : MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(row['created_at']).toLocal()),
+                    MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(row['created_at']).toLocal()),
                     style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 5),
                   Text(row['title'].toString(),
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                  if (widget.agenda) ...[
-                    const SizedBox(height: 6),
-                    if (row['ends_at'] != null)
-                      Text('Selesai ${bulletinDate(context, DateTime.parse(row['ends_at']).toLocal())}'),
-                    Row(children: [
-                      const Icon(Icons.location_on_outlined, size: 17),
-                      const SizedBox(width: 4),
-                      Expanded(child: Text(row['location'].toString())),
-                    ]),
-                  ],
                   const SizedBox(height: 10),
                   SelectableText(row['body'].toString()),
-                  if (widget.isAdmin) Wrap(children: [
-                    TextButton.icon(onPressed: loading ? null : () => edit(row), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit')),
-                    TextButton.icon(onPressed: loading ? null : () => remove(row), icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Hapus')),
-                  ]),
+                  if (widget.isAdmin) _entryActions(row),
                 ]),
               ),
             ),
@@ -217,14 +228,139 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
       ),
     )),
   );
+
+  Widget _createButton() => FilledButton.icon(
+    onPressed: loading ? null : () => edit(),
+    icon: const Icon(Icons.add),
+    label: Text('Buat $entry'),
+  );
+
+  Widget _entryActions(Map<String, dynamic> row) => Wrap(
+    spacing: 8,
+    children: [
+      TextButton.icon(
+        onPressed: loading ? null : () => edit(row),
+        icon: const Icon(Icons.edit_outlined, size: 18),
+        label: const Text('Edit'),
+      ),
+      TextButton.icon(
+        onPressed: loading ? null : () => remove(row),
+        icon: const Icon(Icons.delete_outline, size: 18),
+        label: const Text('Hapus'),
+      ),
+    ],
+  );
 }
 
-String bulletinDate(BuildContext context, DateTime time) {
-  final localizations = MaterialLocalizations.of(context);
-  final date = localizations.formatMediumDate(time);
-  final clock = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time));
-  return '$date · $clock';
+class _AgendaCard extends StatelessWidget {
+  const _AgendaCard({required this.row, this.actions});
+
+  final Map<String, dynamic> row;
+  final Widget? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = DateTime.parse(row['starts_at'] as String).toLocal();
+    final endValue = row['ends_at'] as String?;
+    final end = endValue == null ? null : DateTime.parse(endValue).toLocal();
+    final text = Theme.of(context).textTheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      color: FamUi.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: FamUi.panelRadius,
+        side: FamUi.panelSide,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 56),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                decoration: const BoxDecoration(
+                  color: FamUi.selected,
+                  borderRadius: FamUi.controlRadius,
+                ),
+                child: Column(children: [
+                  Text('${start.day}', style: text.headlineSmall?.copyWith(
+                    color: FamUi.primary, fontWeight: FontWeight.w800, height: 1.05,
+                  )),
+                  const SizedBox(height: 3),
+                  Text(_agendaMonths[start.month - 1].substring(0, 3), style: text.labelMedium?.copyWith(
+                    color: FamUi.primary, fontWeight: FontWeight.w700,
+                  )),
+                ]),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(row['title'].toString(), style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(_agendaDay(start), style: text.bodyMedium?.copyWith(color: FamUi.muted)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          _AgendaDetail(
+            icon: Icons.schedule_outlined,
+            label: _agendaTime(start, end),
+          ),
+          const SizedBox(height: 7),
+          _AgendaDetail(icon: Icons.location_on_outlined, label: row['location'].toString()),
+          const SizedBox(height: 12),
+          SelectableText(row['body'].toString(), style: text.bodyMedium?.copyWith(height: 1.45)),
+          if (actions != null) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            const SizedBox(height: 4),
+            actions!,
+          ],
+        ]),
+      ),
+    );
+  }
 }
+
+class _AgendaDetail extends StatelessWidget {
+  const _AgendaDetail({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 18, color: FamUi.muted),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: TextStyle(color: FamUi.muted))),
+    ],
+  );
+}
+
+const _agendaMonths = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+const _agendaWeekdays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+String _agendaDay(DateTime date) =>
+    '${_agendaWeekdays[date.weekday - 1]}, ${date.day} ${_agendaMonths[date.month - 1]} ${date.year}';
+
+String _agendaTime(DateTime start, DateTime? end) {
+  String clock(DateTime time) =>
+      '${time.hour.toString().padLeft(2, '0')}.${time.minute.toString().padLeft(2, '0')}';
+  final startTime = 'Pukul ${clock(start)}';
+  if (end == null) return startTime;
+  if (DateUtils.isSameDay(start, end)) return '$startTime–${clock(end)}';
+  return '$startTime sampai ${_agendaDay(end)}, pukul ${clock(end)}';
+}
+
+String _agendaDateTime(DateTime time) => '${_agendaDay(time)} · ${_agendaTime(time, null)}';
 
 class _BulletinEditor extends StatefulWidget {
   const _BulletinEditor({required this.row, required this.agenda});
@@ -303,9 +439,9 @@ class _BulletinEditorState extends State<_BulletinEditor> {
           validator: (value) => value!.trim().isEmpty ? 'Lokasi wajib diisi' : null,
           onChanged: (value) => location = value),
         OutlinedButton(onPressed: () => pickDate(end: false),
-          child: Text(startsAt == null ? 'Pilih waktu mulai' : 'Mulai ${bulletinDate(context, startsAt!)}')),
+          child: Text(startsAt == null ? 'Pilih waktu mulai' : 'Mulai ${_agendaDateTime(startsAt!)}')),
         OutlinedButton(onPressed: () => pickDate(end: true),
-          child: Text(endsAt == null ? 'Pilih waktu selesai (opsional)' : 'Selesai ${bulletinDate(context, endsAt!)}')),
+          child: Text(endsAt == null ? 'Pilih waktu selesai (opsional)' : 'Selesai ${_agendaDateTime(endsAt!)}')),
         if (endsAt != null) TextButton(onPressed: () => setState(() => endsAt = null), child: const Text('Hapus waktu selesai')),
         if (dateError != null) Text(dateError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       ],

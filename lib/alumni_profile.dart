@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -127,7 +128,7 @@ class AlumniProfileHeader extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xFF082F26), Color(0xFF126C52), Color(0xFF327961)],
+                        colors: [Color(0xFFE3EFE8), Color(0xFFEEF5F1), Color(0xFFF5F8F6)],
                         begin: Alignment.bottomLeft,
                         end: Alignment.topRight,
                       ),
@@ -180,7 +181,7 @@ class AlumniProfileHeader extends StatelessWidget {
                         ),
                         OutlinedButton(
                           onPressed: onEdit,
-                          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                          style: OutlinedButton.styleFrom(shape: FamUi.controlShape),
                           child: const Text('Edit profil'),
                         ),
                       ],
