@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -16,12 +17,34 @@ from uuid import uuid4
 
 from verify_cloudflare_staging import (
     BUCKET, FIXTURE, PostgresFailure, database_environment, postgres_root_bundle,
-    private_bucket, provision_keys, query, wrangler, WORKER,
+    private_bucket, provision_keys, query, wrangler as run_wrangler, WORKER,
 )
 
 WORKER_NAME = "fam-r2-cleanup-proof-staging"
 ENDPOINT = f"https://{WORKER_NAME}.mukhulwigati.workers.dev/media/internal/cleanup"
 JOB = "fam-r2-cleanup-dispatch"
+
+
+def wrangler(*args):
+    try:
+        run_wrangler(*args)
+    except subprocess.CalledProcessError as error:
+        # Keep credential-bearing stderr private. Only emit known diagnostic categories.
+        details = ((error.stdout or b"") + (error.stderr or b"")).lower()
+        action = " ".join(args[:3] if args[0] == "r2" else args[:1])
+        codes = re.findall(rb"\[code: ([0-9]+)\]", details)
+        code = f", Cloudflare code {codes[0].decode()}" if codes else ""
+        category = next((label for needle, label in (
+            (b"authentication error", "authentication"),
+            (b"permission", "permission"),
+            (b"unknown argument", "unknown argument"),
+            (b"does not exist", "not found"),
+            (b"not found", "not found"),
+            (b"config", "configuration"),
+        ) if needle in details), "command failed")
+        if action == "r2 object get" and category == "not found":
+            raise
+        raise RuntimeError(f"{action}: {category}{code}") from None
 
 
 def send(batch, post, secret):
@@ -84,11 +107,13 @@ def verify(directory, env):
     uploaded = []
     paused = False
     try:
+        print("Deploying the fixture-only staging Worker.", flush=True)
         config = deploy(directory, target, secret)
         for object_key in [target, *protected]:
             wrangler("r2", "object", "put", f"{BUCKET}/{object_key}", "--remote",
                      "--content-type", "image/png", "--file", str(fixture))
             uploaded.append(object_key)
+        print("Uploaded four synthetic staging keys.", flush=True)
         # Pause the only scheduler that invokes retirement before switching the claim
         # gate. No ordinary staging post is added to this test's private batches.
         query(f"""
@@ -135,6 +160,7 @@ def verify(directory, env):
             raise RuntimeError(f"Valid staging cleanup failed (HTTP {status})")
         if send(batch, post, secret)[0] != 409:
             raise RuntimeError("Staging cleanup replay was not rejected")
+        print("Signed cleanup and replay checks passed.", flush=True)
         returned = directory / "returned.png"
         for object_key in protected:
             returned.unlink(missing_ok=True)
