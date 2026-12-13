@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import time
 from urllib.parse import unquote, urlsplit
@@ -151,20 +152,30 @@ def preview_fixture(env, directory):
     print("Verified hosted R2 dry-run. Supabase acknowledged the signed preview and both fixture records remain.", flush=True)
 
 
-def telemetry(secrets):
-    os.environ["FAM_QUOTA_INGEST_SECRET"] = secrets["fam_quota_ingest_secret"]
-    os.environ["FAM_QUOTA_SUPABASE_URL"] = f"https://{PROJECT}.supabase.co"
+def provider_samples():
     os.environ["FAM_CF_ANALYTICS_TOKEN"] = os.environ.get("FAM_CF_ANALYTICS_TOKEN") or os.environ["CLOUDFLARE_API_TOKEN"]
     os.environ["FAM_CF_ACCOUNT"] = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     now = datetime.now(timezone.utc).replace(microsecond=0)
     month = now.replace(day=1, hour=0, minute=0, second=0)
-    for sample in cloudflare(now, month, (month + timedelta(days=32)).replace(day=1)):
+    return now, cloudflare(now, month, (month + timedelta(days=32)).replace(day=1))
+
+
+def telemetry(secrets, env):
+    os.environ["FAM_QUOTA_INGEST_SECRET"] = secrets["fam_quota_ingest_secret"]
+    os.environ["FAM_QUOTA_SUPABASE_URL"] = f"https://{PROJECT}.supabase.co"
+    now, samples = provider_samples()
+    for sample in samples:
         publish(sample, now)
-    print("Published all four Cloudflare observations to staging.", flush=True)
+    if query(f"""
+        select count(*) from fam_private.quota_metrics
+        where metric in ('worker_requests','r2_class_a','r2_class_b','r2_storage_bytes')
+          and observed_at >= '{now.isoformat()}'::timestamptz;
+    """, env) != "4":
+        raise RuntimeError("Staging did not record all four Cloudflare observations")
+    print("All four Cloudflare observations were verified in staging Supabase.", flush=True)
 
 
-def main():
-    env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"])
+def main(analytics_only=False):
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     token = os.environ["CLOUDFLARE_API_TOKEN"]
     if not re.fullmatch(r"[a-f0-9]{32}", account) or not token:
@@ -172,6 +183,15 @@ def main():
     step = "private staging R2 bucket"
     try:
         private_bucket(account, token)
+        print("Cloudflare confirms the staging bucket has no public domains.", flush=True)
+        if analytics_only:
+            step = "read-only Cloudflare observations"
+            _, samples = provider_samples()
+            for metric, amount, _, source in samples:
+                print(f"Read Cloudflare observation {metric} ({source}): {amount}", flush=True)
+            return 0
+        step = "staging database access"
+        env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"])
         step = "staging Vault provisioning"
         secrets = staging_keys(env)
         with TemporaryDirectory() as work:
@@ -193,7 +213,7 @@ def main():
             step = "signed R2 preview"
             preview_fixture(env, directory)
         step = "Cloudflare observations"
-        telemetry(secrets)
+        telemetry(secrets, env)
     except Exception as error:
         print(f"Staging verification failed during {step} ({type(error).__name__}).")
         return 1
@@ -202,6 +222,6 @@ def main():
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(analytics_only=sys.argv[1:] == ["--analytics-only"]))
     except (KeyError, ValueError):
         raise SystemExit("Staging credentials are missing or do not identify the staging project.") from None

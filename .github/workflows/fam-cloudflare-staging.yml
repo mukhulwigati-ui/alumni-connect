@@ -14,6 +14,18 @@ concurrency:
   group: fam-cloudflare-staging
   cancel-in-progress: false
 jobs:
+  cloudflare-read:
+    if: github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query Cloudflare without database access
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN }}
+        run: python3 tool/verify_cloudflare_staging.py --analytics-only
   staging:
     if: github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

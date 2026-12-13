@@ -38,3 +38,18 @@ postingan akun sintetis dan satu objek fixture tetap. Build lulus setelah
 Supabase mencatat hasil preview bertanda tangan, postingan dan objek tetap
 tersedia, serta empat observasi Cloudflare dikirim ke staging. Workflow ini juga
 memeriksa apakah input signing tersedia di runner tanpa menampilkan nilainya.
+
+### APK distribusi
+
+Signing memerlukan `FAM_ANDROID_KEYSTORE_BASE64`, `FAM_ANDROID_STORE_PASSWORD`,
+`FAM_ANDROID_KEY_ALIAS` dan `FAM_ANDROID_KEY_PASSWORD` di GitHub Actions Secrets.
+Simpan fingerprint sertifikat dari APK yang benar-benar digunakan pengguna pada
+variabel `FAM_ANDROID_CERT_SHA256`. APK CI lama diperiksa dengan apksigner dan
+dapat memiliki fingerprint Android Debug yang berbeda antar-run. Satu keystore
+hanya dapat memperbarui APK dengan sertifikat yang kompatibel.
+
+Jalankan **Build Android APK** dengan `signed_release` pada `main`, memakai
+Flutter build number yang lebih tinggi daripada build terpasang. Flutter
+menambahkan offset ABI ke versionCode setiap APK split. Setelah verifikasi
+sertifikat, package, versionCode, dan smoke test emulator lulus, workflow
+menerbitkan GitHub Release dan memverifikasi checksum dari unduhan publik.

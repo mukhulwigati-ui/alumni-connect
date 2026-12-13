@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       version_code:
-        description: Android version code higher than the last published APK
+        description: Flutter build number greater than the installed build number
         type: string
 
 permissions:
@@ -82,7 +82,8 @@ jobs:
         run: |
           set -eu
           test "$GITHUB_REF" = refs/heads/main
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,2}$ ]]
+          test "$VERSION_CODE" -gt "$(awk -F+ '/^version:/ { print $2 }' pubspec.yaml)"
           test -n "$FAM_SIGN_KEYSTORE"
           test -n "$MEDIA_API_URL"
           expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
@@ -101,9 +102,15 @@ jobs:
             apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
             cert=$("$sdk_tools" verify --print-certs "$apk" | awk -F ': ' '/certificate SHA-256 digest:/ { print $2 }')
             test "$cert" = "$expected"
+            case "$abi" in
+              armeabi-v7a) offset=1000 ;;
+              arm64-v8a) offset=2000 ;;
+              x86_64) offset=4000 ;;
+            esac
+            abi_version=$((offset + VERSION_CODE))
             metadata=$("${sdk_tools%/*}/aapt" dump badging "$apk")
             printf '%s\n' "$metadata" | grep -F "package: name='id.alumniconnect.alumni_connect'" |
-              grep -F "versionCode='$VERSION_CODE'" >/dev/null
+              grep -F "versionCode='$abi_version'" >/dev/null
           done
 
       - name: Upload APK
@@ -140,3 +147,43 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 30
+
+  publish-signed-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed_release == true
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: alumni-connect-fam-signed-release
+          path: signed
+      - name: Publish APKs and verify public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -eu
+          tag="android-v$VERSION_CODE"
+          cd signed
+          sha256sum app-*-release.apk > SHA256SUMS
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" app-*-release.apk SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "ALUMNI CONNECT Android build $VERSION_CODE" \
+              --notes "APK bertanda tangan dengan sertifikat distribusi terverifikasi. Commit: $GITHUB_SHA."
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          cd ..
+          mkdir verified
+          cd verified
+          for name in app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk SHA256SUMS; do
+            curl -fLsS --retry 4 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name" -o "$name"
+          done
+          cmp SHA256SUMS ../signed/SHA256SUMS
+          sha256sum --check SHA256SUMS
+          for name in app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk; do
+            printf '[%s](https://github.com/%s/releases/download/%s/%s)\n\n' "$name" "$GITHUB_REPOSITORY" "$tag" "$name"
+          done >> "$GITHUB_STEP_SUMMARY"
