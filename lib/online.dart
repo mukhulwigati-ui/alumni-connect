@@ -27,6 +27,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final name = TextEditingController();
   final post = TextEditingController();
   final year = TextEditingController();
+  final cohort = TextEditingController();
   final city = TextEditingController();
   final profession = TextEditingController();
   String search = '';
@@ -64,7 +65,6 @@ class _OnlineHomeState extends State<OnlineHome> {
   int tab = 0;
   static const famId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
   static const green = Color(0xFF164D30);
-  static const gold = Color(0xFFD4AF37);
   bool busy = false;
   String message = '';
   List<Map<String, dynamic>> schools = [];
@@ -143,6 +143,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       'user_id,display_name,graduation_year,city,profession',
       if (own!.containsKey('gender')) 'gender,whatsapp_number',
       if (!legacyBackend) 'mention_handle',
+      if (own.containsKey('bio')) 'bio,cohort_number',
     ].join(',');
     await openCommunityPage('Alumni', (_) => AlumniProfilePage(
       readProfile: () async {
@@ -153,6 +154,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         return mounted && db.auth.currentUser?.id == viewer ? profile : null;
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
+      banner: profileBanner(target, viewer),
       activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString()),
     ));
   }
@@ -658,6 +660,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     post.dispose();
     postSearchEditor.dispose();
     year.dispose();
+    cohort.dispose();
     city.dispose();
     profession.dispose();
     super.dispose();
@@ -668,6 +671,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     updatePostDetail(() { busy = true; message = ''; });
     try {
       await action();
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => message = e.code == '23505' ? 'Data sudah digunakan. Pilih username lain jika sedang mengedit profil.' : 'Operasi gagal. Periksa data dan izin akses.');
     } on StorageException catch (e) {
       if (mounted) setState(() => message = 'Penyimpanan foto: ${e.message}');
     } on PlatformException catch (e) {
@@ -696,6 +701,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     members = [];
     posts = [];
     directory = [];
+    uploadedBanner = null;
     avatarUrls.clear();
     avatarBytes.clear();
     avatarExpires.clear();
@@ -722,6 +728,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     expandedReplies.clear();
     name.clear();
     year.clear();
+    cohort.clear();
     city.clear();
     profession.clear();
     post.clear();
@@ -1460,6 +1467,67 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  Uint8List? uploadedBanner;
+
+  Widget profileBanner(String owner, String viewer) => AlumniBannerImage(
+    key: ValueKey((owner, viewer)),
+    uploadedBytes: owner == viewer ? uploadedBanner : null,
+    load: () async {
+      if (db.auth.currentUser?.id != viewer) return null;
+      final bytes = await db.storage.from('fam-avatars').download('$owner/banner');
+      return mounted && db.auth.currentUser?.id == viewer ? bytes : null;
+    },
+  );
+
+  bool bannerEditorOpen = false;
+
+  Future<void> editBanner() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || bannerEditorOpen) return;
+    bannerEditorOpen = true;
+    try {
+      final image = await PostPhotoDraft.pick();
+      if (image == null || !mounted || db.auth.currentUser?.id != uid) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pratinjau banner'),
+          scrollable: true,
+          content: SizedBox(
+            width: 540,
+            child: AspectRatio(
+              aspectRatio: 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.memory(image.bytes, fit: BoxFit.cover),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Simpan banner')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || db.auth.currentUser?.id != uid) return;
+      await run(() async {
+        await db.storage.from('fam-avatars').uploadBinary(
+          '$uid/banner', image.bytes,
+          fileOptions: FileOptions(upsert: true, contentType: image.contentType, cacheControl: '0'),
+        );
+        if (!mounted || db.auth.currentUser?.id != uid) return;
+        setState(() => uploadedBanner = image.bytes);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Banner profil tersimpan.')));
+      });
+    } on FormatException catch (error) {
+      if (mounted) setState(() => message = error.message);
+    } on PlatformException catch (_) {
+      if (mounted) setState(() => message = 'Pemilih gambar tidak dapat dibuka.');
+    } finally {
+      bannerEditorOpen = false;
+    }
+  }
+
   Future<void> editProfile() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
@@ -1467,6 +1535,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (uid == null || sid == null || membership == null) return;
     String n = membership['display_name']?.toString() ?? '';
     String y = membership['graduation_year']?.toString() ?? '';
+    String bio = membership['bio']?.toString() ?? '';
+    String handle = membership['mention_handle']?.toString() ?? '';
+    String batch = membership['cohort_number']?.toString() ?? '';
+    final supportsBio = membership.containsKey('bio');
     String c = membership['city']?.toString() ?? '';
     String p = membership['profession']?.toString() ?? '';
     final supportsContact = membership.containsKey('gender') && membership.containsKey('whatsapp_number');
@@ -1478,6 +1550,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       content: SizedBox(width: 440, child: Form(key: key, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextFormField(initialValue: n, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama lengkap'), onChanged: (v) => n = v, validator: (v) => (v ?? '').trim().length < 2 ? 'Masukkan nama lengkap' : null),
         const SizedBox(height: 12),
+        if (supportsBio) ...[
+          TextFormField(initialValue: handle, maxLength: 30, decoration: const InputDecoration(labelText: 'Username', prefixText: '@'), onChanged: (v) => handle = v, validator: (v) => RegExp(r'^[a-z0-9_]{3,30}$').hasMatch((v ?? '').trim().toLowerCase()) ? null : 'Gunakan 3–30 huruf, angka atau garis bawah.'),
+          TextFormField(initialValue: bio, maxLength: 160, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Bio (opsional)'), onChanged: (v) => bio = v),
+          TextFormField(initialValue: batch, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Angkatan ke- (opsional)'), onChanged: (v) => batch = v, validator: (v) { final t = (v ?? '').trim(); final n = int.tryParse(t); return t.isNotEmpty && (n == null || n < 1 || n > 999) ? 'Angkatan tidak valid' : null; }),
+          const SizedBox(height: 12),
+        ],
         TextFormField(initialValue: y, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahun kelulusan'), onChanged: (v) => y = v, validator: (v) { final t = (v ?? '').trim(); final a = int.tryParse(t); return t.isNotEmpty && (a == null || a < 1900 || a > DateTime.now().year) ? 'Tahun kelulusan tidak valid' : null; }),
         const SizedBox(height: 12),
         TextFormField(initialValue: c, maxLength: 100, decoration: const InputDecoration(labelText: 'Kota domisili'), onChanged: (v) => c = v),
@@ -1519,6 +1597,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     await run(() async {
       final updated = await db.from('memberships').update({
         'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim(),
+        if (supportsBio) ...{'bio': bio.trim(), 'mention_handle': handle.trim().toLowerCase(), 'cohort_number': int.tryParse(batch.trim())},
         if (supportsContact) ...{
           'gender': gender.isEmpty ? null : gender,
           'whatsapp_number': normalizeWhatsApp(whatsappNumber),
@@ -1618,6 +1697,24 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
 
+  Future<void> submitFeed() async {
+    final value = post.value;
+    if (busy || value.text.trim().isEmpty || value.text.length > 2000) return;
+    await run(() async {
+                        await db.from('posts').insert({
+                          'school_id': school, 'body': value.text.trim(),
+                          if (pollOptions != null) ...{
+                            'poll_options': pollOptions,
+                            'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
+                          },
+                        });
+                        if (!mounted) return;
+                        post.clear();
+                        setState(() => pollOptions = null);
+                        await load();
+                      });
+  }
+
   bool composerOpen = false;
 
   Future<void> openPostComposer(String uid, String label, {bool fromFeed = false}) async {
@@ -1653,6 +1750,40 @@ class _OnlineHomeState extends State<OnlineHome> {
         builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
           final saved = savedPostId != null;
           final editing = !sending && !picking && !saved;
+          Future<void> submitDraft() async {
+            final value = draft.value;
+            if (sending || picking || (photo == null && value.text.trim().isEmpty) || value.text.length > 2000) return;
+update(() { sending = true; error = null; });
+                              try {
+                                if (db.auth.currentUser?.id != uid || school != sid) {
+                                  throw const FormatException('Sesi berakhir. Silakan masuk kembali.');
+                                }
+                                if (savedPostId == null) {
+                                  final caption = value.text.trim();
+                                  final row = await db.from('posts').insert({
+                                    'school_id': sid,
+                                    'body': caption.isEmpty ? 'Foto' : caption,
+                                    if (options != null) ...{
+                                      'poll_options': options,
+                                      'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
+                                    },
+                                  }).select('id').single();
+                                  savedPostId = row['id'] as String;
+                                }
+                                final attachment = photo;
+                                if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
+                                if (ctx.mounted) Navigator.pop(ctx, true);
+                              } catch (problem) {
+                                if (ctx.mounted) update(() {
+                                  sending = false;
+                                  final detail = problem is FormatException ? problem.message
+                                      : savedPostId != null ? 'Foto belum terunggah. Silakan coba lagi.'
+                                      : 'Postingan gagal dikirim. Silakan coba lagi.';
+                                  error = savedPostId == null ? detail : 'Postingan tersimpan. $detail';
+                                });
+                              }
+                            
+          }
           return PopScope(
             canPop: !sending,
             child: Dialog(
@@ -1674,11 +1805,12 @@ class _OnlineHomeState extends State<OnlineHome> {
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       avatar(label, uid: uid),
                       const SizedBox(width: 12),
-                      Expanded(child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
+                      Expanded(child: CallbackShortcuts(bindings: {const SingleActivator(LogicalKeyboardKey.enter): () { unawaited(submitDraft()); }}, child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
                         minLines: 3, maxLines: 8, maxLength: 2000,
+                        textInputAction: TextInputAction.send, onSubmitted: (_) => unawaited(submitDraft()),
                         decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
                           border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false))),
+                          disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
                     if (photo != null) ...[
                       const SizedBox(height: 8),
@@ -1754,39 +1886,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                               }),
                           ]),
                           FilledButton(
-                            onPressed: sending || picking || (photo == null && value.text.trim().isEmpty) ||
-                                value.text.length > 2000 ? null : () async {
-                              update(() { sending = true; error = null; });
-                              try {
-                                if (db.auth.currentUser?.id != uid || school != sid) {
-                                  throw const FormatException('Sesi berakhir. Silakan masuk kembali.');
-                                }
-                                if (savedPostId == null) {
-                                  final caption = value.text.trim();
-                                  final row = await db.from('posts').insert({
-                                    'school_id': sid,
-                                    'body': caption.isEmpty ? 'Foto' : caption,
-                                    if (options != null) ...{
-                                      'poll_options': options,
-                                      'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
-                                    },
-                                  }).select('id').single();
-                                  savedPostId = row['id'] as String;
-                                }
-                                final attachment = photo;
-                                if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
-                                if (ctx.mounted) Navigator.pop(ctx, true);
-                              } catch (problem) {
-                                if (ctx.mounted) update(() {
-                                  sending = false;
-                                  final detail = problem is FormatException ? problem.message
-                                      : savedPostId != null ? 'Foto belum terunggah. Silakan coba lagi.'
-                                      : 'Postingan gagal dikirim. Silakan coba lagi.';
-                                  error = savedPostId == null ? detail : 'Postingan tersimpan. $detail';
-                                });
-                              }
-                            },
-                            style: FilledButton.styleFrom(shape: FamUi.controlShape),
+                            onPressed: sending || picking || (photo == null && value.text.trim().isEmpty) || value.text.length > 2000 ? null : submitDraft,
+                             style: FilledButton.styleFrom(shape: FamUi.controlShape),
                             child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
                           ),
                         ],
@@ -2135,7 +2236,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       return Scaffold(
         backgroundColor: Colors.white,
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: FamUi.wash, foregroundColor: FamUi.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: FamUi.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: FamUi.wash, foregroundColor: FamUi.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: FamUi.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: FamUi.primary, fontWeight: FontWeight.w600, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
@@ -2172,13 +2273,16 @@ class _OnlineHomeState extends State<OnlineHome> {
               if (school == null) const Text('Belum ada sekolah terdaftar. Hubungi pengelola.'),
               if (school != null && membership == null) ...[
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama alumni')),
-                TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahun kelulusan')),
+                TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahun kelulusan (opsional)')),
+                TextField(controller: cohort, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Angkatan ke- (opsional)')),
                 TextField(controller: city, decoration: const InputDecoration(labelText: 'Kota domisili')),
                 TextField(controller: profession, decoration: const InputDecoration(labelText: 'Profesi')),
                 FilledButton(onPressed: busy ? null : () => run(() async {
                   final y = int.tryParse(year.text.trim());
+                  final b = int.tryParse(cohort.text.trim());
+                  if (cohort.text.trim().isNotEmpty && (b == null || b < 1 || b > 999)) { setState(() => message = 'Angkatan tidak valid.'); return; }
                   if (name.text.trim().length < 2 || (year.text.trim().isNotEmpty && (y == null || y < 1900 || y > 2100))) { setState(() => message = 'Periksa nama dan tahun kelulusan.'); return; }
-                  await db.from('memberships').insert({'school_id': school, 'user_id': user.id, 'display_name': name.text.trim(), 'graduation_year': y, 'city': city.text.trim(), 'profession': profession.text.trim()});
+                  await db.from('memberships').insert({'school_id': school, 'user_id': user.id, 'display_name': name.text.trim(), 'graduation_year': y, if (b != null) 'cohort_number': b, 'city': city.text.trim(), 'profession': profession.text.trim()});
                   await load();
                 }), child: const Text('Ajukan keanggotaan')),
               ],
@@ -2192,7 +2296,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: '')),
+                    CallbackShortcuts(bindings: {const SingleActivator(LogicalKeyboardKey.enter): () { unawaited(submitFeed()); }}, child: TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, textInputAction: TextInputAction.send, onSubmitted: (_) => unawaited(submitFeed()), decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: ''))),
                     if (pollOptions != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -2218,19 +2322,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text('${value.text.length}/2000', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                       ),
-                      FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : () => run(() async {
-                        await db.from('posts').insert({
-                          'school_id': school, 'body': value.text.trim(),
-                          if (pollOptions != null) ...{
-                            'poll_options': pollOptions,
-                            'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
-                          },
-                        });
-                        if (!mounted) return;
-                        post.clear();
-                        setState(() => pollOptions = null);
-                        await load();
-                      }), style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
+                      FilledButton(onPressed: busy || value.text.trim().isEmpty ? null : submitFeed, style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
                     ])),
                   ])),
                 ]))),
@@ -2382,6 +2474,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                   editable: true,
                   showPreferences: !legacyBackend,
                   onEdit: busy ? null : editProfile,
+                  banner: profileBanner(user.id, user.id),
+                  onBannerEdit: busy ? null : editBanner,
                   onAvatarEdit: busy ? null : () => run(uploadAvatar),
                   onPreferences: busy ? null : openMemberPreferences,
                 ),

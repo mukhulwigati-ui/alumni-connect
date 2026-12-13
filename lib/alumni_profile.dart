@@ -1,4 +1,6 @@
 import 'fam_theme.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -55,7 +57,9 @@ class AlumniProfileDetails extends StatelessWidget {
     final profession = profile['profession']?.toString().trim() ?? '';
     final details = <(IconData, String)>[
       if (profile['graduation_year'] != null)
-        (Icons.school_outlined, 'Angkatan ${profile['graduation_year']}'),
+        (Icons.school_outlined, 'Lulus ${profile['graduation_year']}'),
+      if (profile['cohort_number'] != null)
+        (Icons.groups_outlined, 'Angkatan ke-${profile['cohort_number']}'),
       if (city.isNotEmpty) (Icons.location_on_outlined, city),
       if (profession.isNotEmpty) (Icons.work_outline, profession),
       if (gender != null) (Icons.person_outline, gender),
@@ -85,6 +89,35 @@ class AlumniProfileDetails extends StatelessWidget {
   }
 }
 
+class AlumniBannerImage extends StatefulWidget {
+  const AlumniBannerImage({super.key, required this.load, this.uploadedBytes});
+
+  final Future<Uint8List?> Function() load;
+  final Uint8List? uploadedBytes;
+
+  @override
+  State<AlumniBannerImage> createState() => _AlumniBannerImageState();
+}
+
+class _AlumniBannerImageState extends State<AlumniBannerImage> {
+  late final Future<Uint8List?> image = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: image,
+    builder: (context, snapshot) {
+      final bytes = widget.uploadedBytes ?? snapshot.data;
+      if (bytes == null || bytes.isEmpty) return const SizedBox.expand();
+      return Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        semanticLabel: 'Banner profil',
+        errorBuilder: (context, error, stack) => const SizedBox.expand(),
+      );
+    },
+  );
+}
+
 class AlumniProfileHeader extends StatelessWidget {
   const AlumniProfileHeader({
     super.key,
@@ -92,6 +125,8 @@ class AlumniProfileHeader extends StatelessWidget {
     required this.avatar,
     this.onEdit,
     this.onAvatarEdit,
+    this.banner,
+    this.onBannerEdit,
     this.onPreferences,
     this.email,
     this.editable = false,
@@ -102,6 +137,8 @@ class AlumniProfileHeader extends StatelessWidget {
   final Widget avatar;
   final VoidCallback? onEdit;
   final VoidCallback? onAvatarEdit;
+  final Widget? banner;
+  final VoidCallback? onBannerEdit;
   final VoidCallback? onPreferences;
   final String? email;
   final bool editable;
@@ -128,18 +165,31 @@ class AlumniProfileHeader extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xFFE3EFE8), Color(0xFFEEF5F1), Color(0xFFF5F8F6)],
+                        colors: [Color(0xFF124C39), Color(0xFF287C58), Color(0xFF83B99A)],
                         begin: Alignment.bottomLeft,
                         end: Alignment.topRight,
                       ),
                     ),
-                    child: Opacity(
-                      opacity: 0.72,
-                      child: Image.asset(
-                        'assets/images/fam_logo.png',
-                        height: coverHeight - 36,
-                        excludeFromSemantics: true,
+                    child: CustomPaint(
+                      painter: const _IslamicCoverPattern(),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  if (banner != null) Positioned(
+                    top: 0, left: 0, right: 0, height: coverHeight,
+                    child: banner!,
+                  ),
+                  if (editable) Positioned(
+                    top: 10,
+                    right: 12,
+                    child: IconButton(
+                      tooltip: 'Ganti banner',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xC0182C25),
+                        foregroundColor: Colors.white,
                       ),
+                      onPressed: onBannerEdit,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
                     ),
                   ),
                   Positioned(
@@ -202,6 +252,10 @@ class AlumniProfileHeader extends StatelessWidget {
                     style: const TextStyle(color: Color(0xFF53665D)),
                   ),
                   const SizedBox(height: 10),
+                  if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) ...[
+                    Text(profile['bio'].toString()),
+                    const SizedBox(height: 10),
+                  ],
                   const Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF164D30))),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -225,11 +279,13 @@ class AlumniProfilePage extends StatefulWidget {
     required this.readProfile,
     required this.avatarBuilder,
     this.activity,
+    this.banner,
   });
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
   final Widget Function(Map<String, dynamic> profile)? activity;
+  final Widget? banner;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -275,6 +331,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                         children: [
                           AlumniProfileHeader(
                             profile: row,
+                            banner: widget.banner,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
                           ),
                           if (widget.activity != null) widget.activity!(row),
@@ -399,4 +456,29 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
       ],
     ),
   );
+}
+
+class _IslamicCoverPattern extends CustomPainter {
+  const _IslamicCoverPattern();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0x38FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (double x = 12; x < size.width + 30; x += 42) {
+      for (double y = 8; y < size.height + 30; y += 42) {
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
+        canvas.rotate(0.7853981633974483);
+        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
+        canvas.restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _IslamicCoverPattern oldDelegate) => false;
 }

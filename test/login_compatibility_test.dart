@@ -26,6 +26,10 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var modern = false;
+  final bannerUploads = <http.Request>[];
+  final bannerImage = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIklEQVR4nGMU8zVgoA1gopG5o0aPGj1q9KjRo0aPGk1TowGpXAC7GckZogAAAABJRU5ErkJggg==',
+  );
   final newPhotoPosts = <Map<String, dynamic>>[];
   String? readAt;
   Completer<void>? readReceipt;
@@ -160,6 +164,17 @@ void main() {
           case '/rest/v1/rpc/fam_pending':
           case '/rest/v1/rpc/fam_reports_pending':
             return json([]);
+          case '/storage/v1/object/fam-avatars/$userId/banner':
+            if (request.method == 'POST') {
+              bannerUploads.add(request);
+              return json({'Key': 'fam-avatars/$userId/banner'}, status: 201);
+            }
+            if (bannerUploads.isNotEmpty) {
+              return http.Response.bytes(bannerImage, 200, request: request);
+            }
+            return json({'message': 'Object not found'}, status: 404);
+          case '/storage/v1/object/fam-avatars/$authorId/banner':
+            return http.Response.bytes(bannerImage, 200, request: request);
           case '/storage/v1/object/sign/fam-avatars':
             return json([]);
           default:
@@ -410,6 +425,41 @@ void main() {
     expectThreeColumns();
     expect(find.text('Statistik komunitas'), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('profile owner can preview and replace their private banner', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    final oldPicker = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = _FlyerPicker(bannerImage);
+    addTearDown(() {
+      ImagePickerPlatform.instance = oldPicker;
+      bannerUploads.clear();
+    });
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    final bannerButton = find.byTooltip('Ganti banner');
+    await tester.tap(bannerButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Pratinjau banner'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan banner'));
+    await tester.pumpAndSettle();
+    expect(bannerUploads, hasLength(1));
+    expect(bannerUploads.single.headers['x-upsert'], 'true');
+    expect(find.bySemanticsLabel('Banner profil'), findsOneWidget);
+    await tester.tap(bannerButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Batal'));
+    await tester.pumpAndSettle();
+    expect(bannerUploads, hasLength(1));
+    expect(find.bySemanticsLabel('Banner profil'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
