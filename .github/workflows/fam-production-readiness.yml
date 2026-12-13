@@ -1,0 +1,51 @@
+name: FAM production readiness
+on:
+  push:
+    branches: [codex/fam-zero-bill-final]
+    paths: ['.github/workflows/fam-production-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/codex/fam-zero-bill-final'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify production configuration without changing data
+        env:
+          FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
+          FAM_QUOTA_INGEST_SECRET: ${{ secrets.FAM_QUOTA_INGEST_SECRET }}
+          FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          FAM_CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import sys, os
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from datetime import datetime, timedelta, timezone
+          sys.path.insert(0, 'tool')
+          from verify_cloudflare_staging import database_environment, postgres_root_bundle, query, PostgresFailure
+          from collect_quota import cloudflare
+          try:
+              assert len(os.environ['FAM_QUOTA_INGEST_SECRET']) >= 32
+              with TemporaryDirectory() as temp:
+                  env = database_environment(os.environ['FAM_PRODUCTION_DATABASE_URL'], postgres_root_bundle(Path(temp)), project='wkcqdolvkggokbpiyelc')
+                  assert query('begin read only; select 1; rollback;', env) == '1'
+                  print('Production PostgreSQL verified with TLS and read-only transaction.')
+                  print('Existing guard schema: ' + query("select coalesce(to_regclass('fam_private.quota_metrics')::text, 'not installed');", env))
+              now = datetime.now(timezone.utc)
+              month = now.replace(day=1,hour=0,minute=0,second=0)
+              samples = list(cloudflare(now,month,(month+timedelta(days=32)).replace(day=1)))
+              assert len(samples) == 4
+              print('Four production Cloudflare metrics verified; no data published.')
+          except PostgresFailure as error:
+              print(str(error))
+              sys.exit(1)
+          except Exception as error:
+              print('Production preflight failed: ' + type(error).__name__)
+              sys.exit(1)
+          PY
