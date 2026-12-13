@@ -481,6 +481,18 @@ class _OnlineHomeState extends State<OnlineHome> {
 
 
   Timer? notificationTimer;
+  Timer? pushDebounce;
+  bool dataSaver = false;
+  DateTime? lastNotificationFetch;
+  void schedulePushRefresh() {
+    pushDebounce ??= Timer(const Duration(seconds: 3), () {
+      pushDebounce = null;
+      if (mounted) unawaited(loadNotifications());
+    });
+  }
+  void toggleDataSaver() {
+    setState(() => dataSaver = !dataSaver);
+  }
   List<Map<String,dynamic>> notifications = [];
   List<Map<String,dynamic>> mentionNotifications = [];
   String? notificationUser;
@@ -502,7 +514,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }.toList();
       final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',ids);
       if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
+      setState(() { lastNotificationFetch = DateTime.now(); notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
   final postDetailChanges = ValueNotifier<int>(0);
@@ -665,13 +677,14 @@ class _OnlineHomeState extends State<OnlineHome> {
         unawaited(loadNotifications());
       }
     });
-    pushForeground = Push.foreground.listen((_) => unawaited(loadNotifications()));
+    pushForeground = Push.foreground.listen((_) => schedulePushRefresh());
   }
 
   @override
   void dispose() {
     pushTap?.cancel();
     pushForeground?.cancel();
+    pushDebounce?.cancel();
     notificationTimer?.cancel();
     viewTimer?.cancel();
     commentViewTimer?.cancel();
@@ -717,6 +730,10 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   void clearAccount() {
     notificationPost = null;
+    pushDebounce?.cancel();
+    pushDebounce = null;
+    lastNotificationFetch = null;
+    dataSaver = false;
     notificationTimer?.cancel();
     notificationTimer = null;
     pendingInbox = false;
@@ -815,8 +832,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() => tab = 3);
     }
     unawaited(Push.register());
-    notificationTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(loadNotifications());
+    notificationTimer ??= Timer.periodic(const Duration(minutes: 2), (_) {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      final last = lastNotificationFetch;
+      final interval = tab == 3 ? const Duration(minutes: 2) : const Duration(minutes: 5);
+      if (last == null || DateTime.now().difference(last) >= interval) unawaited(loadNotifications());
     });
     await Future.wait([
       checkAdmin(next, uid),
@@ -1142,7 +1162,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
     if (recordedCommentViews.contains(id) || !pendingCommentViews.add(id)) return;
     if (commentViewTimer?.isActive != true) {
-      commentViewTimer = Timer(const Duration(milliseconds: 600), flushCommentViews);
+      commentViewTimer = Timer(const Duration(seconds: 5), flushCommentViews);
     }
   }
 
@@ -1164,7 +1184,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       // Older backends may not expose this RPC yet.
     }
     if (mounted && pendingCommentViews.isNotEmpty && commentViewTimer?.isActive != true) {
-      commentViewTimer = Timer(const Duration(milliseconds: 600), flushCommentViews);
+      commentViewTimer = Timer(const Duration(seconds: 5), flushCommentViews);
     }
   }
 
@@ -1383,7 +1403,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           Text(feedNames[original['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.w700))),
         mentionText(original['body'].toString()),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
-          PostPhoto(id: original['id'] as String, readToken: () => db.auth.currentSession?.accessToken),
+          PostPhoto(id: original['id'] as String, manual: dataSaver, readToken: () => db.auth.currentSession?.accessToken),
       ],
     ),
   );
@@ -1416,7 +1436,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
     if (recordedViews.contains(id) || !pendingViews.add(id)) return;
     if (viewTimer?.isActive != true) {
-      viewTimer = Timer(const Duration(milliseconds: 600), flushViews);
+      viewTimer = Timer(const Duration(seconds: 5), flushViews);
     }
   }
 
@@ -1438,7 +1458,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       // The next visible impression retries without interrupting the feed.
     }
     if (mounted && pendingViews.isNotEmpty && viewTimer?.isActive != true) {
-      viewTimer = Timer(const Duration(milliseconds: 600), flushViews);
+      viewTimer = Timer(const Duration(seconds: 5), flushViews);
     }
   }
 
@@ -1483,7 +1503,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
       if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
-        PostPhoto(key: ValueKey(id), id: id, readToken: () => db.auth.currentSession?.accessToken),
+        PostPhoto(key: ValueKey(id), id: id, manual: dataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
       if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
@@ -2169,12 +2189,14 @@ update(() { sending = true; error = null; });
                       position: PopupMenuPosition.under,
                       constraints: BoxConstraints.tightFor(width: constraints.maxWidth - 28),
                       onSelected: (value) {
-                        if (value == 'bulletin') { openBulletin(); }
+                        if (value == 'data-saver') { toggleDataSaver(); }
+                        else if (value == 'bulletin') { openBulletin(); }
                         else if (value == 'agenda') { openBulletin(agenda: true); }
                         else if (value == 'admin') { openAdmin(); }
                         else { returnToCommunityTab(int.parse(value)); }
                       },
                       itemBuilder: (_) => [
+                        PopupMenuItem(value: 'data-saver', child: Text(dataSaver ? 'Matikan mode hemat data' : 'Aktifkan mode hemat data')),
                         for (final (index, item) in tabs.indexed)
                           if (!visible.contains(index))
                             PopupMenuItem(value: '$index', child: Text(item.$2)),
@@ -2432,12 +2454,14 @@ update(() { sending = true; error = null; });
                 case 'profile': selectTab(2); break;
                 case 'saved': selectTab(4); break;
                  case 'umkm': selectTab(6); break;
+                 case 'data-saver': toggleDataSaver(); break;
                 case 'logout': run(signOut); break;
               }
             },
             itemBuilder: (_) => [
               if (approved) const PopupMenuItem(value: 'profile', child: ListTile(leading: Icon(Icons.person_outline), title: Text('Profil saya'))),
-              if (approved) const PopupMenuItem(value: 'umkm', child: ListTile(leading: Icon(Icons.storefront_outlined), title: Text('UMKM Alumni'))),
+              if (approved) PopupMenuItem(value: 'data-saver', child: ListTile(leading: const Icon(Icons.data_saver_on), title: Text(dataSaver ? 'Matikan mode hemat data' : 'Aktifkan mode hemat data'))),
+               if (approved) const PopupMenuItem(value: 'umkm', child: ListTile(leading: Icon(Icons.storefront_outlined), title: Text('UMKM Alumni'))),
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
@@ -2681,7 +2705,7 @@ update(() { sending = true; error = null; });
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
           final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
-            if (showFeed && n.depth == 0 && n.metrics.extentAfter < feedPrefetchDistance && !feedError && !busy && !feedLoading && moreFeed) {
+            if (showFeed && n.depth == 0 && n.metrics.extentAfter < (dataSaver ? 900 : feedPrefetchDistance) && !feedError && !busy && !feedLoading && moreFeed) {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;

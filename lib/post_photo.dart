@@ -90,9 +90,9 @@ class PostPhotoDraft {
   static Future<PostPhotoDraft?> pick() async {
     final file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1920,
-      maxHeight: 1920,
-      imageQuality: 87,
+      maxWidth: 1440,
+      maxHeight: 1440,
+      imageQuality: 76,
     );
     if (file == null) return null;
     if (await file.length() > PostPhotoClient.maxBytes) {
@@ -109,16 +109,19 @@ class PostPhotoDraft {
 }
 
 class PostPhoto extends StatefulWidget {
-  const PostPhoto({super.key, required this.id, required this.readToken});
+  const PostPhoto({super.key, required this.id, required this.readToken, this.manual = false});
   final String id;
   final String? Function() readToken;
+  final bool manual;
 
   @override
   State<PostPhoto> createState() => _PostPhotoState();
 }
 
 class _PostPhotoState extends State<PostPhoto> {
-  late Future<Uint8List> photo = load();
+  Future<Uint8List>? photo;
+  @override
+  void initState() { super.initState(); if (!widget.manual) photo = load(); }
 
   Future<Uint8List> load() async {
     final token = widget.readToken();
@@ -129,11 +132,13 @@ class _PostPhotoState extends State<PostPhoto> {
   @override
   void didUpdateWidget(covariant PostPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id != widget.id) photo = load();
+    if (oldWidget.id != widget.id) photo = widget.manual ? null : load();
+    else if (oldWidget.manual && !widget.manual && photo == null) photo = load();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+  Widget build(BuildContext context) => photo == null ? OutlinedButton.icon(
+    onPressed: () => setState(() => photo = load()), icon: const Icon(Icons.image_outlined), label: const Text('Tampilkan foto')) : FutureBuilder<Uint8List>(
     future: photo,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
