@@ -51,8 +51,15 @@ hanya dapat memperbarui APK dengan sertifikat yang kompatibel.
 Jalankan **Build Android APK** dengan `signed_release` pada `main`, memakai
 Flutter build number yang lebih tinggi daripada build terpasang. Flutter
 menambahkan offset ABI ke versionCode setiap APK split. Setelah verifikasi
-sertifikat, package, versionCode, dan smoke test emulator lulus, workflow
-menerbitkan GitHub Release dan memverifikasi checksum dari unduhan publik.
+sertifikat, package, versionCode, dan smoke test emulator lulus, unduh artefak
+kandidat bertanda tangan dan uji APK tersebut pada HP fisik terkunci. Dari akun
+alumni lain, kirim balasan dan mention, lalu konfirmasi notifikasi muncul
+sebelum layar dibuka dan ketuk notifikasi untuk memeriksa tab Notifikasi.
+
+Setelah lulus, jalankan ulang workflow tanpa `signed_release`, isi
+`publish_candidate_run` dengan ID run kandidat tersebut, lalu aktifkan
+`physical_fcm_verified`. Workflow memverifikasi commit, fingerprint, dan
+SHA-256 kandidat sebelum menerbitkan APK yang sama dan memeriksa unduhan publik.
 
 ### Provisioning quota produksi
 

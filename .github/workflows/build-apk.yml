@@ -7,18 +7,26 @@ on:
   workflow_dispatch:
     inputs:
       signed_release:
-        description: Sign with the existing FAM distribution key
+        description: Build a signed FAM candidate without publishing a release
         type: boolean
         default: false
       version_code:
         description: Flutter build number greater than the installed build number
         type: string
+      publish_candidate_run:
+        description: Successful signed candidate workflow run ID to publish
+        type: string
+      physical_fcm_verified:
+        description: This signed candidate received FCM on a locked physical Android device
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: inputs.publish_candidate_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -35,7 +43,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # Flutter Action used by PR #8 CI
         with:
           channel: stable
           flutter-version: '3.35.7'
@@ -84,7 +92,12 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,2}$ ]]
           test "$VERSION_CODE" -gt "$(awk -F+ '/^version:/ { print $2 }' pubspec.yaml)"
-          test -n "$FAM_SIGN_KEYSTORE"
+          for name in FAM_SIGN_KEYSTORE FAM_SIGN_STORE_PASSWORD FAM_SIGN_ALIAS FAM_SIGN_KEY_PASSWORD EXPECTED_SHA256; do
+            if [ -z "${!name}" ]; then
+              printf 'Missing signing configuration: %s\n' "$name"
+              exit 1
+            fi
+          done
           test -n "$MEDIA_API_URL"
           expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
           [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
@@ -112,6 +125,10 @@ jobs:
             printf '%s\n' "$metadata" | grep -F "package: name='id.alumniconnect.alumni_connect'" |
               grep -F "versionCode='$abi_version'" >/dev/null
           done
+          cd build/app/outputs/flutter-apk
+          sha256sum app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk > SHA256SUMS
+          jq -n --arg commit "$GITHUB_SHA" --arg cert "$expected" --arg version "$VERSION_CODE" \
+            '{commit:$commit, certificate_sha256:$cert, version_code:$version}' > candidate.json
 
       - name: Upload APK
         if: inputs.signed_release != true
@@ -144,36 +161,65 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: alumni-connect-fam-signed-release
-          path: build/app/outputs/flutter-apk/app-*-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-*-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS
+            build/app/outputs/flutter-apk/candidate.json
           if-no-files-found: error
           retention-days: 30
 
   publish-signed-release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed_release == true
-    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_candidate_run != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     steps:
+      - name: Verify signed candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.publish_candidate_run }}
+          FCM_VERIFIED: ${{ inputs.physical_fcm_verified }}
+          BUILD_REQUESTED: ${{ inputs.signed_release }}
+        run: |
+          set -eu
+          if [ "$FCM_VERIFIED" != true ] || [ "$BUILD_REQUESTED" = true ]; then
+            printf '%s\n' 'Publish requires a separate run after physical FCM verification.'
+            exit 1
+          fi
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e \
+            --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/build-apk.yml" and .event == "workflow_dispatch"
+            and .head_branch == "main" and .head_sha == $sha and .conclusion == "success"
+            and .head_repository.full_name == $repo' >/dev/null
       - uses: actions/download-artifact@v4
         with:
           name: alumni-connect-fam-signed-release
           path: signed
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.publish_candidate_run }}
       - name: Publish APKs and verify public downloads
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          EXPECTED_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
         run: |
           set -eu
-          tag="android-v$VERSION_CODE"
           cd signed
-          sha256sum app-*-release.apk > SHA256SUMS
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          jq -e --arg commit "$GITHUB_SHA" --arg cert "$expected" \
+            '.commit == $commit and .certificate_sha256 == $cert' candidate.json >/dev/null
+          version=$(jq -er '.version_code' candidate.json)
+          [[ "$version" =~ ^[1-9][0-9]{0,2}$ ]]
+          sha256sum app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk | cmp - SHA256SUMS
+          tag="android-v$version"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" app-*-release.apk SHA256SUMS \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "ALUMNI CONNECT Android build $VERSION_CODE" \
-              --notes "APK bertanda tangan dengan sertifikat distribusi terverifikasi. Commit: $GITHUB_SHA."
+              --title "ALUMNI CONNECT Android build $version" \
+              --notes "APK bertanda tangan dan telah lulus uji FCM pada HP fisik terkunci. Commit: $GITHUB_SHA."
           fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
           cd ..
