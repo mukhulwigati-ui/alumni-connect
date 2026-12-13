@@ -3222,8 +3222,27 @@ class _FamAdminPageState extends State<FamAdminPage> {
         primary: true,
         padding: const EdgeInsets.all(16),
         children: [
-          quotaPanel(),
           if (!widget.quotaOnly) ...[
+          const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          if (loading) const LinearProgressIndicator(),
+          if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (!loading && error.isEmpty && rows.isEmpty) const Text('Tidak ada pendaftaran menunggu.'),
+          for (final row in rows) Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(row['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                Text([row['graduation_year'], row['city'], row['profession']].where((v) => v != null).join(' • ')),
+                const SizedBox(height: 12),
+                Wrap(spacing: 12, children: [
+                  FilledButton(onPressed: loading ? null : () => decide(row, 'approved'), child: const Text('Setujui')),
+                  OutlinedButton(onPressed: loading ? null : () => decide(row, 'rejected'), child: const Text('Tolak')),
+                ]),
+              ]),
+            ),
+          ),
+          if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
           const SizedBox(height: 16),
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
@@ -3279,27 +3298,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
             const Divider(height: 1, color: Color(0xFFF0F2F1)),
           ],
           const SizedBox(height: 22),
-          const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          if (loading) const LinearProgressIndicator(),
-          if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          if (!loading && error.isEmpty && rows.isEmpty) const Text('Tidak ada pendaftaran menunggu.'),
-          for (final row in rows) Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(row['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                Text([row['graduation_year'], row['city'], row['profession']].where((v) => v != null).join(' • ')),
-                const SizedBox(height: 12),
-                Wrap(spacing: 12, children: [
-                  FilledButton(onPressed: loading ? null : () => decide(row, 'approved'), child: const Text('Setujui')),
-                  OutlinedButton(onPressed: loading ? null : () => decide(row, 'rejected'), child: const Text('Tolak')),
-                ]),
-              ]),
-            ),
-          ),
-          if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
           ],
+          quotaPanel(),
         ],
       ),
     )),
