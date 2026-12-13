@@ -258,8 +258,8 @@ def main(analytics_only=False):
                      "--secrets-file", str(binding_file))
             step = "signed R2 preview"
             preview_fixture(env, directory)
-        step = "Cloudflare observations"
-        telemetry(secrets, env)
+            step = "Cloudflare observations"
+            telemetry(secrets, env)
     except PostgresFailure as error:
         print(f"Staging verification failed during {step}. {error}.")
         return 1
