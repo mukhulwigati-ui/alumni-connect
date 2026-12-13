@@ -92,7 +92,7 @@ def main():
     os.umask(0o077)
     try:
         recipient = os.environ["FAM_BACKUP_AGE_RECIPIENT"].strip()
-        if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
+        if not re.fullmatch(r"(?:age1[0-9a-z]{58}|age1pq1[0-9a-z]{1000,3000})", recipient):
             raise ValueError("An owner-controlled age public key is required")
         with TemporaryDirectory() as directory:
             work = Path(directory)

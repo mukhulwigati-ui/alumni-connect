@@ -48,7 +48,7 @@ Endpoint pengukuran dan klaim batch di skema publik berjalan dengan hak pemanggi
 
 ## Backup produksi sebelum cutover
 
-- Atur variabel repositori `FAM_BACKUP_AGE_RECIPIENT` ke kunci publik age yang dimiliki pengelola. Kunci privat tetap disimpan oleh pengelola. Workflow **Encrypt FAM production database backup** memakai koneksi produksi yang sudah disimpan di GitHub Secrets.
+- Atur variabel repositori `FAM_BACKUP_AGE_RECIPIENT` ke kunci publik age yang dimiliki pengelola. Workflow mendukung `age1` dan `age1pq1`. Kunci privat tetap disimpan oleh pengelola. Workflow **Encrypt FAM production database backup** memakai koneksi produksi yang sudah disimpan di GitHub Secrets.
 - Workflow memakai transaksi hanya-baca untuk arsip logis skema aplikasi `public`, `auth`, `storage`, dan `fam_private`. Arsip dibaca ulang seluruhnya, kemudian tabel `public.schools` dipulihkan ke instans PostgreSQL sementara tanpa jaringan. Vault, kunci platform, dan isi objek R2 atau Supabase Storage dikelola dan dipulihkan terpisah.
 - Unduh artefak terenkripsi dalam tiga hari, jalankan `sha256sum -c SHA256SUMS`, dan simpan ciphertext dalam penyimpanan privat. Uji dekripsi secara lokal dengan `age --decrypt --identity fam-backup-key.txt --output fam-production.dump fam-production.dump.age`, lalu gunakan `pg_restore --list fam-production.dump`. Simpan atau hapus salinan hasil dekripsi di perangkat privat.
 - Pastikan pemilik bisa mendekripsi snapshot sebelum mengubah produksi. Verifikasi lokal tabel sampel tidak menggantikan simulasi pemulihan lengkap pada proyek Supabase terpisah.

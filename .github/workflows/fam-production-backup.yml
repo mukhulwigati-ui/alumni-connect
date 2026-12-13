@@ -20,8 +20,15 @@ jobs:
           persist-credentials: false
       - name: Install age
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq age
+          set -eu
+          archive="$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          install_dir="$RUNNER_TEMP/fam-age-bin"
+          mkdir -p "$install_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz -o "$archive"
+          printf '%s  %s\n' 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$install_dir" --strip-components=1 age/age
+          printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
       - name: Backup, check recoverability, and encrypt for the owner
         env:
           FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
