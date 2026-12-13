@@ -165,18 +165,14 @@ class AlumniProfileHeader extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xFFE3EFE8), Color(0xFFEEF5F1), Color(0xFFF5F8F6)],
+                        colors: [Color(0xFF124C39), Color(0xFF287C58), Color(0xFF83B99A)],
                         begin: Alignment.bottomLeft,
                         end: Alignment.topRight,
                       ),
                     ),
-                    child: Opacity(
-                      opacity: 0.72,
-                      child: Image.asset(
-                        'assets/images/fam_logo.png',
-                        height: coverHeight - 36,
-                        excludeFromSemantics: true,
-                      ),
+                    child: CustomPaint(
+                      painter: const _IslamicCoverPattern(),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                   if (banner != null) Positioned(
@@ -460,4 +456,29 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
       ],
     ),
   );
+}
+
+class _IslamicCoverPattern extends CustomPainter {
+  const _IslamicCoverPattern();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0x38FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (double x = 12; x < size.width + 30; x += 42) {
+      for (double y = 8; y < size.height + 30; y += 42) {
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
+        canvas.rotate(0.7853981633974483);
+        canvas.drawRect(const Rect.fromLTWH(-12, -12, 24, 24), paint);
+        canvas.restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _IslamicCoverPattern oldDelegate) => false;
 }
