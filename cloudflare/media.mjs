@@ -187,7 +187,7 @@ export async function handleMedia(request, env) {
   try {
     const db = settings(env);
     if (path === '/media/health' && request.method === 'GET') {
-      response = Response.json({ upload_enabled: uploadEnabled(env) });
+      response = Response.json({ upload_enabled: uploadEnabled(env), quota_guard: 1 });
     } else if (request.method === 'OPTIONS') {
       headers['Access-Control-Allow-Methods'] = 'GET, PUT, OPTIONS';
       headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';

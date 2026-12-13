@@ -1,0 +1,90 @@
+name: Deploy FAM media quota guard
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cloudflare-quota-deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fam-worker-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test quota guard without production access
+        run: |
+          node --check cloudflare/media.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {handleMedia} from './cloudflare/media.mjs';
+          const env={MEDIA_BUCKET:{},SUPABASE_URL:'https://example.invalid',SUPABASE_PUBLISHABLE_KEY:'test',MEDIA_UPLOADS:'true',MEDIA_QUOTA_MODE:'maintenance'};
+          const url='https://example.test/media/photos/30000000-0000-0000-0000-000000000001';
+          assert.equal((await handleMedia(new Request(url,{headers:{Authorization:'Bearer test'}}),env)).status,503);
+          env.MEDIA_QUOTA_MODE='limited';
+          assert.equal((await handleMedia(new Request(url,{method:'PUT',headers:{Authorization:'Bearer test'}}),env)).status,503);
+          assert.equal((await (await handleMedia(new Request('https://example.test/media/health'),env)).json()).upload_enabled,false);
+          JS
+      - name: Replace only the existing media module and preserve bindings
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/fam-media-api"
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base" -D "$work/headers" -o "$work/source"
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o "$work/settings.json"
+          python3 - "$work" <<'PY'
+          import email,email.policy,json,sys
+          from pathlib import Path
+          w=Path(sys.argv[1])
+          ct=[x.split(':',1)[1].strip() for x in (w/'headers').read_text().splitlines() if x.lower().startswith('content-type:')][-1]
+          assert ct.startswith('multipart/')
+          msg=email.message_from_bytes(('Content-Type: '+ct+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+(w/'source').read_bytes(),policy=email.policy.default)
+          modules={}
+          for p in msg.iter_parts():
+              name=p.get_param('name',header='content-disposition') or p.get_filename() or p.get('Content-ID','').strip('<>')
+              assert name not in modules
+              modules[name]=p.get_payload(decode=True)
+          assert set(modules)=={'worker.mjs','legacy-worker.mjs','media-worker.mjs','media.mjs'}, 'Unexpected production module layout; no deployment made'
+          assert b'/push/send' in modules['legacy-worker.mjs']
+          assert b'handleMedia' in modules['media.mjs']
+          for name,code in modules.items():
+              (w/name).write_bytes(Path('cloudflare/media.mjs').read_bytes() if name=='media.mjs' else code)
+          s=json.loads((w/'settings.json').read_text())
+          assert s['success']
+          s=s['result']
+          bindings=s['bindings']
+          byname={b['name']:b for b in bindings}
+          assert byname['MEDIA_BUCKET']['bucket_name']=='fam-media'
+          assert byname['FIREBASE_SERVICE_ACCOUNT']['type']=='secret_text'
+          assert byname['PUSH_WEBHOOK_SECRET']['type']=='secret_text'
+          assert all(b['type'] in ('secret_text','plain_text','r2_bucket') for b in bindings)
+          keep=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else {k:v for k,v in b.items() if k in ('name','type','text','bucket_name')} for b in bindings]
+          (w/'metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':keep,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))
+          PY
+          cd "$work"
+          for module in *.mjs; do node --check "$module"; done
+          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" "$base" -o result.json
+          jq -e '.success == true' result.json
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
+          python3 - <<'PY'
+          import json
+          def bindings(p):
+              return sorted((b['name'],b['type'],b.get('bucket_name')) for b in json.load(open(p))['result']['bindings'])
+          assert bindings('settings.json')==bindings('after.json')
+          PY
+          for attempt in $(seq 1 8); do
+            if curl -fsS "https://fam-media-api.mukhulwigati.workers.dev/media/health?check=$(date +%s)" | jq -e '.quota_guard == 1'; then exit 0; fi
+            sleep 5
+          done
+          exit 1
