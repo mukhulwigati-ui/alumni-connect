@@ -175,8 +175,54 @@ async function servePhoto(request, env, db, postId) {
   return Response.json({ attached: true, created: stored !== null }, { status: stored ? 201 : 200 });
 }
 
+
+const cleanupPath = '/media/internal/cleanup';
+const cleanupId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Only the trusted retention dispatcher can authorize exact post-object keys.
+// Keep disabled until a dedicated secret is provisioned.
+async function cleanupPhotos(request, env) {
+  if (request.method !== 'POST') return error(405, 'method_not_allowed');
+  if (!env.MEDIA_CLEANUP_SECRET || !env.MEDIA_BUCKET) return error(503, 'cleanup_disabled');
+  const timestamp = request.headers.get('X-FAM-Timestamp') ?? '';
+  const signature = request.headers.get('X-FAM-Signature') ?? '';
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
+      !/^[0-9a-f]{64}$/.test(signature)) return error(401, 'cleanup_unauthorized');
+  const reader = request.body?.getReader();
+  if (!reader) return error(400, 'invalid_cleanup');
+  let body = '';
+  let size = 0;
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 8192) { await reader.cancel(); return error(413, 'cleanup_too_large'); }
+      body += decoder.decode(value,{stream:true});
+    }
+    body += decoder.decode();
+  } finally { reader.releaseLock(); }
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw',encoder.encode(env.MEDIA_CLEANUP_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  const valid = await crypto.subtle.verify('HMAC',key,Uint8Array.from(signature.match(/../g),x=>parseInt(x,16)),
+    encoder.encode('fam-r2-cleanup-v1\n'+timestamp+'\n'+body));
+  if (!valid) return error(401,'cleanup_unauthorized');
+  let ids;
+  try { ids = JSON.parse(body).ids; } catch { return error(400,'invalid_cleanup'); }
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 ||
+      ids.some(id=>typeof id !== 'string' || !cleanupId.test(id))) return error(400,'invalid_cleanup');
+  const keys = [...new Set(ids)].map(id=>'posts/'+id+'/photo');
+  await env.MEDIA_BUCKET.delete(keys);
+  return Response.json({deleted:keys.length});
+}
+
 export async function handleMedia(request, env) {
   const path = new URL(request.url).pathname;
+  if (path === cleanupPath) {
+    try { const response = await cleanupPhotos(request, env); response.headers.set('Cache-Control','no-store'); return response; }
+    catch { return error(503,'cleanup_failed'); }
+  }
   if (path !== '/media/health' && !path.startsWith('/media/photos/')) return null;
   const origin = request.headers.get('Origin');
   const origins = (env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim());
