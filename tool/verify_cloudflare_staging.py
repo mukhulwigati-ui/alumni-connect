@@ -47,11 +47,43 @@ def database_environment(uri):
     }
 
 
+def postgres_failure(stderr):
+    details = (stderr or "").lower()
+    if any(pattern in details for pattern in (
+        "certificate verify failed", "certificate chain", "root certificate",
+        "does not match host name",
+    )):
+        return "PostgreSQL TLS certificate verification failed"
+    if any(pattern in details for pattern in (
+        "network is unreachable", "connection timed out", "timeout expired",
+        "could not translate host name", "connection refused",
+    )):
+        return "PostgreSQL endpoint is unreachable; use the Supabase Session pooler on port 5432"
+    if any(pattern in details for pattern in (
+        "password authentication failed", "tenant or user not found",
+        "authentication credentials are invalid", "no password supplied",
+    )):
+        return "Supabase rejected the PostgreSQL connection credentials"
+    if "permission denied" in details:
+        return "PostgreSQL role lacks access required for staging Vault or retention"
+    if "dry-run mode" in details:
+        return "Database cleanup is not in dry-run mode"
+    if "does not exist" in details:
+        return "PostgreSQL schema or function required for staging verification is missing"
+    return "PostgreSQL command failed; connection details and SQL output were suppressed"
+
+
+class PostgresFailure(RuntimeError):
+    """A classified PostgreSQL error safe to emit in a public Actions log."""
+
+
 def query(sql, env):
     result = subprocess.run(
         ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"], input=sql, text=True,
-        env=env, capture_output=True, check=True, timeout=45,
+        env=env, capture_output=True, timeout=45,
     )
+    if result.returncode:
+        raise PostgresFailure(postgres_failure(result.stderr))
     return result.stdout.strip()
 
 
@@ -192,6 +224,8 @@ def main(analytics_only=False):
             return 0
         step = "staging database access"
         env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"])
+        query("select 1;", env)
+        print("Connected to staging PostgreSQL with verified TLS.", flush=True)
         step = "staging Vault provisioning"
         secrets = staging_keys(env)
         with TemporaryDirectory() as work:
@@ -214,6 +248,9 @@ def main(analytics_only=False):
             preview_fixture(env, directory)
         step = "Cloudflare observations"
         telemetry(secrets, env)
+    except PostgresFailure as error:
+        print(f"Staging verification failed during {step}. {error}.")
+        return 1
     except Exception as error:
         print(f"Staging verification failed during {step} ({type(error).__name__}).")
         return 1
