@@ -1,4 +1,3 @@
-import 'fam_theme.dart';
 import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart';
 import 'dart:typed_data';
 
@@ -176,23 +175,62 @@ class _PostPhotoState extends State<PostPhoto> {
         );
       }
       if (!snapshot.hasData) {
-        return const AspectRatio(aspectRatio: 2, child: ColoredBox(color: Color(0xFFF3F5F4)));
+        return const AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Color(0xFFF3F5F4)));
       }
       return Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: ClipRRect(
-          borderRadius: FamUi.panelRadius,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 420),
-            child: Image.memory(
-              snapshot.data!,
-              fit: BoxFit.contain,
-              semanticLabel: 'Foto postingan',
-              errorBuilder: (_, error, stack) => const Text('Foto tidak dapat ditampilkan'),
-            ),
-          ),
-        ),
+        child: PostPhotoPreview(bytes: snapshot.data!),
       );
     },
+  );
+}
+
+class PostPhotoPreview extends StatelessWidget {
+  const PostPhotoPreview({super.key, required this.bytes});
+  final Uint8List bytes;
+
+  Future<void> openPhoto(BuildContext context) => showDialog<void>(
+    context: context,
+    barrierColor: Colors.black87,
+    builder: (context) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(child: Stack(children: [
+        Positioned.fill(child: InteractiveViewer(
+          minScale: 1,
+          maxScale: 4,
+          child: Center(child: Image.memory(bytes, fit: BoxFit.contain,
+            semanticLabel: 'Foto postingan utuh',
+            errorBuilder: (_, error, stack) => const Text('Foto tidak dapat ditampilkan', style: TextStyle(color: Colors.white)),
+          )),
+        )),
+        Positioned(top: 8, right: 8, child: IconButton(
+          tooltip: 'Tutup foto',
+          color: Colors.white,
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.of(context).pop(),
+        )),
+      ])),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(10),
+    child: AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Material(
+        color: const Color(0xFFF3F5F4),
+        child: InkWell(
+          onTap: () => openPhoto(context),
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+            semanticLabel: 'Foto postingan. Ketuk untuk melihat utuh.',
+            errorBuilder: (_, error, stack) => const Center(child: Text('Foto tidak dapat ditampilkan')),
+          ),
+        ),
+      ),
+    ),
   );
 }
