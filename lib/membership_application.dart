@@ -23,9 +23,12 @@ class MembershipApplication extends StatefulWidget {
 }
 
 class _MembershipApplicationState extends State<MembershipApplication> {
-  static const green = Color(0xFF07543D);
-  static const muted = Color(0xFF53675E);
-  static const border = Color(0xFFDDE8E2);
+  static const green = Color(0xFF146049);
+  static const muted = Color(0xFF53645D);
+  static const border = Color(0xFFE6ECE8);
+  static const controlRadius = BorderRadius.all(Radius.circular(8));
+  static const controlShape = RoundedRectangleBorder(borderRadius: controlRadius);
+  static const controlSide = BorderSide(color: Color(0xFFD9E3DD), width: 0.8);
 
   final form = GlobalKey<FormState>();
   String name = '';
@@ -36,11 +39,12 @@ class _MembershipApplicationState extends State<MembershipApplication> {
   InputDecoration fieldLabel(String title) => InputDecoration(
     labelText: title,
     filled: true,
-    fillColor: const Color(0xFFF8FAF9),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: border),
+    fillColor: const Color(0xFFF5F8F6),
+    border: const OutlineInputBorder(borderRadius: controlRadius, borderSide: controlSide),
+    enabledBorder: const OutlineInputBorder(borderRadius: controlRadius, borderSide: controlSide),
+    focusedBorder: const OutlineInputBorder(
+      borderRadius: controlRadius,
+      borderSide: BorderSide(color: Color(0xFF679080)),
     ),
   );
 
@@ -111,7 +115,7 @@ class _MembershipApplicationState extends State<MembershipApplication> {
         const SizedBox(height: 20),
         FilledButton.icon(
           onPressed: widget.busy ? null : submit,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: green),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: green, shape: controlShape),
           icon: const Icon(Icons.arrow_forward_rounded, size: 19),
           label: Text(widget.busy ? 'Mengirim pengajuan…' : 'Ajukan keanggotaan'),
         ),
@@ -153,7 +157,7 @@ class _MembershipApplicationState extends State<MembershipApplication> {
                 padding: EdgeInsets.all(constraints.maxWidth >= 520 ? 28 : 20),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: border),
                   boxShadow: const [BoxShadow(color: Color(0x0B12402B), blurRadius: 22, offset: Offset(0, 8))],
                 ),
@@ -167,7 +171,7 @@ class _MembershipApplicationState extends State<MembershipApplication> {
                         height: 48,
                         decoration: BoxDecoration(
                           color: const Color(0xFFE6F2EB),
-                          borderRadius: BorderRadius.circular(15),
+                          borderRadius: controlRadius,
                         ),
                         child: Icon(icon, color: green, size: 24),
                       ),
@@ -194,7 +198,7 @@ class _MembershipApplicationState extends State<MembershipApplication> {
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF3F7F5),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: controlRadius,
                           ),
                           child: Row(children: [
                             const Icon(Icons.person_outline, size: 20, color: green),
@@ -207,7 +211,8 @@ class _MembershipApplicationState extends State<MembershipApplication> {
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(46),
                           foregroundColor: green,
-                          side: const BorderSide(color: border),
+                          side: controlSide,
+                          shape: controlShape,
                         ),
                         icon: const Icon(Icons.refresh_rounded, size: 20),
                         label: Text(widget.busy ? 'Memeriksa status…' : 'Periksa status'),
