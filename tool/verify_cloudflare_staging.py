@@ -24,7 +24,7 @@ FIXTURE = base64.b64decode(
 WRANGLER = ("npx", "--yes", "wrangler@4.173.1")
 
 
-def database_environment(uri):
+def database_environment(uri, root_certificate="/etc/ssl/certs/ca-certificates.crt"):
     db = urlsplit(uri)
     direct = db.hostname == f"db.{PROJECT}.supabase.co" and db.username == "postgres"
     pooler = re.fullmatch(r"[a-z0-9.-]+\.pooler\.supabase\.com", db.hostname or "") and (
@@ -42,16 +42,17 @@ def database_environment(uri):
         "PGPASSWORD": unquote(db.password),
         "PGDATABASE": "postgres",
         "PGSSLMODE": "verify-full",
-        "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt",
+        "PGSSLROOTCERT": str(root_certificate),
         "PGCONNECT_TIMEOUT": "15",
     }
 
 
 def postgres_failure(stderr):
     details = (stderr or "").lower()
+    if "does not match host name" in details:
+        return "PostgreSQL certificate hostname does not match the configured Supabase endpoint"
     if any(pattern in details for pattern in (
         "certificate verify failed", "certificate chain", "root certificate",
-        "does not match host name",
     )):
         return "PostgreSQL TLS certificate verification failed"
     if any(pattern in details for pattern in (
@@ -223,13 +224,18 @@ def main(analytics_only=False):
                 print(f"Read Cloudflare observation {metric} ({source}): {amount}", flush=True)
             return 0
         step = "staging database access"
-        env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"])
-        query("select 1;", env)
-        print("Connected to staging PostgreSQL with verified TLS.", flush=True)
-        step = "staging Vault provisioning"
-        secrets = staging_keys(env)
         with TemporaryDirectory() as work:
             directory = Path(work)
+            root_certificate = directory / "postgres-roots.pem"
+            root_certificate.write_bytes(
+                Path("/etc/ssl/certs/ca-certificates.crt").read_bytes() + b"\n"
+                + (Path(__file__).parent / "certs" / "supabase-root-2021.pem").read_bytes()
+            )
+            env = database_environment(os.environ["FAM_STAGING_DATABASE_URL"], root_certificate)
+            query("select 1;", env)
+            print("Connected to staging PostgreSQL with verified TLS.", flush=True)
+            step = "staging Vault provisioning"
+            secrets = staging_keys(env)
             binding_file = directory / "worker.json"
             binding_file.write_text(json.dumps({
                 "MEDIA_CLEANUP_SECRET": secrets["fam_r2_cleanup_secret"],
