@@ -66,6 +66,20 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const famId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
   static const green = Color(0xFF164D30);
   bool busy = false;
+  bool feedSubmitting = false;
+  final Set<String> pendingLikes = {};
+  final Set<String> pendingCommentLoads = {};
+  final Set<String> pendingPages = {};
+
+  Future<void> quietly(String key, Future<void> Function() action) async {
+    if (!pendingPages.add(key)) return;
+    final uid = db.auth.currentUser?.id;
+    try { await action(); } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memuat atau menyimpan. Coba lagi.')));
+      }
+    } finally { pendingPages.remove(key); }
+  }
   String message = '';
   List<Map<String, dynamic>> schools = [];
   List<Map<String, dynamic>> members = [];
@@ -380,8 +394,8 @@ class _OnlineHomeState extends State<OnlineHome> {
       tab = value;
       if (value == 5) { exploreMode = 0; activePostSearch = ''; }
     });
-    if (value == 4) run(() => loadSaved());
-    if (value == 5 && !legacyBackend) run(loadTrending);
+    if (value == 4) unawaited(quietly('saved', () => loadSaved()));
+    if (value == 5 && !legacyBackend) unawaited(quietly('trending', loadTrending));
   }
 
   Future<void> loadTrending() async {
@@ -410,7 +424,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               postSearchEditor.text = postSearch;
               returnToCommunity();
               setState(() => tab = 5);
-              run(() => searchPosts());
+              unawaited(quietly('search', () => searchPosts()));
             },
           ),
       ]),
@@ -913,7 +927,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       savedIds.removeAll(ids);
       for (final row in result) {
         final id = row['post_id'] as String;
-        feedMetrics[id] = row;
+        feedMetrics[id] = pendingLikes.contains(id) ? {...row, 'liked': feedMetrics[id]?['liked'], 'likes': feedMetrics[id]?['likes']} : row;
         if (row['bookmarked'] == true) savedIds.add(id);
       }
     });
@@ -979,26 +993,48 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (expanded.contains(id)) {
       updatePostDetail(() => expanded.remove(id));
     } else {
-      await run(() async {
-        await loadComments(id);
-        if (mounted) setState(() => expanded.add(id));
-      });
+      updatePostDetail(() => expanded.add(id));
+      if (!pendingCommentLoads.add(id)) return;
+      try {
+        await quietly('comments:$id', () async {
+          await loadComments(id);
+          if (mounted) updatePostDetail(() {});
+        });
+      } finally { pendingCommentLoads.remove(id); }
     }
   }
 
   Future<void> toggleLike(Map<String, dynamic> p) async {
     final id = p['id'] as String;
-    final uid = db.auth.currentUser!.id;
-    if (feedMetrics[id]?['liked'] == true) {
-      await db.from('post_likes').delete().eq('post_id', id).eq('user_id', uid);
-    } else {
-      try {
-        await db.from('post_likes').insert({'post_id': id});
-      } on PostgrestException catch (error) {
-        if (error.code != '23505') rethrow;
+    final uid = db.auth.currentUser?.id;
+    final previous = feedMetrics[id];
+    if (uid == null || previous == null || !pendingLikes.add(id)) return;
+    final liked = previous['liked'] == true;
+    final count = (previous['likes'] as num?)?.toInt() ?? 0;
+    updatePostDetail(() => feedMetrics[id] = {
+      ...previous, 'liked': !liked, 'likes': liked ? (count > 0 ? count - 1 : 0) : count + 1,
+    });
+    try {
+      if (liked) {
+        await db.from('post_likes').delete().eq('post_id', id).eq('user_id', uid);
+      } else {
+        try {
+          await db.from('post_likes').insert({'post_id': id});
+        } on PostgrestException catch (error) {
+          if (error.code != '23505') rethrow;
+        }
       }
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid) {
+        updatePostDetail(() => feedMetrics[id] = {
+          ...?feedMetrics[id], 'liked': liked, 'likes': count,
+        });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Suka gagal disimpan. Coba lagi.')));
+      }
+    } finally {
+      pendingLikes.remove(id);
+      if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
     }
-    await loadMetrics([p]);
   }
   Future<void> writeComment(Map<String,dynamic> p, {String? parent}) async {
     String draft = '';
@@ -1049,10 +1085,20 @@ class _OnlineHomeState extends State<OnlineHome> {
     )));
     WidgetsBinding.instance.addPostFrameCallback((_) => replyDraft.dispose());
     if (value==null || value.isEmpty || !mounted) return;
-    await run(() async {
-      await db.from('post_comments').insert({'post_id':p['id'],'parent_id':parent,'body':value});
-      if (mounted) setState(() { expanded.add(p['id'].toString()); if(parent!=null) expandedReplies.add(parent); });
-      await Future.wait([loadMetrics([p]), loadComments(p['id'] as String)]);
+    final id = p['id'] as String;
+    await quietly('write:$id', () async {
+      final row = await db.from('post_comments').insert({'post_id':id,'parent_id':parent,'body':value}).select('id,author_id,parent_id,body,created_at').single();
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      updatePostDetail(() {
+        feedComments[id] = [row, ...?feedComments[id]?.where((c) => c['id'] != row['id'])];
+        if (uid != null) feedNames[uid] = myName;
+        expanded.add(id);
+        if (parent != null) expandedReplies.add(parent);
+        final metrics = feedMetrics[id];
+        if (metrics != null) feedMetrics[id] = {...metrics, 'comments': ((metrics['comments'] as num?)?.toInt() ?? 0) + 1};
+      });
+      await Future.wait([loadMetrics([p]), loadComments(id)]);
+      if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
     });
   }
   final Set<String> pendingCommentViews = {};
@@ -1402,7 +1448,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         actionIcon(Icons.chat_bubble_outline, '$totalComments', 'Balas postingan', busy ? null : () => writeComment(p)),
         if (!legacyBackend) actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
-        actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null ? null:()=>run(()=>toggleLike(p)), active:liked),
+        actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null || pendingLikes.contains(id) ? null:()=>toggleLike(p), active:liked),
         if (!legacyBackend) actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
@@ -1697,22 +1743,43 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
 
+  Future<void> refreshPublishedPost(String id, String uid, String sid) async {
+    final row = await db.from('posts').select(activePostFields).eq('id', id).eq('school_id', sid).single();
+    if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    updatePostDetail(() {
+      posts = [row, ...posts.where((p) => p['id'] != id)];
+      final member = members.where((m) => m['user_id'] == uid && m['school_id'] == sid).firstOrNull;
+      if (member != null) feedNames[uid] = member['display_name'].toString();
+    });
+    await loadInteractions([row]);
+    if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
+  }
+
   Future<void> submitFeed() async {
     final value = post.value;
-    if (busy || value.text.trim().isEmpty || value.text.length > 2000) return;
-    await run(() async {
-                        await db.from('posts').insert({
-                          'school_id': school, 'body': value.text.trim(),
-                          if (pollOptions != null) ...{
-                            'poll_options': pollOptions,
-                            'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
-                          },
-                        });
-                        if (!mounted) return;
-                        post.clear();
-                        setState(() => pollOptions = null);
-                        await load();
-                      });
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (busy || feedSubmitting || uid == null || sid == null || value.text.trim().isEmpty || value.text.length > 2000) return;
+    feedSubmitting = true;
+    try {
+      final row = await db.from('posts').insert({
+        'school_id': sid, 'body': value.text.trim(),
+        if (pollOptions != null) ...{
+          'poll_options': pollOptions,
+          'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
+        },
+      }).select('id').single();
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      if (post.value == value) {
+        post.clear();
+        setState(() => pollOptions = null);
+      }
+      await quietly('published:${row['id']}', () => refreshPublishedPost(row['id'] as String, uid, sid));
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Postingan gagal dikirim. Coba lagi.')));
+      }
+    } finally { feedSubmitting = false; }
   }
 
   bool composerOpen = false;
@@ -1908,7 +1975,7 @@ update(() { sending = true; error = null; });
           setState(() => pollOptions = null);
         }
         returnToCommunityTab(0);
-        await run(load);
+        await quietly('published:$savedPostId', () => refreshPublishedPost(savedPostId!, uid, sid));
       }
     } finally {
       draft.dispose();
