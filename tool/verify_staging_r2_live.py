@@ -181,8 +181,9 @@ def verify(directory, env):
             detail = (error.stdout or b"") + (error.stderr or b"")
             if not any(marker in detail.lower() for marker in (b"does not exist", b"not found")):
                 raise RuntimeError("Staging deletion could not be checked") from None
-            if returned.exists():
-                raise RuntimeError("The removed object unexpectedly returned a file")
+            # Wrangler may create the output file before the object lookup fails.
+            if returned.exists() and returned.stat().st_size:
+                raise RuntimeError("The removed object unexpectedly returned bytes")
         else:
             raise RuntimeError("The staging cleanup object still exists")
         uploaded.remove(target)
