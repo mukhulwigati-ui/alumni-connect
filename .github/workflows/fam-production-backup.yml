@@ -1,4 +1,4 @@
-name: Encrypt FAM production database backup
+name: Encrypt FAM production database backup after quota cutover
 on:
   push:
     branches: [ops/fam-owner-backup]
