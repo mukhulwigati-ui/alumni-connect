@@ -23,8 +23,8 @@ select pg_temp.expect(not exists (
 set role authenticated;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
 select pg_temp.expect(public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'metrics' is not null
-  and public.fam_quota_mode() = 0 and public.fam_media_quota_mode(false) = 4,
-  'admin dashboard works and missing media telemetry fails closed');
+  and public.fam_quota_mode() = 2 and public.fam_media_quota_mode(false) = 4,
+  'unknown egress enables savings and missing media telemetry fails closed');
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
 do $$
 begin
@@ -49,7 +49,19 @@ end;
 $$;
 reset role;
 select fam_private.refresh_quota_guard();
-select pg_temp.expect(fam_private.effective_quota('database') = 0, 'fresh database measurement restores access');
+select pg_temp.expect(fam_private.effective_quota('database') = 2,
+  'a fresh database measurement restores access while unmeasured egress stays in savings');
+savepoint egress_observations;
+update fam_private.quota_metrics set used = 10, observed_at = now(),
+  reset_at = now() + interval '1 day', source = 'provider', mode = 0
+where scope = 'egress';
+select pg_temp.expect(fam_private.effective_quota('database') = 0,
+  'fresh egress observations below the operational ceiling restore normal mode');
+update fam_private.quota_metrics set observed_at = now() - interval '4 hours'
+where metric = 'supabase_uncached_egress';
+select pg_temp.expect(fam_private.effective_quota('database') = 4,
+  'stale egress observations fail closed after measurements have been configured');
+rollback to egress_observations;
 
 insert into public.posts(id, school_id, author_id, body, created_at, photo_attached)
 select ('30100000-0000-0000-0000-00000000000' || n)::uuid,
