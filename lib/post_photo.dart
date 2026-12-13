@@ -45,8 +45,10 @@ class PostPhotoClient {
   }
 
   static const _disk = MethodChannel('fam/photo-cache');
+  @visibleForTesting
+  static bool diskCacheEnabled = true;
   static Future<Uint8List?> _diskCall(String method, [Map<String, Object>? args]) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    if (!diskCacheEnabled || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try { return await _disk.invokeMethod<Uint8List>(method, args); }
     on MissingPluginException { return null; }
     on PlatformException { return null; }

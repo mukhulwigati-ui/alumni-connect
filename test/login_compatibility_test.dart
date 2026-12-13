@@ -24,10 +24,11 @@ const commentId = '40000000-0000-4000-8000-000000000001';
 void main() {
   late Future<Uint8List?> Function(Uint8List, int, int, int) originalEncoder;
   setUp(() {
+    PostPhotoClient.diskCacheEnabled = false;
     originalEncoder = PostPhotoDraft.encoder;
     PostPhotoDraft.encoder = (bytes, width, height, target) async => null;
   });
-  tearDown(() { PostPhotoDraft.encoder = originalEncoder; });
+  tearDown(() { PostPhotoDraft.encoder = originalEncoder; PostPhotoClient.diskCacheEnabled = true; });
   final requests = <Uri>[];
   final comments = <Map<String, dynamic>>[];
   var liked = false;
