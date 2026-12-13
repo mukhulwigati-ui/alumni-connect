@@ -1,0 +1,31 @@
+name: Check FAM Android signing input availability
+on:
+  push:
+    branches: [ops/fam-signing-input-check]
+    paths: [.github/workflows/fam-signing-input-preflight.yml]
+permissions:
+  contents: read
+jobs:
+  input-check:
+    if: github.ref == 'refs/heads/ops/fam-signing-input-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Report presence only
+        env:
+          FAM_ANDROID_KEYSTORE_BASE64: ${{ secrets.FAM_ANDROID_KEYSTORE_BASE64 }}
+          FAM_ANDROID_STORE_PASSWORD: ${{ secrets.FAM_ANDROID_STORE_PASSWORD }}
+          FAM_ANDROID_KEY_ALIAS: ${{ secrets.FAM_ANDROID_KEY_ALIAS }}
+          FAM_ANDROID_KEY_PASSWORD: ${{ secrets.FAM_ANDROID_KEY_PASSWORD }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+        run: |
+          missing=0
+          for name in FAM_ANDROID_KEYSTORE_BASE64 FAM_ANDROID_STORE_PASSWORD FAM_ANDROID_KEY_ALIAS FAM_ANDROID_KEY_PASSWORD FAM_ANDROID_CERT_SHA256; do
+            if [ -n "${!name}" ]; then
+              printf '%s is available\n' "$name"
+            else
+              printf '%s is missing\n' "$name"
+              missing=1
+            fi
+          done
+          exit "$missing"
