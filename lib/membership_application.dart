@@ -137,7 +137,8 @@ class _MembershipApplicationState extends State<MembershipApplication> {
         'Periksa kembali status pengajuan atau hubungi pengelola FAM.'),
     };
 
-    return ColoredBox(
+    return Container(
+      constraints: const BoxConstraints.expand(),
       color: const Color(0xFFF3F7F5),
       child: LayoutBuilder(builder: (context, constraints) {
         final inset = constraints.maxWidth >= 640 ? 48.0 : 20.0;
