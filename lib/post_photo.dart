@@ -33,10 +33,42 @@ class PostPhotoClient {
       headers: {'Authorization': 'Bearer $token', 'Content-Type': type},
       body: bytes,
     ).timeout(const Duration(seconds: 20));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      _cacheBytes -= _cache.remove(id)?.length ?? 0;
+      _inflight.remove(id);
+    }
     return response.statusCode;
   }
 
+  static const cacheLimit = 8 * 1024 * 1024;
+  static final Map<String, Uint8List> _cache = {};
+  static final Map<String, Future<Uint8List>> _inflight = {};
+  static String? _cacheToken;
+  static int _cacheBytes = 0;
+  static void clearCache() { _cache.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
+
   static Future<Uint8List> get(String id, String token) async {
+    if (_cacheToken != token) { clearCache(); _cacheToken = token; }
+    final cached = _cache.remove(id);
+    if (cached != null) { _cache[id] = cached; return cached; }
+    final pending = _inflight[id];
+    if (pending != null) return pending;
+    final request = _download(id, token);
+    _inflight[id] = request;
+    try {
+      final bytes = await request;
+      if (_cacheToken == token && identical(_inflight[id], request)) {
+        _cache[id] = bytes;
+        _cacheBytes += bytes.length;
+        while (_cacheBytes > cacheLimit && _cache.isNotEmpty) { _cacheBytes -= _cache.remove(_cache.keys.first)!.length; }
+      }
+      return bytes;
+    } finally {
+      if (identical(_inflight[id], request)) _inflight.remove(id);
+    }
+  }
+
+  static Future<Uint8List> _download(String id, String token) async {
     final response = await http.get(
       _photoUri(id),
       headers: {'Authorization': 'Bearer $token'},
@@ -112,7 +144,7 @@ class _PostPhotoState extends State<PostPhoto> {
         );
       }
       if (!snapshot.hasData) {
-        return const AspectRatio(aspectRatio: 2, child: Center(child: CircularProgressIndicator()));
+        return const AspectRatio(aspectRatio: 2, child: ColoredBox(color: Color(0xFFF3F5F4)));
       }
       return Padding(
         padding: const EdgeInsets.only(top: 8),

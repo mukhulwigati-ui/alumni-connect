@@ -400,6 +400,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       tab = value;
       if (value == 5) { exploreMode = 0; activePostSearch = ''; }
     });
+    if (value == 3) unawaited(loadNotifications());
     if (value == 6) unawaited(quietly('umkm', () => loadPromotions()));
     if (value == 4) unawaited(quietly('saved', () => loadSaved()));
     if (value == 5 && !legacyBackend) unawaited(quietly('trending', loadTrending));
@@ -442,7 +443,8 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,photo_attached,'
       'original:original_post(id,body,author_id,photo_attached)';
   String get activePostFields => legacyBackend ? legacyPostFields : postFields;
-  static const feedPageSize = 20;
+  static const feedPageSize = 30;
+  static const feedPrefetchDistance = 2500.0;
   bool moreFeed = false;
   bool feedLoading = false;
   bool feedError = false;
@@ -466,10 +468,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       final rows = await feedPage(id, cursor: cursor);
       if (!mounted || school != id || db.auth.currentUser?.id != uid || posts.isEmpty || !identical(posts.last, cursor)) return;
-      await loadInteractions(rows);
-      if (!mounted || school != id || db.auth.currentUser?.id != uid || posts.isEmpty || !identical(posts.last, cursor)) return;
       final existing = posts.map((p) => p['id']).toSet();
-      setState(() { posts = [...posts, ...rows.where((p) => existing.add(p['id']))]; moreFeed = rows.length == feedPageSize; });
+      final added = rows.where((p) => existing.add(p['id'])).toList();
+      setState(() { posts = [...posts, ...added]; moreFeed = rows.length == feedPageSize && added.isNotEmpty; });
+      if (added.isNotEmpty) unawaited(quietly('feed-interactions:${cursor['id']}', () => loadInteractions(added)));
     } catch (_) {
       if (mounted && db.auth.currentUser?.id == uid) setState(() => feedError = true);
     } finally {
@@ -727,6 +729,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     pendingPostText.clear();
     directory = [];
     uploadedBanner = null;
+    PostPhotoClient.clearCache();
     avatarUrls.clear();
     avatarBytes.clear();
     avatarExpires.clear();
@@ -812,7 +815,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() => tab = 3);
     }
     unawaited(Push.register());
-    notificationTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+    notificationTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(loadNotifications());
     });
     await Future.wait([
@@ -915,9 +918,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     final sid = school;
     final authors = ids.toSet().toList();
+    final missing = authors.where((id) => !feedNames.containsKey(id)).toList();
     if (sid == null || uid == null || authors.isEmpty) return;
-    final names = await db.from('memberships').select('user_id,display_name')
-        .eq('school_id', sid).inFilter('user_id', authors);
+    final names = missing.isEmpty ? <Map<String, dynamic>>[] : await db.from('memberships').select('user_id,display_name')
+        .eq('school_id', sid).inFilter('user_id', missing);
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() {
       for (final name in names) {
@@ -2677,7 +2681,7 @@ update(() { sending = true; error = null; });
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
           final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
-            if (showFeed && n.depth == 0 && n.metrics.extentAfter < 500 && !feedError && !busy && !feedLoading && moreFeed) {
+            if (showFeed && n.depth == 0 && n.metrics.extentAfter < feedPrefetchDistance && !feedError && !busy && !feedLoading && moreFeed) {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
@@ -2685,7 +2689,7 @@ update(() { sending = true; error = null; });
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < posts.length) return feedCard(posts[i]);
-            if (feedLoading) return const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()));
+            if (feedLoading) return const SizedBox(height: 32);
             if (moreFeed) return TextButton(onPressed: busy ? null : loadMoreFeed, child: Text(feedError ? 'Coba lagi' : 'Muat postingan berikutnya'));
             return const SizedBox(height: 24);
           })));
