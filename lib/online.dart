@@ -1,3 +1,4 @@
+import 'membership_application.dart';
 import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
@@ -23,11 +24,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final password = TextEditingController();
   bool showPassword = false;
   bool legacyBackend = false;
-  final name = TextEditingController();
   final post = TextEditingController();
-  final year = TextEditingController();
-  final city = TextEditingController();
-  final profession = TextEditingController();
   String search = '';
   String activeSearch = '';
   bool moreDirectory = false;
@@ -281,11 +278,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     );
   }
 
-  Future<void> openAdmin() async {
+  Future<void> openAdmin({bool applicationsFirst = false}) async {
     final sid = school;
     if (!isAdmin || sid == null) return;
     await openCommunityPage('Admin FAM', (_) => FamAdminPage(
       sid: sid,
+      applicationsFirst: applicationsFirst,
       openReports: () => openCommunityPage('Admin FAM', (_) => FamReportsPage(sid: sid)),
       openAnnouncements: () => openBulletin(),
       openAgenda: () => openBulletin(agenda: true),
@@ -457,14 +455,54 @@ class _OnlineHomeState extends State<OnlineHome> {
   Timer? notificationTimer;
   List<Map<String,dynamic>> notifications = [];
   List<Map<String,dynamic>> mentionNotifications = [];
+  List<Map<String,dynamic>> applicationNotifications = [];
   String? notificationUser;
   bool notificationLoading = false;
   bool notificationError = false;
-  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
+  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications, ...applicationNotifications].where((n) => n['read_at'] == null).length : 0;
   Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: const Color(0xFF1D9BF0), label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Future<List<Map<String, dynamic>>> loadApplicationNotifications(String uid, String sid) async {
+    if (!isAdmin) return [];
+    try {
+      return await db.from('fam_application_notifications')
+          .select('applicant_id,applicant_name,created_at,read_at')
+          .eq('recipient_id', uid).eq('school_id', sid).isFilter('resolved_at', null)
+          .order('read_at', nullsFirst: true).order('created_at', ascending: false).limit(100);
+    } on PostgrestException catch (error) {
+      if (error.code == 'PGRST205' || error.code == '42P01') return [];
+      rethrow;
+    }
+  }
+
+  Future<void> openApplicationNotification(Map<String, dynamic> entry) async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null || !isAdmin) return;
+    if (entry['read_at'] == null) {
+      final readAt = DateTime.now().toUtc().toIso8601String();
+      unawaited(() async {
+        try {
+          await db.from('fam_application_notifications').update({'read_at': readAt})
+              .eq('recipient_id', uid).eq('school_id', sid).eq('applicant_id', entry['applicant_id']);
+          if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+          setState(() {
+            for (final row in applicationNotifications.where((row) => row['applicant_id'] == entry['applicant_id'])) {
+              row['read_at'] = readAt;
+            }
+          });
+        } catch (_) {
+          // Keep the notification unread if the write failed.
+        }
+      }());
+    }
+    await openAdmin(applicationsFirst: true);
+  }
+
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
-    if (uid == null || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    final sid = school;
+    if (uid == null || sid == null || notificationLoading ||
+        !members.any((m) => m['user_id'] == uid && m['school_id'] == sid && m['status'] == 'approved')) return;
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
@@ -474,9 +512,19 @@ class _OnlineHomeState extends State<OnlineHome> {
         for (final n in rows) n['post_comments']['author_id'].toString(),
         for (final n in mentions) n['actor_id'].toString(),
       }.toList();
-      final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',ids);
-      if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
+      final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',sid).inFilter('user_id',ids);
+      final applications = await loadApplicationNotifications(uid, sid);
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      setState(() {
+        notificationUser = uid;
+        notificationError = false;
+        notifications = rows;
+        mentionNotifications = mentions;
+        applicationNotifications = applications;
+        for (final name in names) {
+          feedNames[name['user_id'].toString()] = name['display_name'].toString();
+        }
+      });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
   final postDetailChanges = ValueNotifier<int>(0);
@@ -653,12 +701,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     composerFocus.dispose();
     email.dispose();
     password.dispose();
-    name.dispose();
     post.dispose();
     postSearchEditor.dispose();
-    year.dispose();
-    city.dispose();
-    profession.dispose();
     super.dispose();
   }
 
@@ -715,14 +759,11 @@ class _OnlineHomeState extends State<OnlineHome> {
     activePostSearch = '';
     notifications.clear();
     mentionNotifications.clear();
+    applicationNotifications.clear();
     notificationUser = null;
     notificationError = false;
     expanded.clear();
     expandedReplies.clear();
-    name.clear();
-    year.clear();
-    city.clear();
-    profession.clear();
     post.clear();
     resetViews();
     pollOptions = null;
@@ -783,8 +824,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(loadNotifications());
     });
     await Future.wait([
-      checkAdmin(next, uid),
-      loadNotifications(),
+      checkAdmin(next, uid).then((_) => loadNotifications()),
       loadInteractions(p),
       if (!useLegacy) loadTrending(),
       loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
@@ -2147,6 +2187,29 @@ class _OnlineHomeState extends State<OnlineHome> {
           )
         ]),
         body: Builder(builder: (context) {
+          if (loadedUser == user.id && !approved) {
+            final sid = school;
+            return MembershipApplication(
+              key: ValueKey((user.id, sid)),
+              available: sid != null,
+              membership: membership,
+              busy: busy,
+              error: message,
+              onRefresh: () => run(load),
+              onSubmit: (name, year, city, profession) => run(() async {
+                if (sid == null || db.auth.currentUser?.id != user.id) return;
+                await db.from('memberships').insert({
+                  'school_id': sid,
+                  'user_id': user.id,
+                  'display_name': name,
+                  'graduation_year': year,
+                  'city': city,
+                  'profession': profession,
+                });
+                await load();
+              }),
+            );
+          }
           final items = <Widget>[
 
           if (loadedUser != user.id && (busy || message.isEmpty)) const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: Center(child: Text('Memuat beranda...'))),
@@ -2154,20 +2217,6 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message, style: const TextStyle(color: Colors.red))),
             if (loadedUser != user.id && !busy) OutlinedButton(onPressed: () => run(load), child: const Text('Coba lagi')),
             if (loadedUser == user.id) ...[
-              if (school == null) const Text('Belum ada sekolah terdaftar. Hubungi pengelola.'),
-              if (school != null && membership == null) ...[
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama alumni')),
-                TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahun kelulusan')),
-                TextField(controller: city, decoration: const InputDecoration(labelText: 'Kota domisili')),
-                TextField(controller: profession, decoration: const InputDecoration(labelText: 'Profesi')),
-                FilledButton(onPressed: busy ? null : () => run(() async {
-                  final y = int.tryParse(year.text.trim());
-                  if (name.text.trim().length < 2 || (year.text.trim().isNotEmpty && (y == null || y < 1900 || y > 2100))) { setState(() => message = 'Periksa nama dan tahun kelulusan.'); return; }
-                  await db.from('memberships').insert({'school_id': school, 'user_id': user.id, 'display_name': name.text.trim(), 'graduation_year': y, 'city': city.text.trim(), 'profession': profession.text.trim()});
-                  await load();
-                }), child: const Text('Ajukan keanggotaan')),
-              ],
-              if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
@@ -2314,7 +2363,18 @@ class _OnlineHomeState extends State<OnlineHome> {
               if (approved && tab == 3) ...[
                 if (!desktop) heading('Notifikasi', 'AKTIVITAS ALUMNI'),
                 if (notificationError) const Padding(padding: EdgeInsets.all(16), child: Text('Notifikasi belum dapat dimuat. Tarik untuk mencoba lagi.')),
-                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty && applicationNotifications.isEmpty)
+                  const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                if (isAdmin) for (final entry in applicationNotifications)
+                  ListTile(
+                    tileColor: entry['read_at'] == null ? const Color(0xFFEAF5EF) : Colors.white,
+                    leading: const Icon(Icons.person_add_alt_1_outlined, color: green),
+                    title: const Text('Pengajuan anggota baru'),
+                    subtitle: Text("${entry['applicant_name']} · ${relativeTime(entry['created_at'])}",
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: busy ? null : () => openApplicationNotification(entry),
+                  ),
                 for (final n in mentionNotifications)
                   ListTile(
                     tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
@@ -2592,8 +2652,17 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 }
 
 class FamAdminPage extends StatefulWidget {
-  const FamAdminPage({super.key, required this.sid, required this.openReports, required this.openAnnouncements, required this.openAgenda, required this.openDirectory});
+  const FamAdminPage({
+    super.key,
+    required this.sid,
+    required this.openReports,
+    required this.openAnnouncements,
+    required this.openAgenda,
+    required this.openDirectory,
+    this.applicationsFirst = false,
+  });
   final String sid;
+  final bool applicationsFirst;
   final Future<void> Function() openReports;
   final Future<void> Function() openAnnouncements, openAgenda, openDirectory;
   @override
@@ -2638,7 +2707,30 @@ class _FamAdminPageState extends State<FamAdminPage> {
     } catch (_) { if (mounted) setState(() { loading = false; error = 'Keputusan gagal disimpan. Muat ulang daftar.'; }); }
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final applications = <Widget>[
+      const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      if (loading) const LinearProgressIndicator(),
+      if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (!loading && error.isEmpty && rows.isEmpty) const Text('Tidak ada pendaftaran menunggu.'),
+      for (final row in rows) Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(row['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            Text([row['graduation_year'], row['city'], row['profession']].where((v) => v != null).join(' • ')),
+            const SizedBox(height: 12),
+            Wrap(spacing: 12, children: [
+              FilledButton(onPressed: loading ? null : () => decide(row, 'approved'), child: const Text('Setujui')),
+              OutlinedButton(onPressed: loading ? null : () => decide(row, 'rejected'), child: const Text('Tolak')),
+            ]),
+          ]),
+        ),
+      ),
+      if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
+    ];
+    return Scaffold(
     backgroundColor: Colors.white,
     appBar: AppBar(
       backgroundColor: Colors.white,
@@ -2654,6 +2746,10 @@ class _FamAdminPageState extends State<FamAdminPage> {
         primary: true,
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.applicationsFirst) ...[
+            ...applications,
+            const SizedBox(height: 24),
+          ],
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
           if (statsError) const Text('Statistik gagal dimuat. Ketuk muat ulang untuk mencoba lagi.'),
@@ -2708,30 +2804,12 @@ class _FamAdminPageState extends State<FamAdminPage> {
             const Divider(height: 1, color: Color(0xFFF0F2F1)),
           ],
           const SizedBox(height: 22),
-          const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          if (loading) const LinearProgressIndicator(),
-          if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          if (!loading && error.isEmpty && rows.isEmpty) const Text('Tidak ada pendaftaran menunggu.'),
-          for (final row in rows) Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(row['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                Text([row['graduation_year'], row['city'], row['profession']].where((v) => v != null).join(' • ')),
-                const SizedBox(height: 12),
-                Wrap(spacing: 12, children: [
-                  FilledButton(onPressed: loading ? null : () => decide(row, 'approved'), child: const Text('Setujui')),
-                  OutlinedButton(onPressed: loading ? null : () => decide(row, 'rejected'), child: const Text('Tolak')),
-                ]),
-              ]),
-            ),
-          ),
-          if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
+          if (!widget.applicationsFirst) ...applications,
         ],
       ),
     )),
-  );
+    );
+  }
 }
 
 class FamReportsPage extends StatefulWidget {

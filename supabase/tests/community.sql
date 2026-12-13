@@ -18,6 +18,42 @@ $$;
 
 \ir fixtures.sql
 
+savepoint application_notice;
+insert into auth.users(id) values ('20000000-0000-0000-0000-000000000006');
+insert into public.fam_admins(school_id,user_id) values
+  ('7612b62c-9db4-46a8-8fb2-77be080e25d1','20000000-0000-0000-0000-000000000004'),
+  ('10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000005');
+insert into public.push_devices(user_id,token) values
+  ('20000000-0000-0000-0000-000000000003','fixture-fam-admin'),
+  ('20000000-0000-0000-0000-000000000004','fixture-pending-admin'),
+  ('20000000-0000-0000-0000-000000000005','fixture-other-admin');
+set local role authenticated;
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000006';
+insert into public.memberships(school_id,user_id,display_name)
+values ('7612b62c-9db4-46a8-8fb2-77be080e25d1',auth.uid(),'Applicant Test');
+select pg_temp.ok((select count(*) from public.fam_application_notifications)=0,
+  'the applicant cannot read the admin notification');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+select pg_temp.ok((select count(*) from public.fam_application_notifications)=0,
+  'another school admin cannot read the notice');
+set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
+select pg_temp.ok((select count(*) from public.fam_application_notifications
+  where applicant_name='Applicant Test' and read_at is null and resolved_at is null)=1,
+  'approved school admin receives one unread application notice');
+select pg_temp.denied($$update public.fam_application_notifications set applicant_name='tampered'$$,
+  'admins cannot modify notification details');
+update public.fam_application_notifications set read_at=now();
+select pg_temp.ok((select count(*) from public.fam_application_notifications where read_at is not null)=1,
+  'recipient can mark their notice read');
+select public.fam_decide('7612b62c-9db4-46a8-8fb2-77be080e25d1','20000000-0000-0000-0000-000000000006','approved');
+select pg_temp.ok((select count(*) from public.fam_application_notifications where resolved_at is null)=0,
+  'approval clears the actionable application notice');
+reset role;
+select pg_temp.ok((select jsonb_agg(body) from net.requests) = '[{"token":"fixture-fam-admin"}]'::jsonb,
+  'only the approved same-school admin device gets a generic push');
+rollback to savepoint application_notice;
+release savepoint application_notice;
+
 set local role anon;
 select pg_temp.denied('select * from public.posts', 'anonymous cannot read posts');
 select pg_temp.denied('select public.fam_dashboard(null)', 'anonymous cannot call admin dashboard');
