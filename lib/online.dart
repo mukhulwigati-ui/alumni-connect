@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
@@ -86,39 +87,34 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     if (viewer == null || sid == null) return;
     final pageKey = GlobalKey();
-    Widget buildPage(BuildContext context) => StreamBuilder<AuthState>(
-      stream: db.auth.onAuthStateChange,
-      builder: (context, _) {
-        final member = members.where((row) =>
-            row['school_id'] == sid && row['user_id'] == viewer && row['status'] == 'approved').firstOrNull;
-        if (db.auth.currentUser?.id != viewer || school != sid || member == null) {
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, animation, secondaryAnimation) => StreamBuilder<AuthState>(
+        stream: db.auth.onAuthStateChange,
+        builder: (context, _) {
+          final member = members.where((row) =>
+              row['school_id'] == sid && row['user_id'] == viewer && row['status'] == 'approved').firstOrNull;
+          if (db.auth.currentUser?.id != viewer || school != sid || member == null) {
+            return Scaffold(
+              appBar: AppBar(title: Text(destination)),
+              body: const Center(child: Text('Halaman tidak tersedia.')),
+            );
+          }
+          final page = KeyedSubtree(key: pageKey, child: builder(context));
+          if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return page;
           return Scaffold(
-            appBar: AppBar(title: Text(destination)),
-            body: const Center(child: Text('Halaman tidak tersedia.')),
-          );
-        }
-        final page = KeyedSubtree(key: pageKey, child: builder(context));
-        if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return page;
-        return Scaffold(
-          backgroundColor: Colors.white,
-          body: SafeArea(
-            child: desktopLayout(
-              page, viewer, member['display_name']?.toString() ?? 'Alumni',
-              destination: destination,
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              child: desktopLayout(
+                page, viewer, member['display_name']?.toString() ?? 'Alumni',
+                destination: destination,
+              ),
             ),
-          ),
-        );
-      },
-    );
-    final desktop = MediaQuery.sizeOf(context).width >= desktopBreakpoint;
-    final route = desktop
-        ? PageRouteBuilder<void>(
-            pageBuilder: (context, animation, secondaryAnimation) => buildPage(context),
-            transitionDuration: Duration.zero,
-            reverseTransitionDuration: Duration.zero,
-          )
-        : MaterialPageRoute<void>(builder: buildPage);
-    await Navigator.of(context).push(route);
+          );
+        },
+      ),
+    ));
   }
 
   void returnToCommunity() {
@@ -239,7 +235,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               border: Border.all(color: const Color(0xFFDCE7E1)),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: FamUi.panelRadius,
                             ),
                             child: Text(originalBody ?? 'Postingan asli tidak tersedia',
                               maxLines: 3, overflow: TextOverflow.ellipsis),
@@ -272,7 +268,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget profileLink(String uid, String label, Widget child) => Tooltip(
     message: 'Buka profil $label',
     child: InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: FamUi.controlRadius,
       onTap: () => openAlumniProfile(uid),
       child: child,
     ),
@@ -293,6 +289,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     await openCommunityPage('Admin FAM', (_) => FamAdminPage(
       sid: sid,
       openReports: () => openCommunityPage('Admin FAM', (_) => FamReportsPage(sid: sid)),
+      openAnnouncements: () => openBulletin(),
+      openAgenda: () => openBulletin(agenda: true),
+      openDirectory: () async { returnToCommunityTab(1); },
     ));
     if (mounted) await run(load);
   }
@@ -300,6 +299,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Set<String> savedIds = {};
   List<Map<String,dynamic>> savedPosts = [];
   List<Map<String,dynamic>> foundPosts = [];
+  int exploreMode = 0;
   String postSearch = '';
   final postSearchEditor = TextEditingController();
   List<Map<String, dynamic>> trending = [];
@@ -336,7 +336,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<void> searchPosts({bool append = false}) async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || school == null) return;
-    if (!append) activePostSearch = postSearch.trim();
+    if (!append) {
+      activePostSearch = postSearch.trim();
+      if (mounted) setState(() => exploreMode = 2);
+    }
     final hashtag = RegExp(r'^#([\p{L}\p{N}_]{1,64})$', unicode: true).firstMatch(activePostSearch);
     final term = activePostSearch.replaceAll(RegExp(r'[%_\\]'), ' ').trim();
     if (term.isEmpty) { setState(() { foundPosts = []; moreFound = false; }); return; }
@@ -372,7 +375,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   );
 
   void selectTab(int value) {
-    setState(() => tab = value);
+    setState(() {
+      tab = value;
+      if (value == 5) { exploreMode = 0; activePostSearch = ''; }
+    });
     if (value == 4) run(() => loadSaved());
     if (value == 5 && !legacyBackend) run(loadTrending);
   }
@@ -457,7 +463,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool notificationLoading = false;
   bool notificationError = false;
   int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
-  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: const Color(0xFF1D9BF0), label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: FamUi.primary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
@@ -793,14 +799,15 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Map<String, List<Map<String, dynamic>>> pollResults = {};
 
   Future<void> editPoll() async {
-    final draft = await showDialog<(List<String>, int)>(
+    final draft = await showDialog<(List<String>, int, String)>(
       context: context,
-      builder: (_) => PollEditor(options: pollOptions ?? [], hours: pollHours),
+      builder: (_) => PollEditor(options: pollOptions ?? [], hours: pollHours, question: post.text),
     );
     if (!mounted || draft == null) return;
     setState(() {
       pollOptions = draft.$1;
       pollHours = draft.$2;
+      post.text = draft.$3;
     });
   }
 
@@ -831,18 +838,34 @@ class _OnlineHomeState extends State<OnlineHome> {
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (index, option) in options.indexed)
-          OutlinedButton(
-            onPressed: closed || selected != null || busy || !pollResults.containsKey(id) ? null : () => run(() async {
-              try {
-                await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
-              } on PostgrestException catch (error) {
-                if (error.code != '23505') rethrow;
-              }
-              await loadPollResults([p]);
-            }),
-            child: Text(closed || selected != null
-              ? '$option · ${results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] ?? 0}${selected == index + 1 ? ' ✓' : ''}'
-              : option),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: closed || selected != null
+              ? Builder(builder: (context) {
+                  final votes = (results.where((r) => r['choice'] == index + 1).firstOrNull?['total'] as num?)?.toInt() ?? 0;
+                  final fraction = total == 0 ? 0.0 : (votes / total).clamp(0.0, 1.0).toDouble();
+                  return ClipRRect(borderRadius: FamUi.controlRadius, child: Stack(children: [
+                    Positioned.fill(child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: fraction,
+                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFE0EEE6) : const Color(0xFFF0F2F1)))),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
+                      Expanded(child: Text(option, style: const TextStyle(color: Color(0xFF202522), fontWeight: FontWeight.w600))),
+                      if (selected == index + 1) const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_outline, size: 17, color: green)),
+                      Text('${(fraction * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ])),
+                  ]));
+                })
+              : OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(42), shape: FamUi.controlShape, side: FamUi.controlSide),
+                onPressed: busy || !pollResults.containsKey(id) ? null : () => run(() async {
+                  try {
+                    await db.from('post_poll_votes').insert({'post_id': id, 'choice': index + 1});
+                  } on PostgrestException catch (error) {
+                    if (error.code != '23505') rethrow;
+                  }
+                  await loadPollResults([p]);
+                }),
+                child: Text(option),
+              ),
           ),
         Text('$total suara · ${closed ? 'Selesai' : 'Berakhir $day, $time'}',
           style: const TextStyle(color: Colors.grey, fontSize: 12)),
@@ -980,12 +1003,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     final authorName = feedNames[author] ?? 'Alumni';
     final uid = db.auth.currentUser?.id;
     final myName = members.where((m) => m['user_id'] == uid && m['school_id'] == school).firstOrNull?['display_name']?.toString() ?? 'Alumni';
-    final value = await showDialog<String>(context: context, barrierColor: Colors.black38, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => Dialog(
+    final value = await showDialog<String>(context: context, barrierColor: FamUi.scrim, builder: (ctx) => StatefulBuilder(builder: (ctx, update) => Dialog(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.dialogRadius),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 600), child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         IconButton(tooltip: 'Tutup', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
         IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1015,7 +1038,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           const Spacer(),
           Text('${draft.length}/4000', style: const TextStyle(color: Colors.grey, fontSize: 11)),
           const SizedBox(width: 12),
-          FilledButton(onPressed: draft.trim().isEmpty ? null : () => Navigator.pop(ctx, draft.trim()), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Balas')),
+          FilledButton(onPressed: draft.trim().isEmpty ? null : () => Navigator.pop(ctx, draft.trim()), style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Balas')),
         ]),
       ]))),
     )));
@@ -1086,7 +1109,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]));
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
-    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
+    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:FamUi.controlRadius,child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,size:19,color:active?green:action==null?Colors.grey.shade400:Colors.grey.shade700),
       if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active?green:Colors.grey.shade700)))],
     ])))));
@@ -1258,7 +1281,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       border: Border.all(color: const Color(0xFFE4E9E7)),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: FamUi.panelRadius,
     ),
     child: original == null ? const Text('Postingan asli tidak tersedia') : Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1646,13 +1669,13 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget banner(String title, String subtitle) => Container(
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.all(22),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), gradient: const LinearGradient(colors: [Color(0xFF052C23), Color(0xFF087758)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+    decoration: const BoxDecoration(borderRadius: FamUi.panelRadius, color: FamUi.selected),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('F A M   /   J E P A R A', style: TextStyle(color: gold, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2)),
+      const Text('FAM / JEPARA', style: TextStyle(color: FamUi.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
       const SizedBox(height: 14),
-      Text(title, style: const TextStyle(color: Colors.white, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
+      Text(title, style: const TextStyle(color: FamUi.text, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      Text(subtitle, style: const TextStyle(color: Color(0xFFDCEFE6), height: 1.5)),
+      Text(subtitle, style: const TextStyle(color: FamUi.muted, height: 1.5)),
     ]),
   );
 
@@ -1689,6 +1712,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       final route = DialogRoute<bool>(
         context: context,
         barrierDismissible: false,
+        barrierColor: FamUi.scrim,
         builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
           final saved = savedPostId != null;
           final editing = !sending && !picking && !saved;
@@ -1716,7 +1740,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                       Expanded(child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
                         minLines: 3, maxLines: 8, maxLength: 2000,
                         decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
-                          border: InputBorder.none, filled: false))),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false))),
                     ]),
                     if (photo != null) ...[
                       const SizedBox(height: 8),
@@ -1724,7 +1749,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         SizedBox(
                           width: double.infinity,
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: FamUi.panelRadius,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 300),
                               child: Image.memory(photo!.bytes, fit: BoxFit.contain, semanticLabel: 'Pratinjau foto'),
@@ -1752,7 +1777,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                       child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                     ),
                     if (sending) const LinearProgressIndicator(),
-                    const Divider(),
+                    const SizedBox(height: 10),
+                    const Divider(height: 1, thickness: 0.7, color: Color(0xFFEFF1F0)),
+                    const SizedBox(height: 10),
                     ValueListenableBuilder<TextEditingValue>(
                       valueListenable: draft,
                       builder: (context, value, child) => Wrap(
@@ -1783,10 +1810,10 @@ class _OnlineHomeState extends State<OnlineHome> {
                               onPressed: editing ? () => insertMention(draft, 2000) : null),
                             if (!legacyBackend) IconButton(tooltip: 'Buat polling', icon: const Icon(Icons.poll_outlined),
                               onPressed: !editing ? null : () async {
-                                final result = await showDialog<(List<String>, int)>(
-                                  context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours),
+                                final result = await showDialog<(List<String>, int, String)>(
+                                  context: ctx, builder: (_) => PollEditor(options: options ?? [], hours: hours, question: draft.text),
                                 );
-                                if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; });
+                                if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; draft.text = result.$3; });
                               }),
                           ]),
                           FilledButton(
@@ -1822,7 +1849,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                                 });
                               }
                             },
-                            style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                            style: FilledButton.styleFrom(shape: FamUi.controlShape),
                             child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
                           ),
                         ],
@@ -1852,7 +1879,6 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   final FocusNode composerFocus = FocusNode();
-  final desktopRailStorage = PageStorageBucket();
   Widget desktopLayout(Widget center, String uid, String label, {String? destination}) {
     final tabs = [
       (Icons.home_outlined, 'Beranda', 'Beranda'),
@@ -1860,139 +1886,174 @@ class _OnlineHomeState extends State<OnlineHome> {
       (Icons.person_outline, 'Profil', 'Profil saya'),
       (Icons.notifications_outlined, 'Notifikasi', 'Notifikasi'),
       (Icons.bookmark_border, 'Tersimpan', 'Tersimpan'),
-      (Icons.search, 'Cari', 'Cari'),
+      (Icons.search, 'Jelajahi', 'Jelajahi'),
     ];
     final active = destination ?? tabs[tab].$2;
 
-    void searchDirectory() {
-      returnToCommunityTab(1);
-      run(() => refreshDirectory());
+    void searchFromSidebar() {
+      returnToCommunity();
+      setState(() => tab = 5);
+      run(() => searchPosts());
     }
 
     Widget navItem(String title, Widget icon, VoidCallback onTap) => ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       minLeadingWidth: 24,
       horizontalTitleGap: 12,
-      minTileHeight: 48,
+      minTileHeight: 54,
       selected: active == title,
-      selectedTileColor: const Color(0xFFE8F2ED),
-      selectedColor: green,
+      selectedTileColor: FamUi.selected,
+      selectedColor: FamUi.primary,
       hoverColor: const Color(0xFFF3F7F5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius),
       leading: icon,
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
-        fontWeight: active == title ? FontWeight.w700 : FontWeight.w500,
+      title: Text(title, style: TextStyle(
+        fontSize: 18,
+         fontWeight: active == title ? FontWeight.w700 : FontWeight.w500,
       )),
       onTap: onTap,
     );
 
-    final layout = Center(
+    return _DesktopScrollFrame(
+      child: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1320),
+        constraints: const BoxConstraints(maxWidth: 1262),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
               key: const ValueKey('community-desktop-nav'),
-              width: 238,
-              child: ListView(
-                key: const PageStorageKey('community-nav-scroll'),
-                primary: false,
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 20),
-                    child: Row(children: [
-                      famLogo(36),
-                      const SizedBox(width: 8),
-                      const Expanded(child: Text('alumni connect',
-                        style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
-                    ]),
-                  ),
-                  for (final (index, item) in tabs.indexed)
-                    navItem(item.$2, index == 3 ? notificationIcon() : Icon(item.$1), () => returnToCommunityTab(index)),
-                  const SizedBox(height: 8),
-                  if (!legacyBackend) ...[
-                    navItem('Pengumuman FAM', const Icon(Icons.campaign_outlined),
-                      () { if (destination != 'Pengumuman FAM') openBulletin(); }),
-                    navItem('Agenda alumni', const Icon(Icons.event_outlined),
-                      () { if (destination != 'Agenda alumni') openBulletin(agenda: true); }),
-                  ],
-                  if (isAdmin)
-                    navItem('Admin FAM', const Icon(Icons.admin_panel_settings_outlined),
-                      () { if (destination != 'Admin FAM') openAdmin(); }),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: busy ? null : () => openPostComposer(uid, label),
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: const StadiumBorder()),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Posting'),
-                  ),
-                  const SizedBox(height: 18),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: avatar(label, uid: uid),
-                    title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: const Text('Anggota FAM'),
-                    onTap: () => returnToCommunityTab(2),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.logout),
-                    title: const Text('Keluar'),
-                    onTap: busy ? null : () {
-                      returnToCommunityTab(0);
-                      run(signOut);
-                    },
-                  ),
-                ],
-              ),
+              width: (MediaQuery.sizeOf(context).width * 260 / 1262).clamp(216.0, 260.0).toDouble(),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final compact = constraints.maxHeight < 660;
+                final visible = constraints.maxHeight < 460 ? [0, 3] :
+                    compact ? [0, 5, 3, 2] : [0, 5, 1, 3, 4, 2];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(6, 4, 6, compact ? 4 : 14),
+                      child: Row(children: [
+                        famLogo(36),
+                        const SizedBox(width: 8),
+                        const Expanded(child: Text('FAM FALUJA',
+                          style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
+                      ]),
+                    ),
+                    for (final index in visible)
+                      navItem(tabs[index].$2, index == 3 ? notificationIcon() : Icon(tabs[index].$1),
+                        () => returnToCommunityTab(index)),
+                    PopupMenuButton<String>(
+                      tooltip: 'Lainnya',
+                      position: PopupMenuPosition.under,
+                      constraints: BoxConstraints.tightFor(width: constraints.maxWidth - 28),
+                      onSelected: (value) {
+                        if (value == 'bulletin') { openBulletin(); }
+                        else if (value == 'agenda') { openBulletin(agenda: true); }
+                        else if (value == 'admin') { openAdmin(); }
+                        else { returnToCommunityTab(int.parse(value)); }
+                      },
+                      itemBuilder: (_) => [
+                        for (final (index, item) in tabs.indexed)
+                          if (!visible.contains(index))
+                            PopupMenuItem(value: '$index', child: Text(item.$2)),
+                        if (!legacyBackend) ...[
+                          const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman FAM')),
+                          const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
+                        ],
+                        if (isAdmin) const PopupMenuItem(value: 'admin', child: Text('Admin FAM')),
+                      ],
+                      child: const ListTile(
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                        leading: Icon(Icons.more_horiz),
+                        title: Text('Lainnya', style: TextStyle(fontSize: 18)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton(
+                      onPressed: busy ? null : () => openPostComposer(uid, label),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: FamUi.controlShape),
+                      child: const Text('Posting'),
+                    ),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: 'Menu akun',
+                      offset: const Offset(0, -210),
+                      constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
+                      onSelected: (value) {
+                        if (value == 'profile') { returnToCommunityTab(2); }
+                        if (value == 'logout' && !busy) { returnToCommunityTab(0); run(signOut); }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(enabled: false, child: Row(children: [avatar(label, uid: uid), const SizedBox(width: 12), Expanded(child: Text(label, style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w700))), const Icon(Icons.check, color: green)])),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(value: 'profile', child: Text('Profil saya')),
+                        PopupMenuItem(value: 'logout', enabled: !busy, child: Text('Keluar dari $label')),
+                      ],
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        leading: avatar(label, uid: uid),
+                        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: const Text('Anggota FAM'),
+                        trailing: const Icon(Icons.more_horiz),
+                      ),
+                    ),
+                  ]),
+                );
+              }),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
+            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             Expanded(
               child: SizedBox(
                 key: const ValueKey('community-desktop-content'),
-                child: destination != null ? center : Column(children: [
+                child: destination != null || tab == 5 ? center : Column(children: [
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
                     child: Text(tabs[tab].$3,
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
-                  const Divider(height: 1, color: Color(0xFFE3EBE6)),
+                  const Divider(height: 1, color: Color(0xFFF0F2F1)),
                   Expanded(child: center),
                 ]),
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE3EBE6)),
+            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
-              width: 290,
-              child: ListView(
-                key: const PageStorageKey('community-discovery-scroll'),
+              width: (MediaQuery.sizeOf(context).width * 400 / 1262).clamp(320.0, 400.0).toDouble(),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) => true,
+                child: ListView(
                 primary: false,
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (destination != null || tab != 5) ...[
                   TextField(
                     key: const ValueKey('desktop-search'),
-                    onChanged: (value) => search = value,
-                    onSubmitted: (_) => searchDirectory(),
+                    onChanged: (value) {
+                      postSearch = value;
+                      postSearchEditor.text = value;
+                    },
+                    onSubmitted: (_) => searchFromSidebar(),
                     decoration: InputDecoration(
-                      hintText: 'Cari alumni',
+                      hintText: 'Cari postingan atau alumni',
                       filled: true,
-                      fillColor: const Color(0xFFF1F6F3),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                      fillColor: FamUi.field,
+                      border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
+                      enabledBorder: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
                       prefixIcon: const Icon(Icons.search),
-                      suffixIcon: IconButton(tooltip: 'Cari', icon: const Icon(Icons.arrow_forward), onPressed: searchDirectory),
+                      suffixIcon: IconButton(tooltip: 'Cari', icon: const Icon(Icons.arrow_forward), onPressed: searchFromSidebar),
                     ),
                   ),
                   const SizedBox(height: 16),
+                  ],
                   if (!legacyBackend) trendingPanel(),
                   Card(
                     elevation: 0,
-                    color: const Color(0xFFF7FAF8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: Color(0xFFE3EBE6))),
+                    color: FamUi.wash,
+                    shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius,
+                      side: FamUi.panelSide),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2010,32 +2071,47 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ],
         ),
       ),
-    );
-    return PageStorage(bucket: desktopRailStorage, child: layout);
+    ));
   }
 
   Widget loginPage(BuildContext context) {
-    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 850;
+    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(wide ? 56 : 28),
-      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF062D25), Color(0xFF087354)])),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        famLogo(76),
-        const SizedBox(height: 24),
-        const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, letterSpacing: 2, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 20),
-        Text('Satu almamater.\nSejuta cerita.', style: TextStyle(color: Colors.white, fontSize: wide ? 48 : 32, height: 1.12, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 18),
-        const Text('Merajut ukhuwah, menjaga silaturahmi.', style: TextStyle(color: Colors.white70, fontSize: 18)),
-        const SizedBox(height: 24),
-        const Text('FAM / JEPARA', style: TextStyle(color: gold, letterSpacing: 3)),
-      ]),
+      padding: const EdgeInsets.all(48),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [FamUi.selected, FamUi.wash],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                famLogo(76),
+                const SizedBox(height: 24),
+                const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(
+                  color: FamUi.muted, letterSpacing: 1.4, fontWeight: FontWeight.w600,
+                )),
+                const SizedBox(height: 12),
+                const Text('Satu almamater.\nSejuta cerita.', style: TextStyle(
+                  color: FamUi.primary, fontSize: 44, height: 1.1, fontWeight: FontWeight.w800,
+                )),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
     Future<void> authenticate(bool register) async {
       if (!email.text.trim().contains('@') || password.text.isEmpty) {
@@ -2053,16 +2129,16 @@ class _OnlineHomeState extends State<OnlineHome> {
         }
       });
     }
-    final form = Center(child: SingleChildScrollView(padding: const EdgeInsets.all(28), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Icon(Icons.groups_rounded, color: green, size: 54),
+    final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: famLogo(72)),
       const SizedBox(height: 16),
-      const Text('Masuk ke alumni connect', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
+      const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
-      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted)),
       const SizedBox(height: 28),
       if (busy) const LinearProgressIndicator(),
-      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: Colors.red))),
-      TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: InputDecoration(labelText: 'Email', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+      if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: FamUi.error))),
+      TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'Email')),
       const SizedBox(height: 14),
       TextField(
         controller: password,
@@ -2073,7 +2149,6 @@ class _OnlineHomeState extends State<OnlineHome> {
         onSubmitted: (_) { if (!busy) authenticate(false); },
         decoration: InputDecoration(
           labelText: 'Kata sandi',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
           suffixIcon: IconButton(
             tooltip: showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi',
             onPressed: () => setState(() => showPassword = !showPassword),
@@ -2083,12 +2158,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       ),
       const SizedBox(height: 20),
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
-      const SizedBox(height: 24),
-      const Divider(),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
       const SizedBox(height: 30),
-      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted, fontSize: 12)),
     ]))));
     return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: wide
       ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: branding), Expanded(flex: 9, child: form)])
@@ -2104,13 +2177,28 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (loadedUser != user.id && !busy && message.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !busy && loadedUser != user.id) run(load); });
       }
+      // Keep the initial authenticated loading state independent of membership layout.
+      if (loadedUser != user.id && (busy || message.isEmpty)) {
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(child: Center(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              famLogo(76),
+              const SizedBox(height: 20),
+              const SizedBox(width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: green)),
+            ],
+          ))),
+        );
+      }
       final membership = members.where((r) => r['school_id'] == school && r['user_id'] == user.id).firstOrNull;
       final approved = membership?['status'] == 'approved';
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
-        backgroundColor: desktop ? Colors.white : const Color(0xFFF3F6F5),
+        backgroundColor: Colors.white,
         bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab == 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 76, backgroundColor: const Color(0xFF073D30), foregroundColor: Colors.white, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('alumni connect', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Colors.white), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: FamUi.wash, foregroundColor: FamUi.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: FamUi.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: gold, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
@@ -2205,7 +2293,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         post.clear();
                         setState(() => pollOptions = null);
                         await load();
-                      }), style: FilledButton.styleFrom(shape: const StadiumBorder()), child: const Text('Posting')),
+                      }), style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Posting')),
                     ])),
                   ])),
                 ]))),
@@ -2220,29 +2308,114 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (moreSaved) TextButton(onPressed: busy ? null : () => run(() => loadSaved(append:true)), child: const Text('Muat berikutnya')),
               ],
               if (approved && tab == 5) ...[
-                heading('Pencarian', 'JELAJAHI FAM'),
-                searchModeSelector(),
-                if (!desktop && !legacyBackend) trendingPanel(),
-                TextField(controller: postSearchEditor, onChanged: (v) => postSearch = v, onSubmitted: (_) => run(() => searchPosts()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Kata kunci atau #hashtag')),
-                TextButton(onPressed: busy ? null : () => run(() => searchPosts()), child: const Text('Cari')),
-                for (final p in foundPosts) feedCard(p),
-                if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: TextField(controller: postSearchEditor,
+                    onChanged: (v) => postSearch = v,
+                    onSubmitted: (_) => run(() => searchPosts()),
+                    decoration: InputDecoration(
+                      hintText: 'Cari di FAM FALUJA',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(tooltip: 'Cari', onPressed: busy ? null : () => run(() => searchPosts()), icon: const Icon(Icons.arrow_forward)),
+                      border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
+                    )),
+                ),
+                Row(children: [
+                  for (final entry in [(0, 'Jelajahi'), (1, 'Sedang tren'), (2, 'Postingan'), (3, 'Alumni')])
+                    Expanded(child: InkWell(
+                      onTap: () {
+                        if (entry.$1 == 3) {
+                          search = postSearchEditor.text;
+                          selectTab(1);
+                          run(() => refreshDirectory());
+                        } else {
+                          setState(() => exploreMode = entry.$1);
+                          if (entry.$1 == 2) run(() => searchPosts());
+                        }
+                      },
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        decoration: BoxDecoration(border: Border(bottom: BorderSide(
+                          color: exploreMode == entry.$1 ? green : const Color(0xFFF0F2F1),
+                          width: exploreMode == entry.$1 ? 2 : 1))),
+                        child: Text(entry.$2, style: TextStyle(fontSize: 13, fontWeight: exploreMode == entry.$1 ? FontWeight.w700 : FontWeight.w500)),
+                      ),
+                    )),
+                ]),
+                if (exploreMode == 0 && activePostSearch.isEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    color: const Color(0xFFF1F7F4),
+                    child: Row(children: [
+                      famLogo(64),
+                      const SizedBox(width: 16),
+                      const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Jelajahi FAM FALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: green)),
+                        SizedBox(height: 6),
+                        Text('Satu almamater, sejuta cerita. Temukan kabar dan kegiatan keluarga alumni.'),
+                      ])),
+                    ]),
+                  ),
+                  if (!legacyBackend) ...[
+                    ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin()),
+                    ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin(agenda: true)),
+                    trendingPanel(),
+                  ],
+                  const Padding(padding: EdgeInsets.all(16), child: Text('Kabar terbaru alumni', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+                  for (final p in posts.take(5)) feedCard(p),
+                ] else if (exploreMode == 1) ...[
+                  if (!legacyBackend) trendingPanel(),
+                ] else ...[
+                  if (!busy && foundPosts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada postingan yang cocok. Coba kata kunci lain.')),
+                  for (final p in foundPosts) feedCard(p),
+                  if (moreFound) TextButton(onPressed: busy ? null : () => run(() => searchPosts(append:true)), child: const Text('Muat berikutnya')),
+                ],
               ],
               if (approved && tab == 1) ...[
-                heading('Temukan alumni', 'JARINGAN FAM'),
-                searchModeSelector(),
-                TextField(key: ValueKey('search-$school'), enabled: !busy, onChanged: (v) => search = v, onSubmitted: (_) => run(() => refreshDirectory()), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama, angkatan, kota atau profesi')),
-                OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory()), child: const Text('Cari alumni')),
-                for (final d in directory) Card(child: ListTile(
-                  onTap: () => openAlumniProfile(d['user_id'] as String),
-                  leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()), title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
-                    enabled: !busy, onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
-                      PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
-                    ]),
-                  subtitle: Text([if (!legacyBackend) '@${d['mention_handle']}', d['graduation_year'], d['city'], d['profession']].where((v) => v != null && v.toString().isNotEmpty).join(' • ')))),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (!desktop) heading('Temukan alumni', 'JARINGAN FAM'),
+                    searchModeSelector(),
+                    TextField(
+                      key: ValueKey('search-$school'),
+                      enabled: !busy,
+                      onChanged: (value) => search = value,
+                      onSubmitted: (_) => run(() => refreshDirectory()),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: 'Cari nama, angkatan, kota atau profesi',
+                        suffixIcon: IconButton(
+                          tooltip: 'Cari alumni',
+                          onPressed: busy ? null : () => run(() => refreshDirectory()),
+                          icon: const Icon(Icons.arrow_forward),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ]),
+                ),
+                for (final d in directory) ...[
+                  const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    onTap: () => openAlumniProfile(d['user_id'] as String),
+                    leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()),
+                    title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
+                      enabled: !busy,
+                      onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'mute', child: Text('Mute alumni')),
+                        PopupMenuItem(value: 'block', child: Text('Blokir alumni')),
+                      ],
+                    ),
+                    subtitle: Text([
+                      if (!legacyBackend) '@${d['mention_handle']}',
+                      d['graduation_year'], d['city'], d['profession'],
+                    ].where((value) => value != null && value.toString().isNotEmpty).join(' • ')),
+                  ),
+                ],
                 if (moreDirectory) OutlinedButton(onPressed: busy ? null : () => run(() => refreshDirectory(append: true)), child: const Text('Muat 30 alumni berikutnya')),
               ],
               if (approved && tab == 3) ...[
@@ -2251,15 +2424,15 @@ class _OnlineHomeState extends State<OnlineHome> {
                 if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
                 for (final n in mentionNotifications)
                   ListTile(
-                    tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
-                    leading: const Icon(Icons.alternate_email, color: Color(0xFF1D9BF0)),
+                    tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
+                    leading: const Icon(Icons.alternate_email, color: FamUi.primary),
                     title: Text('${feedNames[n['actor_id']] ?? 'Alumni'} menyebut Anda'),
                     subtitle: Text(relativeTime(n['created_at'])),
                     onTap: busy ? null : () => openNotification(n, mention: true),
                   ),
                 for (final n in notifications)
-                  ListTile(tileColor: n['read_at'] == null ? const Color(0xFFF0F8FF) : Colors.white,
-                    leading: const Icon(Icons.chat_bubble_outline, color: Color(0xFF1D9BF0)),
+                  ListTile(tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
+                    leading: const Icon(Icons.chat_bubble_outline, color: FamUi.primary),
                     title: Text('${feedNames[n['post_comments']['author_id'].toString()] ?? 'Alumni'} membalas percakapan Anda'),
                     subtitle: Text('${n['post_comments']['body']} · ${relativeTime(n['post_comments']['created_at'])}', maxLines: 3, overflow: TextOverflow.ellipsis),
                     onTap: busy ? null : () => openNotification(n)),
@@ -2287,7 +2460,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
-          }, child: ListView.builder(key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
+          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < posts.length) return feedCard(posts[i]);
@@ -2343,7 +2516,7 @@ class _MemberPreferencesPageState extends State<MemberPreferencesPage> {
       IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
     ]),
     body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680),
-      child: ListView(padding: const EdgeInsets.all(16), children: [
+      child: ListView(primary: true, padding: const EdgeInsets.all(16), children: [
         if (loading) const LinearProgressIndicator(),
         if (error != null) Text(error!),
         if (!loading && error == null && rows.isEmpty) const Text('Belum ada alumni yang diblokir atau dimute.'),
@@ -2383,7 +2556,8 @@ class _PostImpressionState extends State<PostImpression> {
 }
 
 class PollEditor extends StatefulWidget {
-  const PollEditor({super.key, required this.options, required this.hours});
+  const PollEditor({super.key, required this.options, required this.hours, this.question = ''});
+  final String question;
   final List<String> options;
   final int hours;
 
@@ -2393,34 +2567,73 @@ class PollEditor extends StatefulWidget {
 
 class _PollEditorState extends State<PollEditor> {
   late final List<String> options = List.generate(4, (index) => index < widget.options.length ? widget.options[index] : '');
+  late String question = widget.question;
+  late int visibleOptions = widget.options.length.clamp(2, 4).toInt();
   late int hours = widget.hours;
   String? error;
 
+  Future<void> confirmDiscard() async {
+    if (question == widget.question && options.where((s) => s.isNotEmpty).join('|') == widget.options.join('|') && hours == widget.hours) {
+      Navigator.pop(context);
+      return;
+    }
+    final discard = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Buang perubahan polling?'),
+      content: const Text('Perubahan yang belum disimpan akan hilang.'),
+      actions: [
+        OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batalkan')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: FamUi.error, shape: FamUi.controlShape), onPressed: () => Navigator.pop(context, true), child: const Text('Buang')),
+      ],
+    ));
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Buat polling'),
-    scrollable: true,
-    content: Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final (index, option) in options.indexed)
-        TextFormField(initialValue: option, maxLength: 60,
-          decoration: InputDecoration(labelText: 'Pilihan ${index + 1}${index >= 2 ? ' (opsional)' : ''}'),
-          onChanged: (value) => options[index] = value),
-      DropdownButton<int>(value: hours, items: [
-        for (final duration in [1, 24, 72, 168])
-          DropdownMenuItem(value: duration, child: Text('$duration jam')),
-      ], onChanged: (value) { if (value != null) setState(() => hours = value); }),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    title: Row(children: [
+      IconButton(tooltip: 'Tutup', onPressed: () => confirmDiscard(), icon: const Icon(Icons.close)),
+      const Expanded(child: Text('Buat polling', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20))),
     ]),
+    scrollable: true,
+    content: SizedBox(width: 600, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextFormField(initialValue: question, autofocus: true, minLines: 2, maxLines: 5, maxLength: 2000,
+        decoration: const InputDecoration(hintText: 'Ajukan pertanyaan', counterText: '', border: InputBorder.none),
+        style: const TextStyle(fontSize: 19), onChanged: (value) => question = value),
+      const SizedBox(height: 16),
+      for (var index = 0; index < visibleOptions; index++)
+        Padding(padding: const EdgeInsets.only(bottom: 10), child: TextFormField(
+          key: ValueKey(index), initialValue: options[index], maxLength: 60,
+          decoration: InputDecoration(hintText: 'Pilihan ${index + 1}', counterText: '',
+            fillColor: const Color(0xFFF5F6F5),
+            border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide)),
+          onChanged: (value) => options[index] = value)),
+      if (visibleOptions < 4) OutlinedButton.icon(
+        onPressed: () => setState(() => visibleOptions++),
+        style: OutlinedButton.styleFrom(shape: FamUi.controlShape, side: FamUi.controlSide),
+        icon: const Icon(Icons.add), label: const Text('Tambahkan pilihan')),
+      const SizedBox(height: 16),
+      const Divider(),
+      const SizedBox(height: 8),
+      Center(child: DropdownButton<int>(value: hours, underline: const SizedBox.shrink(), items: [
+        for (final duration in [1, 24, 72, 168])
+          DropdownMenuItem(value: duration, child: Text('Berakhir dalam $duration jam')),
+      ], onChanged: (value) { if (value != null) setState(() => hours = value); })),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ])),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      TextButton(onPressed: confirmDiscard, child: const Text('Batal')),
       FilledButton(onPressed: () {
+        if (question.trim().isEmpty) {
+          setState(() => error = 'Tuliskan pertanyaan polling terlebih dahulu.');
+          return;
+        }
         final entries = options.map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
         if (entries.length < 2 || entries.map((s) => s.toLowerCase()).toSet().length != entries.length) {
           setState(() => error = 'Tambahkan minimal dua pilihan yang berbeda.');
           return;
         }
-        Navigator.pop(context, (entries, hours));
-      }, child: const Text('Simpan polling')),
+        Navigator.pop(context, (entries, hours, question.trim()));
+      }, style: FilledButton.styleFrom(shape: FamUi.controlShape), child: const Text('Simpan polling')),
     ],
   );
 }
@@ -2488,9 +2701,10 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 }
 
 class FamAdminPage extends StatefulWidget {
-  const FamAdminPage({super.key, required this.sid, required this.openReports});
+  const FamAdminPage({super.key, required this.sid, required this.openReports, required this.openAnnouncements, required this.openAgenda, required this.openDirectory});
   final String sid;
   final Future<void> Function() openReports;
+  final Future<void> Function() openAnnouncements, openAgenda, openDirectory;
   @override
   State<FamAdminPage> createState() => _FamAdminPageState();
 }
@@ -2546,7 +2760,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
     body: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
       child: ListView(
-        primary: false,
+        primary: true,
         padding: const EdgeInsets.all(16),
         children: [
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
@@ -2570,9 +2784,9 @@ class _FamAdminPageState extends State<FamAdminPage> {
                   constraints: const BoxConstraints(minHeight: 108),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF3F7F5),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE3EBE6)),
+                    color: Colors.white,
+                    borderRadius: FamUi.panelRadius,
+                    border: Border.all(color: const Color(0xFFF0F2F1)),
                   ),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Icon(icon, size: 18, color: const Color(0xFF164D30)),
@@ -2584,17 +2798,24 @@ class _FamAdminPageState extends State<FamAdminPage> {
             ]);
           }),
           const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await widget.openReports();
-                if (mounted) await loadStats();
-              },
-              icon: const Icon(Icons.flag_outlined),
-              label: const Text('Laporan konten'),
+          const Text('Peralatan pengelola', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          for (final (icon, title, description, action) in [
+            (Icons.flag_outlined, 'Laporan konten', 'Tinjau laporan dan moderasi postingan', widget.openReports),
+            (Icons.campaign_outlined, 'Kelola pengumuman', 'Terbitkan, edit dan hapus pengumuman resmi', widget.openAnnouncements),
+            (Icons.event_outlined, 'Kelola agenda', 'Atur jadwal kegiatan dan riwayat acara', widget.openAgenda),
+            (Icons.people_outline, 'Direktori anggota', 'Lihat profil alumni terverifikasi', widget.openDirectory),
+          ]) ...[
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              leading: Icon(icon, color: const Color(0xFF07543D)),
+              title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(description),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async { await action(); if (mounted) await loadStats(); },
             ),
-          ),
+            const Divider(height: 1, color: Color(0xFFF0F2F1)),
+          ],
           const SizedBox(height: 22),
           const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
@@ -2653,10 +2874,54 @@ class _FamReportsPageState extends State<FamReportsPage> {
     }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(primary: true,padding:const EdgeInsets.all(16),children:[
     if(busy)const LinearProgressIndicator(),
     if(error.isNotEmpty)Text(error),
     if(!busy&&error.isEmpty&&rows.isEmpty)const Text('Tidak ada laporan terbuka.'),
     for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(row['body'].toString()),Text('Alasan: ${row['reason']}'),Wrap(spacing:8,children:[TextButton(onPressed:busy?null:()=>resolve(row,false),child:const Text('Tutup laporan')),OutlinedButton(onPressed:busy?null:()=>resolve(row,true),child:const Text('Hapus postingan'))])]))),
   ]));
+}
+
+class _DesktopScrollFrame extends StatefulWidget {
+  const _DesktopScrollFrame({required this.child});
+  final Widget child;
+  @override
+  State<_DesktopScrollFrame> createState() => _DesktopScrollFrameState();
+}
+class _DesktopScrollFrameState extends State<_DesktopScrollFrame> {
+  late final ScrollController controller = ScrollController(
+    onAttach: (_) => scheduleSync(),
+    onDetach: (_) => scheduleSync(),
+  );
+  bool attached = false;
+  bool scheduled = false;
+  void scheduleSync() {
+    if (scheduled) return;
+    scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduled = false;
+      if (!mounted) return;
+      final ready = controller.positions.length == 1;
+      if (attached != ready) setState(() => attached = ready);
+    });
+  }
+  @override
+  void dispose() { controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => PrimaryScrollController(
+    controller: controller,
+    child: RawScrollbar(
+      controller: controller,
+      thumbVisibility: attached && controller.positions.length == 1,
+      interactive: attached && controller.positions.length == 1,
+      scrollbarOrientation: ScrollbarOrientation.right,
+      thickness: 8,
+      radius: const Radius.circular(8),
+      thumbColor: const Color(0xFFB6BCB9),
+      notificationPredicate: (n) => controller.positions.length == 1 &&
+        n.depth == 0 && n.metrics.axis == Axis.vertical && n.context != null &&
+        identical(Scrollable.maybeOf(n.context!)?.position, controller.position),
+      child: widget.child,
+    ),
+  );
 }

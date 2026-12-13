@@ -1,5 +1,15 @@
 name: Publish production web
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'tool/android/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/web-preview.yml'
   workflow_dispatch:
     inputs:
       release_commit:
@@ -23,7 +33,7 @@ jobs:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: |
           test "$GITHUB_REF" = "refs/heads/main"
-          test "$RELEASE_COMMIT" = "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
           # Database batch applied and verified; R2 staging integration passed.
           # Physical Android notification validation remains a separate APK release check.
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
@@ -34,10 +44,40 @@ jobs:
           flutter-version: '3.35.7'
           cache: true
       - run: flutter create --platforms=web --org id.alumniconnect --project-name alumni_connect --no-pub .
+      - name: Install FAM web icons
+        run: |
+          python3 -m pip install Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import json
+          image = Image.open('assets/images/fam_logo.png').convert('RGBA')
+          def icon(size):
+              copy = image.copy()
+              copy.thumbnail((size, size), Image.Resampling.LANCZOS)
+              canvas = Image.new('RGBA', (size, size))
+              canvas.alpha_composite(copy, ((size-copy.width)//2, (size-copy.height)//2))
+              return canvas
+          icon(64).save('web/favicon.png')
+          icon(64).save('web/favicon.ico', sizes=[(16,16),(32,32),(48,48),(64,64)])
+          for size in (192,512):
+              icon(size).save(f'web/icons/Icon-{size}.png')
+              icon(size).save(f'web/icons/Icon-maskable-{size}.png')
+          p = Path('web/index.html')
+          p.write_text(p.read_text().replace('href="favicon.png"', 'href="favicon.ico"').replace('type="image/png" href="favicon.ico"', 'type="image/x-icon" href="favicon.ico"'))
+          p = Path('web/manifest.json')
+          data = json.loads(p.read_text())
+          data.update(name='FAM FALUJA', short_name='FAM FALUJA')
+          p.write_text(json.dumps(data))
+          PY
       - name: Remove generated sample test only if untracked
         run: |
           if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
       - run: flutter pub get --enforce-lockfile
+      - name: Remove generated lint configuration only if untracked
+        run: |
+          if ! git ls-files --error-unmatch analysis_options.yaml >/dev/null 2>&1; then rm -f analysis_options.yaml; fi
+      - run: flutter analyze --no-pub
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
       - run: supabase/tests/run-postgres.sh

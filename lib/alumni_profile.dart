@@ -1,3 +1,4 @@
+import 'fam_theme.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -79,7 +80,7 @@ class AlumniProfileDetails extends StatelessWidget {
         if (whatsapp != null) TextButton.icon(
           onPressed: () => openWhatsApp(context, whatsapp),
           icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
-          label: Text('WhatsApp $number'),
+          label: const Text('WhatsApp'),
         ),
       ],
     );
@@ -147,15 +148,12 @@ class AlumniProfileHeader extends StatelessWidget {
     return ColoredBox(
       color: Colors.white,
       child: LayoutBuilder(builder: (context, constraints) {
-        final coverHeight = (constraints.maxWidth / 3).clamp(104.0, 258.0);
-        final avatarSize = constraints.maxWidth >= 560 ? 116.0 : 96.0;
-        final avatarOverlap = avatarSize / 2;
-        final profileAvatar = SizedBox.square(dimension: avatarSize, child: FittedBox(child: avatar));
+        final coverHeight = (constraints.maxWidth * 0.24).clamp(112.0, 160.0);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: coverHeight + avatarOverlap + 16,
+              height: coverHeight + 66,
               child: Stack(
                 children: [
                   Container(
@@ -165,7 +163,7 @@ class AlumniProfileHeader extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xFF082F26), Color(0xFF126C52), Color(0xFF327961)],
+                        colors: [Color(0xFFE3EFE8), Color(0xFFEEF5F1), Color(0xFFF5F8F6)],
                         begin: Alignment.bottomLeft,
                         end: Alignment.topRight,
                       ),
@@ -198,7 +196,7 @@ class AlumniProfileHeader extends StatelessWidget {
                   ),
                   Positioned(
                     left: 16,
-                    top: coverHeight - avatarOverlap,
+                    top: coverHeight - 46,
                     child: DecoratedBox(
                       decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
                       child: Padding(
@@ -210,19 +208,19 @@ class AlumniProfileHeader extends StatelessWidget {
                                   onTap: onAvatarEdit,
                                   customBorder: const CircleBorder(),
                                   child: Stack(alignment: Alignment.bottomRight, children: [
-                                    profileAvatar,
+                                    avatar,
                                     const CircleAvatar(radius: 13, backgroundColor: Color(0xFF164D30),
                                       foregroundColor: Colors.white, child: Icon(Icons.photo_camera_outlined, size: 14)),
                                   ]),
                                 ),
                               )
-                            : profileAvatar,
+                            : avatar,
                       ),
                     ),
                   ),
                   if (editable) Positioned(
                     top: coverHeight + 6,
-                    left: avatarSize + 30,
+                    left: 124,
                     right: 12,
                     child: Wrap(
                       alignment: WrapAlignment.end,
@@ -235,7 +233,7 @@ class AlumniProfileHeader extends StatelessWidget {
                         ),
                         OutlinedButton(
                           onPressed: onEdit,
-                          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                          style: OutlinedButton.styleFrom(shape: FamUi.controlShape),
                           child: const Text('Edit profil'),
                         ),
                       ],
@@ -249,18 +247,8 @@ class AlumniProfileHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 7,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(profile['display_name']?.toString() ?? 'Alumni',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                      const Tooltip(
-                        message: 'Alumni terverifikasi',
-                        child: Icon(Icons.verified_rounded, color: Color(0xFF18704F), size: 19),
-                      ),
-                    ],
-                  ),
+                  Text(profile['display_name']?.toString() ?? 'Alumni',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   if (handle != null && handle.isNotEmpty) Text(
                     handle.startsWith('@') ? handle : '@$handle',
                     style: const TextStyle(color: Color(0xFF53665D)),
@@ -336,7 +324,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                       }
                       final row = snapshot.data;
                       if (row == null) return const Center(child: Text('Profil tidak tersedia.'));
-                      return ListView(
+                      return ListView(primary: true,
                         padding: EdgeInsets.zero,
                         children: [
                           AlumniProfileHeader(
@@ -442,8 +430,11 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
         DefaultTabController(
           length: widget.tabs.length,
           child: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
+            isScrollable: false,
+            tabAlignment: TabAlignment.fill,
+            labelPadding: EdgeInsets.zero,
+            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            indicatorSize: TabBarIndicatorSize.tab,
             onTap: (index) {
               final tab = widget.tabs[index];
               if (tab != selected) load(tab);

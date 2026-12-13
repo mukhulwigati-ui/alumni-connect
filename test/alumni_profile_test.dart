@@ -25,7 +25,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.text('Perempuan'), findsOneWidget);
-    expect(find.text('WhatsApp +12025550101'), findsOneWidget);
+    expect(find.text('WhatsApp'), findsOneWidget);
+    expect(find.textContaining('+12025550101'), findsNothing);
 
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AlumniProfileDetails(profile: {}))));
     await tester.pumpAndSettle();

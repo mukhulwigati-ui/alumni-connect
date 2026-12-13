@@ -24,19 +24,19 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk ke alumni connect'), findsOneWidget);
+    expect(find.text('Masuk ke FAM FALUJA'), findsOneWidget);
     expect(find.text('Admin FAM'), findsNothing);
     expect(find.text('Pengumuman FAM'), findsNothing);
     expect(find.text('Agenda alumni'), findsNothing);
   });
 
   testWidgets('poll editor rejects duplicate options and saves distinct ones', (tester) async {
-    (List<String>, int)? saved;
+    (List<String>, int, String)? saved;
     await tester.pumpWidget(MaterialApp(home: Scaffold(
       body: Builder(builder: (context) => TextButton(
         child: const Text('Buka'),
         onPressed: () async {
-          saved = await showDialog<(List<String>, int)>(
+          saved = await showDialog<(List<String>, int, String)>(
             context: context,
             builder: (_) => const PollEditor(options: ['Sabtu', 'sabtu'], hours: 24),
           );
@@ -47,14 +47,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan polling'));
     await tester.pumpAndSettle();
+    expect(find.text('Tuliskan pertanyaan polling terlebih dahulu.'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(0), ' Kapan reuni? ');
+    await tester.tap(find.text('Simpan polling'));
+    await tester.pumpAndSettle();
     expect(find.text('Tambahkan minimal dua pilihan yang berbeda.'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).at(1), ' Minggu ');
+    await tester.enterText(find.byType(TextFormField).at(2), ' Minggu ');
     await tester.tap(find.text('Simpan polling'));
     await tester.pumpAndSettle();
 
     expect(saved?.$1, ['Sabtu', 'Minggu']);
     expect(saved?.$2, 24);
+    expect(saved?.$3, 'Kapan reuni?');
   });
 
   testWidgets('an offscreen post is counted only after it becomes visible', (tester) async {

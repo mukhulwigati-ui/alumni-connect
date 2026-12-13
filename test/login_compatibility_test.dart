@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/fam_theme.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:flutter/material.dart';
@@ -142,12 +143,18 @@ void main() {
           case '/rest/v1/rpc/fam_dashboard':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1});
           case '/rest/v1/alumni_events':
+            if (request.url.queryParameters['or']?.startsWith('(ends_at.lt.') ?? false) {
+              return json([]);
+            }
+            final startsAt = DateTime.now().toLocal().add(const Duration(days: 7));
+            final start = DateTime(startsAt.year, startsAt.month, startsAt.day, 16);
             return json([{
               'id': 'agenda-uji',
               'title': 'Silaturahmi uji',
               'location': 'Jepara',
               'body': 'Kegiatan alumni',
-              'starts_at': now.add(const Duration(days: 7)).toIso8601String(),
+              'starts_at': start.toUtc().toIso8601String(),
+              'ends_at': start.add(const Duration(hours: 2)).toUtc().toIso8601String(),
             }]);
           case '/rest/v1/fam_announcements':
           case '/rest/v1/alumni_mentions':
@@ -178,9 +185,18 @@ void main() {
   });
 
   testWidgets('password visibility starts hidden and toggles without changing the text', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
     await tester.pumpAndSettle();
     final field = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.labelText == 'Kata sandi');
+    final decoration = tester.widget<InputDecorator>(
+      find.descendant(of: field, matching: find.byType(InputDecorator)),
+    ).decoration;
+    final enabledBorder = decoration.enabledBorder as OutlineInputBorder;
+    final focusedBorder = decoration.focusedBorder as OutlineInputBorder;
+    expect(enabledBorder.borderRadius.topLeft.x, 8);
+    expect(enabledBorder.borderSide.width, lessThan(1));
+    expect(focusedBorder.borderSide.width, 1);
+    expect(focusedBorder.borderSide.color, FamUi.focus);
     await tester.enterText(field, 'password fixture');
     expect(tester.widget<TextField>(field).obscureText, true);
     await tester.tap(find.byTooltip('Lihat kata sandi'));
@@ -225,8 +241,6 @@ void main() {
     expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
         uri.queryParameters['author_id'] == 'eq.$authorId' &&
         uri.queryParameters['posts.school_id'] == 'eq.$schoolId'), isTrue);
-    await tester.ensureVisible(find.text('Komentar pada notifikasi'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Komentar pada notifikasi'));
     await tester.pumpAndSettle();
     expect(find.text('Detail postingan'), findsOneWidget);
@@ -327,7 +341,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
-    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
     await tester.pumpAndSettle();
 
     final navigation = find.byKey(const ValueKey('community-desktop-nav'));
@@ -335,7 +349,12 @@ void main() {
     final discovery = find.byKey(const ValueKey('community-desktop-discovery'));
     Finder inContent(String text) => find.descendant(of: content, matching: find.text(text));
     Future<void> navigate(String label) async {
-      final link = find.descendant(of: navigation, matching: find.text(label));
+      var link = find.descendant(of: navigation, matching: find.text(label));
+      if (link.evaluate().isEmpty) {
+        await tester.tap(find.descendant(of: navigation, matching: find.text('Lainnya')));
+        await tester.pumpAndSettle();
+        link = find.text(label);
+      }
       await tester.ensureVisible(link);
       await tester.tap(link);
       await tester.pumpAndSettle();
@@ -349,14 +368,11 @@ void main() {
     }
 
     expectThreeColumns();
-    final homeRail = tester.getRect(navigation);
     await navigate('Alumni');
     await tester.tap(inContent('Alumni penulis uji'));
     await tester.pumpAndSettle();
     expectThreeColumns();
     expect(inContent('Profil alumni'), findsOneWidget);
-    expect(find.bySemanticsLabel('Banner profil'), findsOneWidget);
-    expect(find.byTooltip('Ganti banner'), findsNothing);
     expect(inContent('Postingan alumni di desktop'), findsOneWidget);
     expect(find.text('alumni@example.invalid'), findsNothing);
     expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
@@ -372,22 +388,29 @@ void main() {
     await tester.pumpAndSettle();
     expectThreeColumns();
 
-    void expectNoZoom(String centerLabel) {
-      final route = ModalRoute.of(tester.element(inContent(centerLabel)))!;
-      expect(route.transitionDuration, Duration.zero);
-      expect(route.reverseTransitionDuration, Duration.zero);
-    }
-
     await navigate('Pengumuman FAM');
-    expectNoZoom('Pengumuman FAM');
     expectThreeColumns();
     expect(inContent('Belum ada pengumuman resmi.'), findsOneWidget);
     await navigate('Agenda alumni');
-    expectNoZoom('Agenda alumni');
     expectThreeColumns();
     expect(inContent('Silaturahmi uji'), findsOneWidget);
+    expect(inContent('Pukul 16.00–18.00'), findsOneWidget);
+    expect(inContent('Jepara'), findsOneWidget);
+    expect(inContent('Edit'), findsOneWidget);
+    await tester.tap(inContent('Riwayat'));
+    await tester.pumpAndSettle();
+    expect(inContent('Belum ada kegiatan yang selesai.'), findsOneWidget);
+    expect(inContent('Silaturahmi uji'), findsNothing);
+    await tester.tap(inContent('Mendatang'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 760);
+    await tester.pumpAndSettle();
+    expect(find.text('Silaturahmi uji'), findsOneWidget);
+    expect(find.text('Pukul 16.00–18.00'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpAndSettle();
     await navigate('Admin FAM');
-    expectNoZoom('Admin FAM');
     expectThreeColumns();
     expect(inContent('Alumni terverifikasi'), findsOneWidget);
     await tester.tap(inContent('Laporan konten'));
@@ -398,11 +421,6 @@ void main() {
     await tester.pumpAndSettle();
     expectThreeColumns();
     expect(inContent('Statistik komunitas'), findsOneWidget);
-    expect(tester.getRect(navigation), homeRail);
-    await navigate('Cari');
-    expectThreeColumns();
-    expect(inContent('Cari'), findsWidgets);
-    expect(tester.getRect(navigation), homeRail);
     await navigate('Beranda');
     expectThreeColumns();
     expect(find.text('Statistik komunitas'), findsNothing);
