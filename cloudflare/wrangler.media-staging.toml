@@ -8,6 +8,7 @@ workers_dev = true
 SUPABASE_URL = "https://gviscddnnosycpolsyvl.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_nK3wSgqxdsWPVVLWFOjPwg_iuBTUDZP"
 MEDIA_UPLOADS = "true"
+MEDIA_CLEANUP_DELETE = "false"
 MEDIA_ALLOWED_ORIGINS = "http://localhost:8080,http://127.0.0.1:8080"
 
 [[r2_buckets]]

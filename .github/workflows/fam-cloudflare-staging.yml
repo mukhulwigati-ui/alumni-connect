@@ -1,0 +1,63 @@
+name: Verify FAM Cloudflare staging
+on:
+  push:
+    branches: [codex/fam-zero-bill-final]
+    paths:
+      - '.github/workflows/fam-cloudflare-staging.yml'
+      - 'cloudflare/**'
+      - 'tool/verify_cloudflare_staging.py'
+      - 'tool/collect_quota.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fam-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify staged credentials, Worker, R2 dry-run, and telemetry
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          FAM_CF_ANALYTICS_TOKEN: ${{ secrets.FAM_CF_ANALYTICS_TOKEN }}
+          FAM_STAGING_DATABASE_URL: ${{ secrets.FAM_STAGING_DATABASE_URL }}
+        run: |
+          set -eu
+          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN FAM_STAGING_DATABASE_URL; do
+            if [ -z "${!name}" ]; then
+              printf 'Missing staging configuration: %s\n' "$name"
+              missing=true
+            fi
+          done
+          test "${missing:-false}" = false
+          export FAM_QUOTA_PUBLISHABLE_KEY
+          FAM_QUOTA_PUBLISHABLE_KEY=$(python3 -c 'import tomllib; print(tomllib.load(open("cloudflare/wrangler.media-staging.toml","rb"))["vars"]["SUPABASE_PUBLISHABLE_KEY"])')
+          python3 tool/verify_cloudflare_staging.py
+  signing-inventory:
+    if: github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check only whether signing inputs are available
+        env:
+          FAM_ANDROID_KEYSTORE_BASE64: ${{ secrets.FAM_ANDROID_KEYSTORE_BASE64 }}
+          FAM_ANDROID_STORE_PASSWORD: ${{ secrets.FAM_ANDROID_STORE_PASSWORD }}
+          FAM_ANDROID_KEY_ALIAS: ${{ secrets.FAM_ANDROID_KEY_ALIAS }}
+          FAM_ANDROID_KEY_PASSWORD: ${{ secrets.FAM_ANDROID_KEY_PASSWORD }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+        run: |
+          for name in FAM_ANDROID_KEYSTORE_BASE64 FAM_ANDROID_STORE_PASSWORD FAM_ANDROID_KEY_ALIAS FAM_ANDROID_KEY_PASSWORD FAM_ANDROID_CERT_SHA256; do
+            if [ -n "${!name}" ]; then
+              printf '%s: configured\n' "$name"
+            else
+              printf '%s: unavailable to this workflow\n' "$name"
+            fi
+          done

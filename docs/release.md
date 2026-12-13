@@ -21,3 +21,20 @@ Bundel memuat migrasi setelah baseline dalam satu transaksi. Tinjau SQL, cocokka
 Audit awal menemukan fungsi bisnis di skema publik yang menggunakan `SECURITY DEFINER`. Migrasi akses memindahkan implementasinya ke `fam_private` dan mempertahankan tanda tangan REST melalui wrapper. Supabase juga melaporkan pengaturan perlindungan kata sandi bocor yang belum aktif dan fungsi sistem `rls_auto_enable` yang dapat dieksekusi oleh peran klien. Periksa pengaturan Auth dan kebijakan fungsi yang dikelola platform pada proyek produksi.
 
 Setelah commit lolos pemeriksaan dan dibaurkan ke `main`, jalankan sekali **Publish production web** untuk SHA tersebut dengan hasil pemeriksaan database dan perangkat sudah dicatat. Uji halaman dari URL GitHub Pages dan gunakan artefak APK dari revisi rilis yang sama. Sertakan paket Worker hasil perakitan di cutover yang sama. Pertahankan binding dan kredensial FCM yang aktif, lalu arahkan variabel repositori MEDIA_API_URL ke URL Worker media yang sudah diverifikasi.
+
+### Verifikasi Cloudflare staging
+
+Workflow **Verify FAM Cloudflare staging** memakai `CLOUDFLARE_ACCOUNT_ID`,
+`CLOUDFLARE_STAGING_API_TOKEN`, dan `FAM_STAGING_DATABASE_URL`. Gunakan token
+Workers Scripts Edit dan R2 Storage Edit yang dibatasi ke akun staging.
+`FAM_STAGING_DATABASE_URL` harus merupakan URI Postgres untuk proyek Supabase
+`gviscddnnosycpolsyvl` dengan direct connection atau session pooler.
+`FAM_CF_ANALYTICS_TOKEN` memerlukan Account Analytics Read. Jika tidak diisi,
+kolektor mencoba token Cloudflare staging yang sama.
+
+Workflow memeriksa bahwa bucket staging privat, menyiapkan pasangan secret Vault
+dan Worker, lalu mengunci operasi cleanup ke dry-run. Pengujian memakai satu
+postingan akun sintetis dan satu objek fixture tetap. Build lulus setelah
+Supabase mencatat hasil preview bertanda tangan, postingan dan objek tetap
+tersedia, serta empat observasi Cloudflare dikirim ke staging. Workflow ini juga
+memeriksa apakah input signing tersedia di runner tanpa menampilkan nilainya.
