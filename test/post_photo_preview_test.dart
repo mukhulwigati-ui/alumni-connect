@@ -1,0 +1,29 @@
+import 'dart:convert';
+
+import 'package:alumni_connect/post_photo.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final bytes = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==');
+
+  testWidgets('photo preview fills a 16:9 frame and opens an uncropped viewer', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width: 320, child: PostPhotoPreview(bytes: bytes)),
+    ))));
+    final frame = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(AspectRatio));
+    expect(tester.getSize(frame), const Size(320, 180));
+    final preview = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(Image));
+    expect(tester.widget<Image>(preview).fit, BoxFit.cover);
+    await tester.tap(find.byType(PostPhotoPreview));
+    await tester.pumpAndSettle();
+    final viewer = find.byType(InteractiveViewer);
+    expect(viewer, findsOneWidget);
+    expect(tester.widget<InteractiveViewer>(viewer).maxScale, 4);
+    final fullPhoto = find.descendant(of: viewer, matching: find.byType(Image));
+    expect(tester.widget<Image>(fullPhoto).fit, BoxFit.contain);
+    await tester.tap(find.byTooltip('Tutup foto'));
+    await tester.pumpAndSettle();
+    expect(viewer, findsNothing);
+  });
+}
