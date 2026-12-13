@@ -1,7 +1,7 @@
 name: Encrypt FAM production database backup
 on:
   push:
-    branches: [codex/fam-zero-bill-final]
+    branches: [ops/fam-owner-backup]
     paths: ['.github/workflows/fam-production-backup.yml', 'tool/backup_production_database.py']
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup:
-    if: (github.ref == 'refs/heads/codex/fam-zero-bill-final' || github.ref == 'refs/heads/main') && vars.FAM_BACKUP_AGE_RECIPIENT != ''
+    if: github.ref == 'refs/heads/ops/fam-owner-backup'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -32,8 +32,9 @@ jobs:
       - name: Backup, check recoverability, and encrypt for the owner
         env:
           FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
-          FAM_BACKUP_AGE_RECIPIENT: ${{ vars.FAM_BACKUP_AGE_RECIPIENT }}
-        run: python3 tool/backup_production_database.py "$RUNNER_TEMP/fam-encrypted-backup"
+        run: |
+          export FAM_BACKUP_AGE_RECIPIENT="$(cat tool/fam-backup-owner.age.pub)"
+          python3 tool/backup_production_database.py "$RUNNER_TEMP/fam-encrypted-backup"
       - name: Upload ciphertext and checksum
         uses: actions/upload-artifact@v4
         with:
