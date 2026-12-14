@@ -6,6 +6,7 @@ const brand = 'FAMEDIA';
 const logo = appSite + '/images/fam_logo_social_v2.png';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
+const statusPath = /^\/([a-z0-9_]{3,30})\/status\/([0-9]{1,19})\/?$/;
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
@@ -93,17 +94,21 @@ function short(value, length) {
   return characters.length <= length ? value : characters.slice(0, length - 1).join('') + '…';
 }
 
-function postSlug(body) {
-  return body.trim().split('\n', 1)[0].toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-    .slice(0, 80).replace(/-+$/g, '') || 'postingan';
+function canonicalPost(post, id) {
+  const handle = post.mention_handle;
+  const status = post.status_id;
+  if (typeof handle === 'string' && /^[a-z0-9_]{3,30}$/.test(handle) &&
+      typeof status === 'string' && /^[0-9]{1,19}$/.test(status)) {
+    return appSite + '/' + handle + '/status/' + status;
+  }
+  return site + '/post/' + id;
 }
 
 function publicPage(request, id, post) {
   const body = post.body.trim();
   const title = short(body.split('\n', 1)[0].trim() || 'Postingan alumni', 85);
   const description = short(body.replace(/\s+/g, ' '), 180);
-  const canonical = site + '/post/' + postSlug(body) + '/' + id;
+  const canonical = canonicalPost(post, id);
   const image = post.photo_attached ? site + '/share-media/' + id : logo;
   const date = new Date(post.created_at);
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
@@ -161,7 +166,9 @@ async function serveImage(request, env, id, signal) {
 
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
-  if (url.origin !== site) return null;
+  if (url.origin !== site && url.origin !== appSite) return null;
+  // Main domain only intercepts public sharing paths; other requests stay with Pages.
+  if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && url.pathname !== '/sitemap.xml') return null;
   if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
     const fingerprint = String(env.FAM_ANDROID_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
     if (!/^[A-F0-9]{64}$/.test(fingerprint)) return reply(request, 503, null, 'text/plain; charset=utf-8');
@@ -178,9 +185,10 @@ export async function handlePublicSharing(request, env) {
     return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${site}/sitemap.xml\n`, 'text/plain; charset=utf-8');
   }
   const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
+  const statusMatch = statusPath.exec(url.pathname);
   const imageId = imagePath.exec(url.pathname)?.[1]?.toLowerCase();
   const sitemap = url.pathname === '/sitemap.xml';
-  if (!postId && !imageId && !sitemap) {
+  if (!postId && !statusMatch && !imageId && !sitemap) {
     if (url.pathname.startsWith('/post/')) return unavailable(request);
     if (url.pathname.startsWith('/share-media/')) return reply(request, 404, null, 'text/plain; charset=utf-8');
     return null;
@@ -189,7 +197,7 @@ export async function handlePublicSharing(request, env) {
     return reply(request, 405, null, 'text/plain; charset=utf-8', privateRobots, { Allow: 'GET, HEAD' });
   }
   if (env.FAM_PUBLIC_SHARING !== 'true') {
-    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
   const signal = AbortSignal.timeout(5000);
   try {
@@ -202,12 +210,20 @@ export async function handlePublicSharing(request, env) {
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${links}</urlset>`,
         'application/xml; charset=utf-8', 'noindex');
     }
-    const rows = await rpc(env, 'fam_public_post', { post_id: postId }, signal);
+    const rows = statusMatch
+      ? await rpc(env, 'fam_public_status', { requested_status: statusMatch[2] }, signal)
+      : await rpc(env, 'fam_public_post', { post_id: postId }, signal);
     const post = rows[0];
-    if (!post || post.id !== postId || typeof post.body !== 'string') return unavailable(request, postId);
-    // Serve both legacy and readable URLs directly for social crawlers; canonical deduplicates them.
-    return publicPage(request, postId, post);
+    if (!post || typeof post.id !== 'string' || !postPath.test('/post/' + post.id) ||
+        typeof post.body !== 'string' || (postId && post.id !== postId) ||
+        (statusMatch && post.status_id !== statusMatch[2])) return unavailable(request, postId);
+    if (statusMatch && canonicalPost(post, post.id) !== appSite + '/' + statusMatch[1] + '/status/' + statusMatch[2]) {
+      const canonical = canonicalPost(post, post.id);
+      if (!canonical.startsWith(appSite + '/')) return unavailable(request, postId);
+      return reply(request, 302, null, 'text/plain; charset=utf-8', 'noindex', { Location: canonical });
+    }
+    return publicPage(request, post.id, post);
   } catch {
-    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
