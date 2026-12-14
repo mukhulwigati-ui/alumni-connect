@@ -2704,7 +2704,7 @@ update(() { sending = true; error = null; });
       }
       await run(() async {
         if (register) {
-          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: 'https://mukhulwigati-ui.github.io/alumni-connect/');
+          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: 'https://famedia.web.id/');
           if (result.session != null) { await load(); }
           else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
         } else {

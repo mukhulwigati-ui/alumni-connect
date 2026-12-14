@@ -52,7 +52,7 @@ jobs:
           assert byname['PUSH_WEBHOOK_SECRET']['type']=='secret_text'
           assert all(b['type'] in ('secret_text','plain_text','r2_bucket') for b in bindings)
           result=[{'name':b['name'],'type':'inherit'} if b['type']=='secret_text' else b for b in bindings]
-          extra={'SUPABASE_PUBLISHABLE_KEY':byname['SUPABASE_ANON_KEY']['text'],'MEDIA_UPLOADS':'true','MEDIA_ALLOWED_ORIGINS':'https://mukhulwigati-ui.github.io'}
+          extra={'SUPABASE_PUBLISHABLE_KEY':byname['SUPABASE_ANON_KEY']['text'],'MEDIA_UPLOADS':'true','MEDIA_ALLOWED_ORIGINS':'https://mukhulwigati-ui.github.io,https://famedia.web.id'}
           result=[b for b in result if b['name'] not in extra]
           result.extend({'name':k,'type':'plain_text','text':v} for k,v in extra.items())
           Path('metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':result,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))

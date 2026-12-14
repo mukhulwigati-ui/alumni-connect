@@ -77,7 +77,7 @@ jobs:
       - name: Build production web
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
-        run: flutter build web --no-pub --release --base-href /alumni-connect/ --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+        run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web

@@ -28,7 +28,7 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib test
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
-      - run: flutter build web --no-pub --release --base-href /alumni-connect/
+      - run: flutter build web --no-pub --release --base-href /
   database-worker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
