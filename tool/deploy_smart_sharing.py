@@ -107,24 +107,42 @@ def upload(path, source, config, directory):
         raise RuntimeError("Worker upload was rejected")
 
 
+def check_endpoint(opener, url, status, marker):
+    try:
+        response = opener.open(f"{url}?check={time.time_ns()}", timeout=8)
+    except HTTPError as error:
+        response = error
+    with response:
+        # Cloudflare can prepend a managed robots policy before the origin's
+        # sitemap directive. Permit a bounded read large enough for both.
+        return response.status == status and marker in response.read(16 * 1024)
+
+
 def smoke():
-    requests = [
-        (ORIGIN + "/sitemap.xml", 200, b"<urlset"),
-        (ORIGIN + "/robots.txt", 200, b"Sitemap:"),
-        (ORIGIN + "/.well-known/assetlinks.json", 200, b"id.alumniconnect.alumni_connect"),
-        (ORIGIN + "/post/00000000-0000-0000-0000-000000000000", 404, b"noindex"),
-    ]
-    for url, status, text in requests:
+    checks = (
+        ("sitemap", ORIGIN + "/sitemap.xml", 200, b"<urlset"),
+        ("robots", ORIGIN + "/robots.txt", 200, b"Sitemap:"),
+        ("Android association", ORIGIN + "/.well-known/assetlinks.json", 200, b"id.alumniconnect.alumni_connect"),
+        ("private post", ORIGIN + "/post/00000000-0000-0000-0000-000000000000", 404, b"noindex"),
+    )
+    opener = build_opener(NoRedirect())
+    failed = []
+    for name, url, status, marker in checks:
         try:
-            with build_opener(NoRedirect()).open(url, timeout=8) as response:
-                if response.status != status or text not in response.read(1024):
-                    return False
-        except HTTPError as error:
-            if error.code != status or text not in error.read(1024):
-                return False
-    with build_opener(NoRedirect()).open(MEDIA_HEALTH, timeout=8) as response:
-        health = json.load(response)
-    return health.get("quota_guard") == 2 and health.get("upload_enabled") is True
+            if not check_endpoint(opener, url, status, marker):
+                failed.append(name)
+        except OSError:
+            failed.append(name)
+    try:
+        with opener.open(MEDIA_HEALTH, timeout=8) as response:
+            health = json.load(response)
+        if health.get("quota_guard") != 2 or health.get("upload_enabled") is not True:
+            failed.append("private media")
+    except (OSError, ValueError):
+        failed.append("private media")
+    if failed:
+        print("Worker smoke checks pending: " + ", ".join(failed), flush=True)
+    return not failed
 
 
 def main():
@@ -157,8 +175,9 @@ def main():
         directory = Path(temp)
         try:
             if new_modules != old_modules or new_settings != old_settings:
-                upload(path, new_modules, new_settings, directory)
+                # The provider may accept an upload even if its response times out.
                 uploaded = True
+                upload(path, new_modules, new_settings, directory)
             for _ in range(8):
                 try:
                     if smoke():

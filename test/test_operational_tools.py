@@ -79,3 +79,16 @@ class QuotaValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Non-finite minutes"):
                 list(quota.github(now, now, now + timedelta(days=31)))
 
+
+
+class WorkerReleaseSmokeTest(unittest.TestCase):
+    def test_matches_sitemap_directive_after_managed_robots_prefix(self):
+        from unittest.mock import Mock
+        from tool.deploy_smart_sharing import check_endpoint
+
+        response = io.BytesIO(b"# Managed robots policy\n" * 90 + b"Sitemap: https://example.org/sitemap.xml\n")
+        response.status = 200
+        opener = Mock()
+        opener.open.return_value = response
+        self.assertTrue(check_endpoint(opener, "https://example.org/robots.txt", 200, b"Sitemap:"))
+        self.assertTrue(opener.open.call_args.args[0].startswith("https://example.org/robots.txt?check="))
