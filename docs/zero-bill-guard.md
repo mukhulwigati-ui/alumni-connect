@@ -24,6 +24,8 @@ Sumber resmi proyek dan organisasi. [Supabase](https://supabase.com/pricing) · 
 - Worker memerlukan `MEDIA_QUOTA_SECRET` yang cocok dengan Vault `fam_r2_quota_secret`. Tanpa secret atau observasi Cloudflare yang segar, permintaan foto gagal tertutup. Reservasi transaksi mencatat kemungkinan satu PUT dan satu HEAD per unggahan, atau satu GET per unduhan. Database mencatat estimasi konservatif terpisah dari pengukuran penyedia. Konfigurasi manual Worker tetap tersedia. Jalur FCM lama tetap lewat modul yang sama.
 - Batas akun tetap berlaku untuk proyek atau aplikasi lain pada akun yang sama. Permintaan yang ditolak oleh aplikasi sudah dapat dihitung oleh Workers. Kredensial R2 langsung, binding Worker lain dan endpoint penyedia berada di luar reservasi aplikasi. Pantau lonjakan, keterlambatan Analytics, kelas penyimpanan R2, dan biaya Cloudflare melalui dashboard akun. Gunakan kelas R2 Standard. Target Rp0 bergantung pada penggunaan akun dan konfigurasi penyedia.
 
+Pembatasan manual media hanya tersedia untuk admin FAM yang disetujui. Admin memilih tingkat pembatasan dan mengisi alasan. Pembatasan berakhir otomatis setelah dua jam atau dapat diakhiri lewat opsi **Ikuti pengukuran otomatis**. Server tetap mengambil tingkat tertinggi antara pembatasan manual dan proteksi dari metrik yang diukur. Pendaftaran, agenda, dan linimasa tetap mengikuti mode komunitas. Setiap perubahan tercatat di audit privat dengan pelaku, alasan, mode lama, mode baru, dan waktu kedaluwarsa.
+
 ## Retensi dan dry-run
 
 1. Pastikan Data API hanya mengekspos skema yang diperlukan. Jalankan `supabase/tests/run-postgres.sh`, `supabase/tests/run-postgrest.sh --media` dan `node --test cloudflare/cleanup.test.mjs test/push_payload_test.mjs`.
