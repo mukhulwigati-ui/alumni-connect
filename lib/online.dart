@@ -3179,6 +3179,61 @@ class _FamAdminPageState extends State<FamAdminPage> {
   Map<String, dynamic> quotaStats = {};
   bool quotaError = false;
 
+  bool savingMediaOverride = false;
+
+  Future<void> editMediaOverride(int current) async {
+    var mode = current;
+    var reason = '';
+    final result = await showDialog<(int, String)>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Pembatasan media sementara'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Berlaku hingga 2 jam. Pembatasan otomatis tetap mengikuti hasil pengukuran.'),
+          const SizedBox(height: 12),
+          DropdownButton<int>(
+            value: mode,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Ikuti pengukuran otomatis')),
+              DropdownMenuItem(value: 2, child: Text('Muat foto secara manual')),
+              DropdownMenuItem(value: 3, child: Text('Batasi unggah foto')),
+              DropdownMenuItem(value: 4, child: Text('Jeda layanan foto')),
+            ],
+            onChanged: (next) => update(() => mode = next ?? mode),
+          ),
+          TextField(
+            maxLength: 240,
+            decoration: const InputDecoration(labelText: 'Alasan perubahan'),
+            onChanged: (value) => update(() => reason = value.trim()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+          FilledButton(
+            onPressed: reason.length < 8 ? null : () => Navigator.pop(context, (mode, reason)),
+            child: const Text('Terapkan'),
+          ),
+        ],
+      )),
+    );
+    if (result == null || !mounted || savingMediaOverride) return;
+    setState(() => savingMediaOverride = true);
+    try {
+      await db.rpc('fam_set_media_quota_override', params: {
+        'sid': widget.sid, 'requested_mode': result.$1, 'reason': result.$2,
+      });
+      if (mounted) await loadQuota();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pembatasan media gagal disimpan. Coba lagi.')),
+      );
+    } finally {
+      if (mounted) setState(() => savingMediaOverride = false);
+    }
+  }
+
   Future<void> loadQuota() async {
     try {
       final result = await db.rpc('fam_quota_dashboard', params: {'sid': widget.sid}) as Map<String, dynamic>;
@@ -3209,6 +3264,14 @@ class _FamAdminPageState extends State<FamAdminPage> {
             Text('Unggah foto: ${write < 3 ? 'Diizinkan' : 'Dibatasi'} · Mode unggah ${quotaStatus(write.toInt())}'),
           if (quotaStats['manual_mode'] case final num manual when manual > 0)
             Text('Pembatasan darurat manual aktif: ${quotaStatus(manual.toInt())}'),
+          if (quotaStats['media_override'] case final Map<String, dynamic> control) ...[
+            if (control['expires_at'] case final String expiry)
+              Text('Pembatasan media berakhir ${DateTime.parse(expiry).toLocal().toString().substring(0, 16)}'),
+            OutlinedButton(
+              onPressed: savingMediaOverride ? null : () => editMediaOverride((control['mode'] as num).toInt()),
+              child: const Text('Atur pembatasan media'),
+            ),
+          ],
           if (metrics == null)
             const Text('Rincian kuota belum tersedia.')
           else

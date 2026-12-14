@@ -68,6 +68,31 @@ select pg_temp.expect(public.fam_quota_mode() = 4 and public.fam_media_quota_mod
   'manual emergency override wins over the floor');
 update fam_private.quota_guard set manual_mode = 0;
 select pg_temp.expect(public.fam_quota_mode() = 1, 'lifting the override restores access');
+update fam_private.quota_metrics set mode = 0 where metric = 'worker_requests';
+select pg_temp.expect(not has_function_privilege('anon','public.fam_set_media_quota_override(uuid,integer,text)','execute'),
+  'anonymous cannot set a media override');
+set role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
+do $$
+begin
+  perform public.fam_set_media_quota_override('7612b62c-9db4-46a8-8fb2-77be080e25d1',4,'Synthetic emergency');
+  raise exception 'member changed the media override';
+exception when insufficient_privilege then null;
+end;
+$$;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
+select public.fam_set_media_quota_override('7612b62c-9db4-46a8-8fb2-77be080e25d1',3,'Synthetic emergency');
+select pg_temp.expect(public.fam_media_quota_mode(true) = 3 and public.fam_quota_mode() = 1,
+  'FAM admin media restriction leaves community access at its measured mode');
+select pg_temp.expect(not has_table_privilege('authenticated','fam_private.quota_media_override_audit','select'),
+  'clients cannot read the internal media override audit');
+reset role;
+select pg_temp.expect((select count(*) from fam_private.quota_media_override_audit where mode=3 and
+  actor_id='20000000-0000-0000-0000-000000000003' and expires_at > changed_at) = 1,
+  'media restriction records its actor, expiry and reason');
+update fam_private.quota_media_override set expires_at=now() - interval '1 minute' where singleton;
+select pg_temp.expect(fam_private.effective_quota('media_write') = 1,
+  'an expired manual media floor restores the measured mode automatically');
 rollback to media_states;
 savepoint egress_observations;
 update fam_private.quota_metrics set used = 10, observed_at = now(),

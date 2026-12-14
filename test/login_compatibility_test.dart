@@ -38,6 +38,7 @@ void main() {
   var modern = false;
   var communityQuota = 0;
   var mediaQuota = 0;
+  Map<String, dynamic>? mediaOverride;
   final bannerUploads = <http.Request>[];
   final bannerImage = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIklEQVR4nGMU8zVgoA1gopG5o0aPGj1q9KjRo0aPGk1TowGpXAC7GckZogAAAABJRU5ErkJggg==',
@@ -173,6 +174,17 @@ void main() {
             return json(mediaQuota);
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
+          case '/rest/v1/rpc/fam_quota_dashboard':
+            return json({
+              'mode': 1,
+              'media_read_mode': mediaOverride?['requested_mode'] ?? 1,
+              'media_write_mode': mediaOverride?['requested_mode'] ?? 1,
+              'media_override': {'mode': mediaOverride?['requested_mode'] ?? 0},
+              'metrics': [],
+            });
+          case '/rest/v1/rpc/fam_set_media_quota_override':
+            mediaOverride = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('', 204, request: request);
           case '/rest/v1/rpc/fam_dashboard':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1});
           case '/rest/v1/alumni_events':
@@ -477,6 +489,32 @@ void main() {
     expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('admin media override requires a reason and refreshes the media controls', (tester) async {
+    mediaOverride = null;
+    addTearDown(() => mediaOverride = null);
+    await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Atur pembatasan media'));
+    await tester.pumpAndSettle();
+    final submit = find.widgetWithText(FilledButton, 'Terapkan');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batasi unggah foto').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Alasan perubahan'), 'Uji pembatasan media');
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(mediaOverride, {
+      'sid': schoolId,
+      'requested_mode': 3,
+      'reason': 'Uji pembatasan media',
+    });
+    expect(find.textContaining('Unggah foto: Dibatasi'), findsOneWidget);
+    expect(find.textContaining('Pembatasan komunitas: Hemat'), findsOneWidget);
   });
 
   testWidgets('desktop community pages keep both sidebars and show another alumni’s posts', (tester) async {
