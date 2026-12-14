@@ -43,7 +43,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
       'X-Robots-Tag': robots,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       ...extra,
     },
   });
@@ -168,7 +168,7 @@ export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
   if (url.origin !== site && url.origin !== appSite) return null;
   // Main domain only intercepts public sharing paths; other requests stay with Pages.
-  if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && url.pathname !== '/sitemap.xml') return null;
+  if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;
   if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
     const fingerprint = String(env.FAM_ANDROID_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
     if (!/^[A-F0-9]{64}$/.test(fingerprint)) return reply(request, 503, null, 'text/plain; charset=utf-8');
@@ -182,7 +182,7 @@ export async function handlePublicSharing(request, env) {
   }
   if (url.pathname === '/robots.txt' && env.FAM_PUBLIC_SHARING === 'true') {
     if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
-    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${site}/sitemap.xml\n`, 'text/plain; charset=utf-8');
+    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${appSite}/sitemap.xml\n`, 'text/plain; charset=utf-8');
   }
   const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
   const statusMatch = statusPath.exec(url.pathname);
@@ -203,9 +203,11 @@ export async function handlePublicSharing(request, env) {
   try {
     if (imageId) return await serveImage(request, env, imageId, signal);
     if (sitemap) {
-      const rows = await rpc(env, 'fam_public_sitemap', {}, signal);
+      const rows = await rpc(env, 'fam_public_status_sitemap', {}, signal);
       const links = rows.filter((row) => typeof row.id === 'string' && postPath.test('/post/' + row.id))
-        .map((row) => `<url><loc>${site}/post/${row.id}</loc></url>`).join('');
+        .map((row) => canonicalPost(row, row.id))
+        .filter((link) => link.startsWith(appSite + '/'))
+        .map((link) => `<url><loc>${escape(link)}</loc></url>`).join('');
       return reply(request, 200, '<?xml version="1.0" encoding="UTF-8"?>' +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${links}</urlset>`,
         'application/xml; charset=utf-8', 'noindex');
