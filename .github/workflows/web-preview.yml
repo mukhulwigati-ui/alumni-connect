@@ -56,22 +56,37 @@ jobs:
           from shutil import copyfile
           Path('web/images').mkdir(parents=True, exist_ok=True)
           copyfile('assets/images/fam_logo.png', 'web/images/fam_logo.png')
+          # Preserve the original logo; publish a smaller copy for link crawlers.
+          social = image.copy()
+          social.thumbnail((600, 600), Image.Resampling.LANCZOS)
+          social_path = Path('web/images/fam_logo_social_v2.png')
+          for edge in (600, 512, 400, 320, 256):
+              social.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+              social.save(social_path, optimize=True)
+              if social_path.stat().st_size <= 200000:
+                  break
+          assert social_path.stat().st_size <= 200000
+          width, height = social.size
           import re
           html = p.read_text()
           html = re.sub(r'<title>.*?</title>', '<title>FAM FALUJA | Forum Alumni Al Muttaqin</title>', html, flags=re.S)
           html = re.sub(r'<meta\s+name="description"[^>]*>', '', html)
-          metadata = '''<meta name="description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
+          metadata = f'''<meta name="description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
           <meta property="og:type" content="website">
           <meta property="og:site_name" content="FAMEDIA">
           <meta property="og:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
           <meta property="og:description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
           <meta property="og:url" content="https://famedia.web.id/">
-          <meta property="og:image" content="https://famedia.web.id/images/fam_logo.png">
+          <meta property="og:image" content="https://famedia.web.id/images/fam_logo_social_v2.png">
           <meta property="og:image:type" content="image/png">
+          <meta property="og:image:secure_url" content="https://famedia.web.id/images/fam_logo_social_v2.png">
+          <meta property="og:image:width" content="{width}">
+          <meta property="og:image:height" content="{height}">
+          <meta property="og:image:alt" content="Logo FAM FALUJA">
           <meta name="twitter:card" content="summary_large_image">
           <meta name="twitter:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
           <meta name="twitter:description" content="Satu almamater, sejuta cerita.">
-          <meta name="twitter:image" content="https://famedia.web.id/images/fam_logo.png">'''
+          <meta name="twitter:image" content="https://famedia.web.id/images/fam_logo_social_v2.png">'''
           assert '</head>' in html
           p.write_text(html.replace('</head>', metadata + '\n</head>'))
           p = Path('web/manifest.json')
