@@ -5,7 +5,7 @@ const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const brand = 'FAMEDIA';
 const logo = appSite + '/images/fam_logo_social_v2.png';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const postPath = new RegExp(`^/post/(${uuid})/?$`, 'i');
+const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
@@ -93,11 +93,17 @@ function short(value, length) {
   return characters.length <= length ? value : characters.slice(0, length - 1).join('') + '…';
 }
 
+function postSlug(body) {
+  return body.trim().split('\n', 1)[0].toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 80).replace(/-+$/g, '') || 'postingan';
+}
+
 function publicPage(request, id, post) {
   const body = post.body.trim();
   const title = short(body.split('\n', 1)[0].trim() || 'Postingan alumni', 85);
   const description = short(body.replace(/\s+/g, ' '), 180);
-  const canonical = site + '/post/' + id;
+  const canonical = site + '/post/' + postSlug(body) + '/' + id;
   const image = post.photo_attached ? site + '/share-media/' + id : logo;
   const date = new Date(post.created_at);
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
@@ -199,9 +205,7 @@ export async function handlePublicSharing(request, env) {
     const rows = await rpc(env, 'fam_public_post', { post_id: postId }, signal);
     const post = rows[0];
     if (!post || post.id !== postId || typeof post.body !== 'string') return unavailable(request, postId);
-    if (url.origin !== site || url.pathname !== '/post/' + postId) {
-      return reply(request, 308, null, 'text/plain; charset=utf-8', 'index, follow', { Location: site + '/post/' + postId });
-    }
+    // Serve both legacy and readable URLs directly for social crawlers; canonical deduplicates them.
     return publicPage(request, postId, post);
   } catch {
     return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
