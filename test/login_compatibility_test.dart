@@ -315,15 +315,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(readAt, isNotNull);
 
-    await tester.tap(find.text('Sembunyikan komentar'));
-    await tester.pumpAndSettle();
     final comment = find.descendant(
       of: detail, matching: find.text('Komentar pada notifikasi', findRichText: true),
     );
-    expect(comment, findsNothing);
-    await tester.tap(find.text('Lihat 1 komentar'));
-    await tester.pumpAndSettle();
     expect(comment, findsOneWidget);
+    expect(find.text('Sembunyikan komentar'), findsNothing);
 
     await tester.tap(find.widgetWithText(TextButton, 'Balas'));
     await tester.pumpAndSettle();
@@ -343,6 +339,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(detail, findsNothing);
     expect(find.text('Alumni penulis uji membalas percakapan Anda'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('timeline reply closes composer and shows thread only in detail', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final before = List<Map<String, dynamic>>.from(comments);
+    addTearDown(() { comments..clear()..addAll(before); });
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    final initialCount = comments.length;
+    final reply = find.byTooltip('Balas postingan');
+    await tester.ensureVisible(reply);
+    await tester.tap(reply);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Posting balasan Anda'), 'Balasan dari timeline');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Balas'));
+    await tester.pumpAndSettle();
+    expect(comments.length, initialCount + 1);
+    expect(comments[1]['parent_id'], isNull);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
+    final thread = find.text('Lihat ${initialCount + 1} komentar');
+    await tester.ensureVisible(thread);
+    await tester.tap(thread);
+    await tester.pumpAndSettle();
+    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.text('Balasan dari timeline', findRichText: true), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
