@@ -304,7 +304,7 @@ void main() {
 
     expect(find.text('Detail postingan'), findsOneWidget);
     expect(readAt, isNull);
-    final detail = find.byType(Dialog);
+    final detail = find.ancestor(of: find.text('Detail postingan'), matching: find.byType(Scaffold)).first;
     final like = find.descendant(of: detail, matching: find.byTooltip('Suka'));
     expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite_border)), findsOneWidget);
     await tester.tap(like);
@@ -369,11 +369,15 @@ void main() {
     expect(comments.map((c) => c['id']).toSet().length, comments.length);
     expect(find.byType(Dialog), findsNothing);
     expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
-    final thread = find.text('Lihat ${initialCount + 1} komentar');
+    expect(find.text('Lihat ${initialCount + 1} komentar'), findsNothing);
+    final thread = find.text('Postingan dari skema lama', findRichText: true);
     await tester.ensureVisible(thread);
     await tester.tap(thread);
     await tester.pumpAndSettle();
     expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byKey(const ValueKey('community-desktop-nav')), findsOneWidget);
+    expect(find.byKey(const ValueKey('community-desktop-discovery')), findsOneWidget);
     expect(find.text('Balasan dari timeline', findRichText: true), findsOneWidget);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
     await tester.pumpAndSettle();
