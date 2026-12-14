@@ -1642,14 +1642,13 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   bool canChangeVisibility(Map<String, dynamic> row) =>
       sharingAvailable && !legacyBackend && row['author_id'] == db.auth.currentUser?.id &&
-      row['is_repost'] != true && row['original_post_id'] == null &&
-      !row['body'].toString().startsWith(promotionPrefix);
+      row['is_repost'] != true && row['original_post_id'] == null;
 
-  Future<bool> confirmPublicSharing() async => await showDialog<bool>(
+  Future<bool> confirmPublicSharing({bool promotion = false}) async => await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Jadikan postingan publik?'),
-      content: const Text('Siapa saja dapat melihat isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
+      content: Text(promotion ? 'Siapa saja, termasuk bukan anggota FAM, dapat melihat username, produk, harga, foto, dan nomor WhatsApp usaha. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Saya memiliki izin untuk mempublikasikan kontak usaha ini.' : 'Siapa saja dapat melihat username, isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Jadikan publik')),
@@ -1677,7 +1676,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid = db.auth.currentUser?.id;
     if (!canChangeVisibility(row)) return;
     final publish = row['is_public'] != true;
-    if (publish && !await confirmPublicSharing()) return;
+    if (publish && !await confirmPublicSharing(promotion: row['body'].toString().startsWith(promotionPrefix))) return;
     if (!mounted || db.auth.currentUser?.id != uid) return;
     await run(() async {
       final id = row['id'];
@@ -2479,7 +2478,7 @@ update(() { sending = true; error = null; });
                                 }
                                 final attachment = photo;
                                 if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
-                                if (publish && !promotion) {
+                                if (publish) {
                                   await db.from('posts').update({'is_public': true}).eq('id', savedPostId!).select('id').single();
                                 }
                                 if (ctx.mounted) Navigator.pop(ctx, true);
@@ -2523,16 +2522,16 @@ update(() { sending = true; error = null; });
                           disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
-                    if (!promotion && sharingAvailable && !legacyBackend)
+                    if (sharingAvailable && !legacyBackend)
                       visibilityPicker(publish, !editing ? null : (value) async {
-                        if (value && !await confirmPublicSharing()) return;
-                        if (ctx.mounted) update(() => publish = value);
+                        if (value && !await confirmPublicSharing(promotion: promotion)) return;
+                        if (ctx.mounted) update(() { publish = value; if (promotion) consent = false; });
                       }),
                     if (promotion) ...[
                       TextField(controller: product, enabled: editing, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama produk / jasa')),
                       TextField(controller: price, enabled: editing, maxLength: 40, decoration: const InputDecoration(labelText: 'Harga (contoh Rp75.000)')),
                       TextField(controller: whatsapp, enabled: editing, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp (08… atau +62…)')),
-                      CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: editing ? (v) => update(() => consent = v == true) : null, title: const Text('Saya setuju nomor WhatsApp ini dipublikasikan kepada alumni.')),
+                      CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: editing ? (v) => update(() => consent = v == true) : null, title: Text(publish ? 'Saya mengizinkan nomor WhatsApp usaha ini ditampilkan kepada masyarakat umum, termasuk mesin pencari.' : 'Saya setuju nomor WhatsApp usaha ini ditampilkan kepada anggota FAM.')),
                     ],
                     if (photo != null) ...[
                       const SizedBox(height: 8),
@@ -2626,7 +2625,7 @@ update(() { sending = true; error = null; });
       await route.completed;
       if (queuedText != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         returnToCommunityTab(0);
-        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours, publish && !promotion));
+        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours, publish));
       }
       if (savedPostId != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         if (fromFeed) {
