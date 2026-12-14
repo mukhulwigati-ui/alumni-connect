@@ -460,7 +460,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool sharingAvailable = true;
   bool feedPublic = false;
   String get activePostFields => legacyBackend ? legacyPostFields :
-      (sharingAvailable ? 'is_public,$postFields' : postFields);
+      (sharingAvailable ? 'is_public,status_id,$postFields' : postFields);
   bool smartTimeline = true;
   String? activeTimelineTopic;
   final Set<String> pinnedTimelineTopics = {};
@@ -579,7 +579,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool feedError = false;
   Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor, bool? legacy, bool? sharing}) async {
     final fields = (legacy ?? legacyBackend) ? legacyPostFields :
-        ((sharing ?? sharingAvailable) ? 'is_public,$postFields' : postFields);
+        ((sharing ?? sharingAvailable) ? 'is_public,status_id,$postFields' : postFields);
     var q = db.from('posts').select(fields).eq('school_id', id);
     if (cursor != null) {
       final time = cursor['created_at'];
@@ -860,11 +860,17 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   static const officialSite = 'https://famedia.web.id';
   static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
-  static String postSlug(dynamic body) {
-    final first = (body ?? '').toString().trim().split('\n').first.toLowerCase();
-    var slug = first.replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
-    if (slug.length > 80) slug = slug.substring(0, 80).replaceAll(RegExp(r'-+$'), '');
-    return slug.isEmpty ? 'postingan' : slug;
+  Uri sharePostUri(Map<String, dynamic> post) {
+    final id = post['id'].toString();
+    if (post['is_public'] != true) return Uri.parse('$officialSite/?post=$id');
+    final handle = feedHandles[post['author_id']?.toString()] ?? '';
+    final status = post['status_id']?.toString() ?? '';
+    if (RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle) &&
+        RegExp(r'^[0-9]{1,19}$').hasMatch(status)) {
+      return Uri.parse('$officialSite/$handle/status/$status');
+    }
+    // Older schemas or temporarily unavailable author metadata retain a working legacy link.
+    return Uri.parse('$publicShareSite/post/$id');
   }
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
@@ -1125,7 +1131,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         try {
           [d, p] = await pages(false);
         } on PostgrestException catch (error) {
-          if (error.code != '42703' || !error.message.contains('is_public')) rethrow;
+          if (error.code != '42703' || !(error.message.contains('is_public') || error.message.contains('status_id'))) rethrow;
           canShare = false;
           [d, p] = await pages(false);
         }
@@ -2020,7 +2026,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         FamShareButton(
           isPublic: p['is_public'] == true,
-          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/${postSlug(p['body'])}/$id' : '$officialSite/?post=$id'),
+          link: sharePostUri(p),
         ),
       ]),
     ])),])),
