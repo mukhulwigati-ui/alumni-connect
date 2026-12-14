@@ -5,6 +5,9 @@ import { withPhotoMedia } from './media-worker.mjs';
 const id = '30000000-0000-0000-0000-000000000001';
 const privateId = '30000000-0000-0000-0000-000000000002';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
+const appSite = 'https://famedia.web.id';
+const status = '1000000001';
+const handle = 'alumni_test';
 const worker = withPhotoMedia({ fetch: () => new Response('legacy') });
 
 test('public previews expose only the sanitized story, photo and metadata', async (t) => {
@@ -21,9 +24,9 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     if (target.pathname.endsWith('/fam_public_sitemap')) {
       return Response.json(visible ? [{ id }] : []);
     }
-    if (target.pathname.endsWith('/fam_public_post')) {
-      return Response.json(visible && parameters.post_id === id ? [{
-        id, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
+    if (target.pathname.endsWith('/fam_public_post') || target.pathname.endsWith('/fam_public_status')) {
+      return Response.json(visible && (parameters.post_id === id || parameters.requested_status === status) ? [{
+        id, status_id: status, mention_handle: handle, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
         created_at: '2026-12-14T10:00:00Z', photo_attached: true,
         private_member_email: 'hidden@example.org', comments: 'inbox content',
       }] : []);
@@ -56,13 +59,20 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /property="og:title"/);
     assert.match(html, /property="og:description"/);
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
-    assert.ok(html.includes(`rel="canonical" href="${site}/post/acara-script-alert-1-script/${id}"`));
+    assert.ok(html.includes(`rel="canonical" href="${appSite}/${handle}/status/${status}"`));
     assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
     assert.ok(html.includes(`?post=${id}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
     assert.ok(html.includes('\\u003cscript>'));
     assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
   }
+  const numericRequest = (username = handle) => worker.fetch(new Request(appSite + '/' + username + '/status/' + status), env);
+  const numericPage = await numericRequest();
+  assert.equal(numericPage.status, 200);
+  assert.ok((await numericPage.text()).includes(appSite + '/' + handle + '/status/' + status));
+  const changedHandle = await numericRequest('old_handle');
+  assert.equal(changedHandle.status, 302);
+  assert.equal(changedHandle.headers.get('Location'), appSite + '/' + handle + '/status/' + status);
   const slugPage = await request('/post/acara-script-alert-1-script/' + id);
   assert.equal(slugPage.status, 200);
   assert.match(await slugPage.text(), /property="og:image"/);
@@ -80,6 +90,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   assert.equal(photoReads, 1);
 
   visible = false;
+  assert.equal((await numericRequest()).status, 404);
   for (const key of [id, privateId]) {
     const response = await request('/post/' + key);
     assert.equal(response.status, 404);
