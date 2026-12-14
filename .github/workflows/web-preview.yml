@@ -53,21 +53,9 @@ jobs:
               icon(size).save(f'web/icons/Icon-maskable-{size}.png')
           p = Path('web/index.html')
           p.write_text(p.read_text().replace('href="favicon.png"', 'href="favicon.ico"').replace('type="image/png" href="favicon.ico"', 'type="image/x-icon" href="favicon.ico"'))
-          from PIL import ImageDraw, ImageFont
-          preview = Image.new('RGB', (1200, 630), '#104d3b')
-          draw = ImageDraw.Draw(preview)
-          draw.rounded_rectangle((70, 110, 480, 520), radius=32, fill='#ffffff')
-          mark = image.copy()
-          mark.thumbnail((340, 340), Image.Resampling.LANCZOS)
-          preview.paste(mark, (70+(410-mark.width)//2, 110+(410-mark.height)//2), mark)
-          font_dir = Path('/usr/share/fonts/truetype/dejavu')
-          bold = ImageFont.truetype(str(font_dir / 'DejaVuSans-Bold.ttf'), 62)
-          normal = ImageFont.truetype(str(font_dir / 'DejaVuSans.ttf'), 29)
-          draw.text((535, 185), 'FAM FALUJA', font=bold, fill='#ffffff')
-          draw.text((535, 285), 'Forum Alumni Al Muttaqin', font=normal, fill='#ffffff')
-          draw.text((535, 335), 'Satu almamater, sejuta cerita.', font=normal, fill='#e6eee8')
-          draw.text((535, 425), 'famedia.web.id', font=normal, fill='#e6c778')
-          preview.save('web/social-preview.jpg', quality=88, optimize=True)
+          from shutil import copyfile
+          Path('web/images').mkdir(parents=True, exist_ok=True)
+          copyfile('assets/images/fam_logo.png', 'web/images/fam_logo.png')
           import re
           html = p.read_text()
           html = re.sub(r'<title>.*?</title>', '<title>FAM FALUJA | Forum Alumni Al Muttaqin</title>', html, flags=re.S)
@@ -78,14 +66,12 @@ jobs:
           <meta property="og:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
           <meta property="og:description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
           <meta property="og:url" content="https://famedia.web.id/">
-          <meta property="og:image" content="https://famedia.web.id/social-preview.jpg">
-          <meta property="og:image:type" content="image/jpeg">
-          <meta property="og:image:width" content="1200">
-          <meta property="og:image:height" content="630">
+          <meta property="og:image" content="https://famedia.web.id/images/fam_logo.png">
+          <meta property="og:image:type" content="image/png">
           <meta name="twitter:card" content="summary_large_image">
           <meta name="twitter:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
           <meta name="twitter:description" content="Satu almamater, sejuta cerita.">
-          <meta name="twitter:image" content="https://famedia.web.id/social-preview.jpg">'''
+          <meta name="twitter:image" content="https://famedia.web.id/images/fam_logo.png">'''
           assert '</head>' in html
           p.write_text(html.replace('</head>', metadata + '\n</head>'))
           p = Path('web/manifest.json')
