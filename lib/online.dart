@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'fam_smart_timeline.dart';
 import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
@@ -442,6 +443,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,photo_attached,'
       'original:original_post(id,body,author_id,photo_attached)';
   String get activePostFields => legacyBackend ? legacyPostFields : postFields;
+  bool smartTimeline = true;
   static const feedPageSize = 30;
   static const feedPrefetchDistance = 2500.0;
   bool moreFeed = false;
@@ -809,6 +811,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     schools = [];
     members = [];
     posts = [];
+    smartTimeline = true;
     promotions = [];
     morePromotions = false;
     pendingCommentText.clear();
@@ -2595,6 +2598,17 @@ update(() { sending = true; error = null; });
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('Untuk Anda')),
+                      ButtonSegment(value: false, label: Text('Terbaru')),
+                    ],
+                    selected: {smartTimeline},
+                    onSelectionChanged: (values) => setState(() => smartTimeline = values.first),
+                  ),
+                ),
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.event_outlined),
@@ -2799,6 +2813,9 @@ update(() { sending = true; error = null; });
             ],
         ];
           final showFeed = approved && tab == 0 && loadedUser == user.id;
+          final displayedPosts = showFeed && smartTimeline
+              ? rankFamTimeline(posts, feedMetrics, now: DateTime.now())
+              : posts;
           if (showFeed) for (final entry in pendingPostText.entries.toList().reversed) {
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
@@ -2807,10 +2824,10 @@ update(() { sending = true; error = null; });
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
-          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? posts.length + 1 : 0), itemBuilder: (context, index) {
+          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? displayedPosts.length + 1 : 0), itemBuilder: (context, index) {
             if (index < items.length) return items[index];
             final i = index - items.length;
-            if (i < posts.length) return feedCard(posts[i]);
+            if (i < displayedPosts.length) return feedCard(displayedPosts[i]);
             if (feedLoading) return const SizedBox(height: 32);
             if (moreFeed) return TextButton(onPressed: busy ? null : loadMoreFeed, child: Text(feedError ? 'Coba lagi' : 'Muat postingan berikutnya'));
             return const SizedBox(height: 24);
