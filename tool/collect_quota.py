@@ -106,6 +106,8 @@ def storage_total(records, now):
         if previous is None or observed > previous[0]:
             buckets[info["bucketName"]] = observed, size
     oldest = min(observed for observed, _ in buckets.values())
+    if any(observed > now for observed, _ in buckets.values()):
+        raise ValueError("Future storage samples")
     if now - oldest > timedelta(hours=2):
         raise ValueError("Stale storage samples")
     return sum(size for _, size in buckets.values())
@@ -122,7 +124,7 @@ def cloudflare(now, month, reset):
         raise ValueError("Cloudflare analytics query failed")
     (account,) = data["data"]["viewer"]["accounts"]
     counters = account["workersInvocationsAdaptive"]
-    if len(counters) > 1:
+    if len(counters) != 1:
         raise ValueError("Workers request total unavailable")
     yield "worker_requests", sum(count(row["sum"]["requests"]) for row in counters), day + timedelta(days=1), "provider"
     a, b = classify_r2(account["r2OperationsAdaptiveGroups"])
@@ -164,7 +166,9 @@ def github(now, month, reset):
         if minutes:
             if any(type(value) not in (int, float) or value < 0 for value in minutes):
                 raise ValueError("Invalid minutes")
-            from math import ceil
+            from math import ceil, isfinite
+            if any(not isfinite(value) for value in minutes):
+                raise ValueError("Non-finite minutes")
             yield "github_actions_minutes", ceil(sum(minutes)), reset, "provider"
 
 
