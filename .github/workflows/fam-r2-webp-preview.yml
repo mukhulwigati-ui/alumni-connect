@@ -73,7 +73,9 @@ jobs:
                       if result:
                           counts["candidates"] += 1
                           counts["eligible_bytes_saved"] += len(raw) - len(result[0])
-              print(json.dumps(counts))
+              print(json.dumps({"database_samples": len(records), **counts}))
+              if records and counts["read"] == 0:
+                  raise SystemExit("No complete image was read from the referenced R2 objects.")
               print("Read-only preview complete. No objects changed and no image files uploaded.")
           except PermissionError:
               raise SystemExit("R2 S3 denied GET. Check Object Read scope and the fam-media bucket.") from None
