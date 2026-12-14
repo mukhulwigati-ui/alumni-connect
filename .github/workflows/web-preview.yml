@@ -78,6 +78,28 @@ jobs:
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+      - name: Prepare post link fallback and Android association
+        env:
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+        run: |
+          cp build/web/index.html build/web/404.html
+          python3 - <<'PY'
+          import os, re, json
+          from pathlib import Path
+          cert = os.environ.get('FAM_ANDROID_CERT_SHA256', '').replace(':', '').upper()
+          if re.fullmatch(r'[0-9A-F]{64}', cert):
+              path = Path('build/web/.well-known/assetlinks.json')
+              path.parent.mkdir(parents=True, exist_ok=True)
+              fingerprint = ':'.join(cert[i:i+2] for i in range(0, 64, 2))
+              path.write_text(json.dumps([{
+                  'relation': ['delegate_permission/common.handle_all_urls'],
+                  'target': {'namespace': 'android_app',
+                             'package_name': 'id.alumniconnect.alumni_connect',
+                             'sha256_cert_fingerprints': [fingerprint]}
+              }]))
+          else:
+              print('::warning::No valid distribution certificate; Android links will not be verified.')
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
