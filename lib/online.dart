@@ -1367,9 +1367,16 @@ class _OnlineHomeState extends State<OnlineHome> {
       PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: ColoredBox(
         key: id == highlightedComment ? commentTarget : null,
         color: id == highlightedComment ? colors.secondaryContainer : Colors.transparent, child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
+        Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          profileLink(uid, label, Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          if (feedHandles[uid] case final handle?) Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant)),
+          Text('· ${relativeTime(c['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+        ]),
         mentionText(c['body'].toString()),
-        Row(children: [TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')), if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null)]),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? null : '${replies.length}', 'Balas komentar', busy ? null : () => writeComment(p, parent: id)),
+          if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
+        ]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))]))),
       if(expandedReplies.contains(id)) for(final reply in replies)
@@ -1727,21 +1734,33 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
-      if(showThread) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        _PostReplyEditor(
-          key: replyEditor,
-          avatar: replyAvatar(),
-          onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
-          onSubmit: (body, submissionId) => submitComment(p, body, submissionId),
+    ])),])),
+      Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
+      if (showThread) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
+          child: _PostReplyEditor(
+            key: replyEditor,
+            avatar: replyAvatar(),
+            replyingTo: feedHandles[uid] == null ? label : '@${feedHandles[uid]}',
+            onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
+            onSubmit: (body, submissionId) => submitComment(p, body, submissionId),
+          ),
         ),
-        const Divider(height: 1),
-        for (final c in children[null] ?? []) commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
+        Divider(height: 1, color: colors.outlineVariant),
+        for (final c in children[null] ?? []) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+            child: commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
+          ),
+          Divider(height: 1, color: colors.outlineVariant),
+        ],
         if (moreComments.contains(id)) TextButton(
           onPressed: busy ? null : () => quietly('comments:$id', () async { await loadComments(id, append: true); if (mounted) updatePostDetail(() {}); }),
           child: const Text('Muat komentar berikutnya'),
         ),
-      ])),
-    ])),])), Divider(height:1, thickness:0.6, color: colors.outlineVariant)]));
+      ],
+    ]));
   }
 
   final Map<String, String> avatarUrls = {};
@@ -3668,6 +3687,7 @@ class _PostReplyEditor extends StatefulWidget {
     required this.onSubmit,
     this.composer = false,
     this.target,
+    this.replyingTo,
     this.onClose,
     this.onMention,
   });
@@ -3676,6 +3696,7 @@ class _PostReplyEditor extends StatefulWidget {
   final Future<bool> Function(String body, String submissionId) onSubmit;
   final bool composer;
   final Widget? target;
+  final String? replyingTo;
   final VoidCallback? onClose;
   final Future<void> Function(TextEditingController editor)? onMention;
 
@@ -3748,7 +3769,18 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         children: [
           widget.avatar,
           const SizedBox(width: 12),
-          Expanded(child: TextField(
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.replyingTo case final recipient?)
+                Text.rich(TextSpan(
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  children: [
+                    const TextSpan(text: 'Membalas '),
+                    TextSpan(text: recipient, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+                  ],
+                )),
+              TextField(
             key: ValueKey(widget.composer ? 'reply-composer-input' : 'reply-inline-input'),
             controller: editor,
             focusNode: focus,
@@ -3757,7 +3789,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             minLines: widget.composer ? 3 : 1,
             maxLines: 6,
             maxLength: 4000,
-            style: TextStyle(fontSize: widget.composer ? 19 : 15, height: 1.4),
+            style: const TextStyle(fontSize: 19, height: 1.4),
             onChanged: (_) => setState(() => failed = false),
             decoration: const InputDecoration(
               hintText: 'Posting balasan Anda',
@@ -3767,6 +3799,8 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
               focusedBorder: InputBorder.none,
               counterText: '',
             ),
+              ),
+            ],
           )),
         ],
       ),
