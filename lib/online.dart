@@ -13,6 +13,7 @@ import 'package:flutter/gestures.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final db = Supabase.instance.client;
 
@@ -474,7 +475,30 @@ class _OnlineHomeState extends State<OnlineHome> {
     return (timelineTopics[topic] ?? const <String>[]).any(body.contains);
   }
 
+  String? timelineTopicsLoadedFor;
+  String timelineTopicsKey(String uid) => 'fam.timeline.pinned.v1.$uid';
+
+  Future<void> restoreTimelineTopics(String uid) async {
+    if (timelineTopicsLoadedFor == uid) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(timelineTopicsKey(uid)) ?? const <String>[];
+      if (!mounted || db.auth.currentUser?.id != uid || timelineTopicsLoadedFor == uid) return;
+      setState(() {
+        timelineTopicsLoadedFor = uid;
+        pinnedTimelineTopics..clear()..addAll(saved.where(timelineTopics.containsKey));
+        if (!pinnedTimelineTopics.contains(activeTimelineTopic)) activeTimelineTopic = null;
+      });
+    } catch (_) {
+      // Local preferences are optional; never block the feed.
+    }
+  }
+
   Future<void> openTimelineTopics() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return;
+    await restoreTimelineTopics(uid);
+    if (!mounted || db.auth.currentUser?.id != uid) return;
     final selected = Set<String>.of(pinnedTimelineTopics);
     String query = '';
     final result = await showDialog<Set<String>>(
@@ -527,11 +551,22 @@ class _OnlineHomeState extends State<OnlineHome> {
         ),
       )),
     );
-    if (!mounted || result == null) return;
+    if (!mounted || result == null || db.auth.currentUser?.id != uid) return;
     setState(() {
+      timelineTopicsLoadedFor = uid;
       pinnedTimelineTopics..clear()..addAll(result);
       if (!pinnedTimelineTopics.contains(activeTimelineTopic)) activeTimelineTopic = null;
     });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setStringList(timelineTopicsKey(uid), result.toList())) {
+        throw StateError('Local preferences not saved');
+      }
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sematan belum tersimpan di perangkat ini. Coba simpan lagi.')));
+      }
+    }
   }
   static const feedPageSize = 30;
   static const feedPrefetchDistance = 2500.0;
@@ -908,6 +943,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     smartTimeline = true;
     activeTimelineTopic = null;
     pinnedTimelineTopics.clear();
+    timelineTopicsLoadedFor = null;
     promotions = [];
     morePromotions = false;
     pendingCommentText.clear();
@@ -994,6 +1030,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (!mounted || db.auth.currentUser?.id != uid) return;
     setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy;
       showPassword = false; password.clear(); });
+    if (approved) await restoreTimelineTopics(uid);
+    if (!mounted || db.auth.currentUser?.id != uid) return;
     if (!approved) {
       notificationTimer?.cancel();
       notificationTimer = null;
