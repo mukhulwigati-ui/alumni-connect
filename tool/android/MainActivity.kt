@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
@@ -15,8 +16,34 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.embedding.android.FlutterActivity
 
 class MainActivity : FlutterActivity() {
+    private var linkChannel: MethodChannel? = null
+    private var pendingLink: String? = null
+
+    private fun postLink(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        return if (uri.scheme == "https" && uri.host == "famedia.web.id" &&
+            uri.path?.startsWith("/post/") == true) uri.toString() else null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        postLink(intent)?.let { link ->
+            pendingLink = link
+            linkChannel?.invokeMethod("link", link)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingLink = postLink(intent)
+        linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/links")
+        linkChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "initialLink") {
+                result.success(pendingLink)
+                pendingLink = null
+            } else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/photo-cache").setMethodCallHandler { call, result ->
             val folder = java.io.File(cacheDir, "fam-private-photos")
             val token = call.argument<String>("token") ?: ""
