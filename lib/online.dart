@@ -489,7 +489,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   void updateQuotaMode(int mode) {
     if (!mounted) return;
     if (quotaMode != mode) setState(() => quotaMode = mode);
-    if (mode >= 4) {
+    if (mode >= 2) {
       quotaRecoveryTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
         if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(refreshQuotaMode());
       });
@@ -547,7 +547,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() => dataSaver = !dataSaver);
     if (!dataSaver && quotaMode >= 2) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Hemat data pribadi nonaktif. Proteksi kuota otomatis masih berlaku.'),
+        content: Text('Hemat data pribadi nonaktif. Foto tertentu mungkin tetap perlu dimuat manual.'),
       ));
       unawaited(refreshQuotaMode());
     }
@@ -2590,7 +2590,7 @@ update(() { sending = true; error = null; });
                 }), child: const Text('Ajukan keanggotaan')),
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
-              if (approved && quotaMode >= 2) quotaNotice(),
+              if (approved && quotaMode >= 3) quotaNotice(),
               if (approved && tab == 0) ...[
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
