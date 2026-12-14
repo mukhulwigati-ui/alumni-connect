@@ -1605,10 +1605,14 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget feedCard(Map<String,dynamic> p, {String? highlightedComment, GlobalKey? commentTarget, GlobalKey<_PostReplyEditorState>? replyEditor}) => PostImpression(
     key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String),
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: replyEditor != null || busy ? null : () => openPostDetail(p['id'].toString()),
-      child: buildFeedCard(p, highlightedComment: highlightedComment, commentTarget: commentTarget, replyEditor: replyEditor),
+    child: Material(
+      color: colors.surface,
+      child: InkWell(
+        hoverColor: colors.onSurface.withValues(alpha: 0.035),
+        mouseCursor: replyEditor != null || busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        onTap: replyEditor != null || busy ? null : () => openPostDetail(p['id'].toString()),
+        child: buildFeedCard(p, highlightedComment: highlightedComment, commentTarget: commentTarget, replyEditor: replyEditor),
+      ),
     ),
   );
 
@@ -1627,7 +1631,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
-    return Container(color: colors.surface, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+    return Container(child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
       Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
@@ -1667,7 +1671,7 @@ class _OnlineHomeState extends State<OnlineHome> {
               style: TextStyle(color: colors.onSurfaceVariant)),
           );
         }),
-      Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         actionIcon(Icons.chat_bubble_outline, '$totalComments', 'Balas postingan', busy ? null : () {
           if (replyEditor == null) {
             unawaited(writeComment(p));
