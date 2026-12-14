@@ -6,9 +6,6 @@ import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.error import HTTPError
-from urllib.parse import quote
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
 from prepare_legacy_webp import MAX_INPUT
@@ -57,48 +54,3 @@ def read_photo(account, post_id):
         if total > MAX_INPUT:
             return "oversize", None
         return "read", path.read_bytes()
-
-
-class DenyRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, new_url):
-        # Never forward the Cloudflare account token to a redirected URL.
-        return None
-
-
-def read_photo_management_api(account, post_id, token):
-    """Read through Cloudflare's documented REST API with the existing token."""
-    if not re.fullmatch(r"[0-9a-f]{32}", account):
-        raise ValueError("Invalid Cloudflare account ID")
-    object_key = quote(f"posts/{UUID(post_id)}/photo", safe="")
-    endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/r2/buckets/fam-media/objects/{object_key}"
-    request = Request(endpoint, headers={
-        "Authorization": f"Bearer {token}",
-        "Range": f"bytes=0-{MAX_INPUT}",
-    })
-    try:
-        with build_opener(DenyRedirect()).open(request, timeout=15) as response:
-            if not response.headers.get("ETag"):
-                raise OSError("R2 response missing object version")
-            if response.status == 206:
-                content_range = re.fullmatch(r"bytes 0-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
-                if not content_range:
-                    raise OSError("R2 partial response missing content range")
-                end, total = map(int, content_range.groups())
-                if total > MAX_INPUT:
-                    return "oversize", None
-                if end != total - 1:
-                    raise OSError("R2 returned an incomplete object")
-            raw = response.read(MAX_INPUT + 1)
-            if response.status == 206 and len(raw) != total:
-                raise OSError("R2 response length does not match range")
-    except HTTPError as error:
-        if error.code in (401, 403):
-            raise PermissionError("Cloudflare REST API denied R2 GetObject") from None
-        if error.code == 404:
-            return "unavailable", None
-        if error.code == 416:
-            return "invalid_size", None
-        raise OSError(f"Cloudflare REST API returned HTTP {error.code}") from None
-    if len(raw) > MAX_INPUT:
-        return "oversize", None
-    return ("read", raw) if raw else ("invalid_size", None)

@@ -25,11 +25,19 @@ Workflow inspeksi mengambil modul Worker aktif secara baca-saja. Perintah `pytho
 
 ## Pratinjau WebP pada bucket produksi
 
-Buat token R2 dengan izin **Object Read only** yang terbatas pada bucket
-`fam-media`. Simpan Access Key ID dan Secret Access Key di GitHub Actions
-sebagai `FAM_R2_PREVIEW_ACCESS_KEY_ID` dan `FAM_R2_PREVIEW_SECRET_ACCESS_KEY`.
-Workflow **Preview bounded legacy R2 WebP conversion** dibatasi ke branch
-`ops/fam-r2-webp-preview`. Gunakan **Re-run failed jobs** setelah kedua secret
-tersedia. Workflow hanya membaca metadata dari database dan paling banyak
-lima objek dari R2. Hasilnya berupa hitungan tanpa foto atau identitas postingan.
-Workflow ini tidak memberi izin menulis dan tidak mengganti token Worker.
+1. Di GitHub **Settings → Environments**, buat environment `r2-webp-preview`.
+   Pada **Deployment branches and tags**, pilih **Selected branches and tags**
+   dan tambahkan branch `ops/fam-r2-webp-preview`.
+2. Tambahkan kedua kredensial S3 sebagai **Environment secrets**. Gunakan
+   `FAM_R2_PREVIEW_ACCESS_KEY_ID` untuk Access Key ID dan
+   `FAM_R2_PREVIEW_SECRET_ACCESS_KEY` untuk Secret Access Key. Token R2 harus
+   memiliki izin **Object Read only** yang terbatas pada bucket `fam-media`.
+3. Jalankan **FAM production readiness** pada branch operasional. Workflow
+   di `main` tetap memiliki fungsi semula.
+   ```sh
+   gh workflow run fam-production-readiness.yml --ref ops/fam-r2-webp-preview
+   ```
+
+GitHub membaca secret environment saat job dimulai. Job tidak membuat
+deployment, hanya membaca metadata dari database dan paling banyak lima objek
+dari R2. Hasilnya berupa hitungan tanpa foto atau identitas postingan.
