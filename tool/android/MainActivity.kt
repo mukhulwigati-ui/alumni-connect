@@ -42,6 +42,20 @@ class MainActivity : FlutterActivity() {
             if (call.method == "initialLink") {
                 result.success(pendingLink)
                 pendingLink = null
+            } else if (call.method == "shareLink") {
+                val link = call.arguments as? String
+                val uri = link?.let { android.net.Uri.parse(it) }
+                if (uri?.scheme != "https" || uri.host != "famedia.web.id") {
+                    result.success(false)
+                } else {
+                    try {
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+                        startActivity(Intent.createChooser(share, "Bagikan postingan FAMEDIA"))
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
             } else result.notImplemented()
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/photo-cache").setMethodCallHandler { call, result ->
