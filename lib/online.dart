@@ -2755,17 +2755,6 @@ update(() { sending = true; error = null; });
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (approved && tab == 0) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('Untuk Anda')),
-                      ButtonSegment(value: false, label: Text('Terbaru')),
-                    ],
-                    selected: {smartTimeline},
-                    onSelectionChanged: (values) => setState(() => smartTimeline = values.first),
-                  ),
-                ),
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.event_outlined),
@@ -2974,7 +2963,7 @@ update(() { sending = true; error = null; });
           if (showFeed) for (final entry in pendingPostText.entries.toList().reversed) {
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
-          final center = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
+          final scrollContent = RefreshIndicator(onRefresh: () => run(load), child: NotificationListener<ScrollNotification>(onNotification: (n) {
             if (showFeed && n.depth == 0 && n.metrics.extentAfter < (effectiveDataSaver ? 900 : feedPrefetchDistance) && !feedError && !busy && !feedLoading && moreFeed) {
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
@@ -2987,6 +2976,35 @@ update(() { sending = true; error = null; });
             if (moreFeed) return TextButton(onPressed: busy ? null : loadMoreFeed, child: Text(feedError ? 'Coba lagi' : 'Muat postingan berikutnya'));
             return const SizedBox(height: 24);
           })));
+          final center = showFeed ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Material(
+                key: const ValueKey('sticky-timeline-tabs'),
+                color: colors.surface,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(value: true, label: Text('Untuk Anda')),
+                            ButtonSegment(value: false, label: Text('Terbaru')),
+                          ],
+                          selected: {smartTimeline},
+                          onSelectionChanged: (values) => setState(() => smartTimeline = values.first),
+                        ),
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
+                  ],
+                ),
+              ),
+              Expanded(child: scrollContent),
+            ],
+          ) : scrollContent;
           return desktop ? desktopLayout(center, user.id, membership?['display_name']?.toString() ?? 'Alumni') : center;
         }),
       );
