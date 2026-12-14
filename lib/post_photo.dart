@@ -2,7 +2,7 @@ import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart'
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel, PlatformException, MissingPluginException;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -96,7 +96,7 @@ class PostPhotoClient {
 
   static Future<Uint8List> _readOrDownload(String id, String token) async {
     final stored = await _diskCall('read', {'id': id, 'token': token});
-    if (stored != null && mime(stored) != null && _cacheToken == token) return stored;
+    if (stored != null && stored.length <= maxBytes && mime(stored) != null && _cacheToken == token) return stored;
     final bytes = await _download(id, token);
     if (_cacheToken == token) await _diskCall('write', {'id': id, 'token': token, 'bytes': bytes});
     return bytes;
@@ -107,7 +107,7 @@ class PostPhotoClient {
       _photoUri(id),
       headers: {'Authorization': 'Bearer $token'},
     ).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200 || response.bodyBytes.isEmpty || response.bodyBytes.length > maxBytes) {
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty || response.bodyBytes.length > maxBytes || mime(response.bodyBytes) == null) {
       throw const FormatException('Foto tidak tersedia');
     }
     return response.bodyBytes;
