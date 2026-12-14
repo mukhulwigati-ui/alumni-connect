@@ -457,6 +457,82 @@ class _OnlineHomeState extends State<OnlineHome> {
       'original:original_post(id,body,author_id,photo_attached)';
   String get activePostFields => legacyBackend ? legacyPostFields : postFields;
   bool smartTimeline = true;
+  String? activeTimelineTopic;
+  final Set<String> pinnedTimelineTopics = {};
+  static const timelineTopics = <String, List<String>>{
+    'UMKM Alumni': ['umkm', 'usaha', 'jualan', 'dagang'],
+    'Informasi Pesantren': ['pesantren', 'pondok', 'almuttaqin', 'al muttaqin'],
+    'Keagamaan': ['kajian', 'ngaji', 'sholat', 'salat', 'doa', 'keagamaan'],
+    'Agenda Alumni': ['agenda', 'reuni', 'silaturahmi', 'kopdar'],
+    'Lowongan Pekerjaan': ['loker', 'lowongan', 'karir', 'karier'],
+    'Kabar Alumni': ['kabar alumni', 'alumni', 'keluarga fam'],
+    'Diskusi Umum': ['diskusi', 'tanya', 'pendapat', 'sharing'],
+  };
+
+  bool matchesTimelineTopic(Map<String, dynamic> row, String topic) {
+    final body = row['body'].toString().toLowerCase();
+    return (timelineTopics[topic] ?? const <String>[]).any(body.contains);
+  }
+
+  Future<void> openTimelineTopics() async {
+    final selected = Set<String>.of(pinnedTimelineTopics);
+    String query = '';
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, update) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 650),
+          child: SizedBox(
+            width: 600,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    const Expanded(child: Text('Timeline', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+                    IconButton(tooltip: 'Tutup timeline', onPressed: () => Navigator.pop(dialogContext), icon: const Icon(Icons.close)),
+                  ]),
+                  TextField(
+                    onChanged: (value) => update(() => query = value.toLowerCase().trim()),
+                    decoration: const InputDecoration(hintText: 'Cari topik', prefixIcon: Icon(Icons.search)),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(child: ListView(shrinkWrap: true, children: [
+                    if (selected.isNotEmpty) ...[
+                      const Text('Disematkan'),
+                      for (final topic in selected.where((t) => t.toLowerCase().contains(query)))
+                        ListTile(title: Text(topic), trailing: IconButton(
+                          tooltip: 'Lepas sematan $topic',
+                          icon: const Icon(Icons.push_pin),
+                          onPressed: () => update(() => selected.remove(topic)),
+                        )),
+                    ],
+                    const Text('Topik'),
+                    for (final topic in timelineTopics.keys.where((t) => !selected.contains(t) && t.toLowerCase().contains(query)))
+                      ListTile(title: Text(topic), trailing: IconButton(
+                        tooltip: 'Sematkan $topic',
+                        icon: const Icon(Icons.push_pin_outlined),
+                        onPressed: () => update(() => selected.add(topic)),
+                      )),
+                  ])),
+                  const SizedBox(height: 8),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, selected), child: const Text('Simpan')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      )),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      pinnedTimelineTopics..clear()..addAll(result);
+      if (!pinnedTimelineTopics.contains(activeTimelineTopic)) activeTimelineTopic = null;
+    });
+  }
   static const feedPageSize = 30;
   static const feedPrefetchDistance = 2500.0;
   bool moreFeed = false;
@@ -830,6 +906,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     posts = [];
     rankedFeedPosts = [];
     smartTimeline = true;
+    activeTimelineTopic = null;
+    pinnedTimelineTopics.clear();
     promotions = [];
     morePromotions = false;
     pendingCommentText.clear();
@@ -2959,7 +3037,9 @@ update(() { sending = true; error = null; });
             ],
         ];
           final showFeed = approved && tab == 0 && loadedUser == user.id;
-          final displayedPosts = smartTimeline ? rankedFeedPosts : posts;
+          final displayedPosts = activeTimelineTopic == null
+              ? (smartTimeline ? rankedFeedPosts : posts)
+              : posts.where((p) => matchesTimelineTopic(p, activeTimelineTopic!)).toList();
           if (showFeed) for (final entry in pendingPostText.entries.toList().reversed) {
             items.add(ListTile(key: ValueKey('pending-post-${entry.key}'), title: Text(entry.value), subtitle: const Text('Mengirim…')));
           }
@@ -2972,6 +3052,7 @@ update(() { sending = true; error = null; });
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < displayedPosts.length) return feedCard(displayedPosts[i]);
+            if (activeTimelineTopic != null && displayedPosts.isEmpty && !moreFeed && !feedLoading) return const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada postingan yang cocok dengan topik ini.')));
             if (feedLoading) return const SizedBox(height: 32);
             if (moreFeed) return TextButton(onPressed: busy ? null : loadMoreFeed, child: Text(feedError ? 'Coba lagi' : 'Muat postingan berikutnya'));
             return const SizedBox(height: 24);
@@ -2985,44 +3066,43 @@ update(() { sending = true; error = null; });
                 child: Column(
                   children: [
                     Row(children: [
-                      for (final entry in [(true, 'Untuk Anda'), (false, 'Terbaru')])
-                        Expanded(
-                          child: Semantics(
-                            button: true,
-                            selected: smartTimeline == entry.$1,
-                            child: InkWell(
-                              key: ValueKey('timeline-tab-${entry.$1}'),
-                              hoverColor: colors.onSurface.withValues(alpha: 0.035),
-                              onTap: () => setState(() => smartTimeline = entry.$1),
-                              child: SizedBox(
-                                height: 54,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Text(entry.$2, style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: smartTimeline == entry.$1 ? FontWeight.w700 : FontWeight.w500,
-                                      color: smartTimeline == entry.$1 ? colors.onSurface : colors.onSurfaceVariant,
-                                    )),
-                                    if (smartTimeline == entry.$1)
-                                      Positioned(
-                                        bottom: 0,
-                                        left: 0,
-                                        right: 0,
-                                        child: Container(
-                                          height: 4,
-                                          decoration: BoxDecoration(
-                                            color: colors.primary,
-                                            borderRadius: BorderRadius.circular(2),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                      Expanded(child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final entry in ['Untuk Anda', 'Terbaru', ...pinnedTimelineTopics])
+                            Semantics(
+                              button: true,
+                              selected: activeTimelineTopic == entry || (activeTimelineTopic == null && (entry == 'Untuk Anda' && smartTimeline || entry == 'Terbaru' && !smartTimeline)),
+                              child: InkWell(
+                                hoverColor: colors.onSurface.withValues(alpha: 0.035),
+                                onTap: () => setState(() {
+                                  activeTimelineTopic = timelineTopics.containsKey(entry) ? entry : null;
+                                  if (activeTimelineTopic == null) smartTimeline = entry == 'Untuk Anda';
+                                }),
+                                child: SizedBox(
+                                  height: 54,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Expanded(child: Center(child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                                        child: Text(entry, style: TextStyle(fontSize: 15,
+                                          fontWeight: (activeTimelineTopic == entry || (activeTimelineTopic == null && (entry == 'Untuk Anda' && smartTimeline || entry == 'Terbaru' && !smartTimeline))) ? FontWeight.w700 : FontWeight.w500,
+                                          color: colors.onSurface,
+                                        )),
+                                      ))),
+                                      Container(height: 4, width: 80, decoration: BoxDecoration(
+                                        color: (activeTimelineTopic == entry || (activeTimelineTopic == null && (entry == 'Untuk Anda' && smartTimeline || entry == 'Terbaru' && !smartTimeline))) ? colors.primary : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(2),
+                                      )),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                        ]),
+                      )),
+                      IconButton(tooltip: 'Atur timeline', onPressed: openTimelineTopics, icon: const Icon(Icons.add)),
                     ]),
                     Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
                   ],
