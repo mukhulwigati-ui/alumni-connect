@@ -706,7 +706,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                                   subtitle: mentionText(olderComment['body'].toString()),
                                 ),
                               ),
-                            feedCard(p, highlightedComment: commentId),
+                            feedCard(p, highlightedComment: commentId, showThread: true),
                           ],
                         );
                       },
@@ -1205,7 +1205,6 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (uid == null || db.auth.currentUser?.id != uid || (pendingCommentText.containsKey(id) || pendingPages.contains('write:$id'))) return;
     updatePostDetail(() {
       pendingCommentText[id] = value;
-      expanded.add(id);
       if (parent != null) expandedReplies.add(parent);
     });
     try {
@@ -1216,12 +1215,11 @@ class _OnlineHomeState extends State<OnlineHome> {
         pendingCommentText.remove(id);
         feedComments[id] = [row, ...?feedComments[id]?.where((c) => c['id'] != row['id'])];
         feedNames[uid] = myName;
-        expanded.add(id);
         if (parent != null) expandedReplies.add(parent);
         final metrics = feedMetrics[id];
         if (metrics != null) feedMetrics[id] = {...metrics, 'comments': ((metrics['comments'] as num?)?.toInt() ?? 0) + 1};
       });
-      await Future.wait([loadMetrics([p]), loadComments(id)]);
+      await Future.wait([loadMetrics([p]), if (notificationPost?['id'] == id) loadComments(id)]);
       if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
     });
     } finally {
@@ -1543,16 +1541,16 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
-  Widget feedCard(Map<String,dynamic> p, {String? highlightedComment}) => PostImpression(
+  Widget feedCard(Map<String,dynamic> p, {String? highlightedComment, bool showThread = false}) => PostImpression(
     key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String),
-    child: buildFeedCard(p, highlightedComment: highlightedComment),
+    child: buildFeedCard(p, highlightedComment: highlightedComment, showThread: showThread),
   );
 
-  Widget buildFeedCard(Map<String,dynamic> p, {String? highlightedComment}) {
+  Widget buildFeedCard(Map<String,dynamic> p, {String? highlightedComment, bool showThread = false}) {
     final id=p['id'].toString();
     final uid=p['author_id'].toString();
     final label=feedNames[uid]??directory.where((d)=>d['user_id']==uid).firstOrNull?['display_name']?.toString()??'Alumni';
-    final comments = feedComments[id] ?? [];
+    final comments = showThread ? (feedComments[id] ?? []) : <Map<String, dynamic>>[];
     final commentIds = comments.map((c) => c['id']).toSet();
     final children = <String?, List<Map<String, dynamic>>>{};
     for (final comment in comments) {
@@ -1582,7 +1580,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
-      if (p['is_repost'] != true) mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
+      if (p['is_repost'] != true) GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: showThread || busy ? null : () => openPostDetail(id),
+        child: SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
+      ),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
         PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
@@ -1602,10 +1604,10 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
-      if(totalComments != 0 || pendingCommentText.containsKey(id)) Align(alignment: Alignment.centerLeft, child: TextButton(
-        onPressed: busy ? null : () => toggleComments(id),
-        child: Text(expanded.contains(id) ? 'Sembunyikan komentar' : 'Lihat $totalComments komentar'))),
-      if(expanded.contains(id)) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      if (!showThread) Align(alignment: Alignment.centerLeft, child: TextButton(
+        onPressed: busy ? null : () => openPostDetail(id),
+        child: Text(totalComments == 0 ? 'Lihat postingan' : 'Lihat $totalComments komentar'))),
+      if(showThread) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         for (final c in children[null] ?? []) commentRow(p, c, children, highlightedComment: highlightedComment),
         if (pendingCommentText[id] case final text?) ListTile(dense: true, title: Text(text), subtitle: const Text('Mengirim…')),
         if (moreComments.contains(id)) TextButton(
