@@ -853,9 +853,57 @@ class _OnlineHomeState extends State<OnlineHome> {
   StreamSubscription<void>? pushForeground;
   bool pendingInbox = Push.openInboxOnLaunch;
 
+  static const officialSite = 'https://famedia.web.id';
+  static const linksChannel = MethodChannel('fam/links');
+  String? pendingLinkedPost;
+
+  void receivePostLink(String? value) {
+    final uri = Uri.tryParse(value ?? '');
+    if (uri == null || uri.scheme != 'https' || uri.host != 'famedia.web.id' ||
+        uri.pathSegments.length != 2 || uri.pathSegments.first != 'post') return;
+    final id = uri.pathSegments.last;
+    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
+    pendingLinkedPost = id;
+    tryOpenLinkedPost();
+  }
+
+  void tryOpenLinkedPost() {
+    final uid = db.auth.currentUser?.id;
+    if (!mounted || pendingLinkedPost == null || busy || uid == null ||
+        loadedUser != uid || school == null || quotaMode >= 4 ||
+        !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    final id = pendingLinkedPost!;
+    pendingLinkedPost = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && db.auth.currentUser?.id == uid && !busy) {
+        unawaited(openPostDetail(id));
+      } else if (mounted && db.auth.currentUser?.id == uid) {
+        pendingLinkedPost ??= id;
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> initializePostLinks() async {
+    if (kIsWeb) {
+      receivePostLink(Uri.base.toString());
+      return;
+    }
+    linksChannel.setMethodCallHandler((call) async {
+      if (call.method == 'link' && mounted) receivePostLink(call.arguments as String?);
+    });
+    try {
+      final initial = await linksChannel.invokeMethod<String>('initialLink');
+      if (mounted) receivePostLink(initial);
+    } on MissingPluginException {
+      // Other platforms and widget tests do not have the Android channel.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    unawaited(initializePostLinks());
     Push.openInboxOnLaunch = false;
     pushTap = Push.openInbox.listen((_) {
       final uid = db.auth.currentUser?.id;
@@ -872,6 +920,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   @override
   void dispose() {
+    if (!kIsWeb) linksChannel.setMethodCallHandler(null);
     quotaRecoveryTimer?.cancel();
     pushTap?.cancel();
     pushForeground?.cancel();
@@ -912,7 +961,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     } catch (_) {
       if (mounted) setState(() => message = 'Operasi gagal. Periksa koneksi dan izin akses.');
     } finally {
-      if (mounted) updatePostDetail(() => busy = false);
+      if (mounted) {
+        updatePostDetail(() => busy = false);
+        tryOpenLinkedPost();
+      }
     }
   }
 
@@ -1850,8 +1902,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
           final original = p['original'] as Map<String, dynamic>?;
           final text = p['is_repost'] == true ? (original?['body'] ?? '') : p['body'];
-          await Clipboard.setData(ClipboardData(text: text.toString()));
-          if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
+          await Clipboard.setData(ClipboardData(text: '$text\n\n$officialSite/post/$id'));
+          if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks dan tautan postingan disalin')));
         }),
       ]),
     ])),])),
@@ -2704,7 +2756,7 @@ update(() { sending = true; error = null; });
       }
       await run(() async {
         if (register) {
-          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: 'https://famedia.web.id/');
+          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: '$officialSite/');
           if (result.session != null) { await load(); }
           else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
         } else {

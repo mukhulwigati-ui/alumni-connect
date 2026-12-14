@@ -53,6 +53,27 @@ jobs:
               icon(size).save(f'web/icons/Icon-maskable-{size}.png')
           p = Path('web/index.html')
           p.write_text(p.read_text().replace('href="favicon.png"', 'href="favicon.ico"').replace('type="image/png" href="favicon.ico"', 'type="image/x-icon" href="favicon.ico"'))
+          from shutil import copyfile
+          Path('web/images').mkdir(parents=True, exist_ok=True)
+          copyfile('assets/images/fam_logo.png', 'web/images/fam_logo.png')
+          import re
+          html = p.read_text()
+          html = re.sub(r'<title>.*?</title>', '<title>FAM FALUJA | Forum Alumni Al Muttaqin</title>', html, flags=re.S)
+          html = re.sub(r'<meta\s+name="description"[^>]*>', '', html)
+          metadata = '''<meta name="description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
+          <meta property="og:type" content="website">
+          <meta property="og:site_name" content="FAMEDIA">
+          <meta property="og:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
+          <meta property="og:description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
+          <meta property="og:url" content="https://famedia.web.id/">
+          <meta property="og:image" content="https://famedia.web.id/images/fam_logo.png">
+          <meta property="og:image:type" content="image/png">
+          <meta name="twitter:card" content="summary_large_image">
+          <meta name="twitter:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
+          <meta name="twitter:description" content="Satu almamater, sejuta cerita.">
+          <meta name="twitter:image" content="https://famedia.web.id/images/fam_logo.png">'''
+          assert '</head>' in html
+          p.write_text(html.replace('</head>', metadata + '\n</head>'))
           p = Path('web/manifest.json')
           data = json.loads(p.read_text())
           data.update(name='FAM FALUJA', short_name='FAM FALUJA')
@@ -78,6 +99,28 @@ jobs:
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+      - name: Prepare post link fallback and Android association
+        env:
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+        run: |
+          cp build/web/index.html build/web/404.html
+          python3 - <<'PY'
+          import os, re, json
+          from pathlib import Path
+          cert = os.environ.get('FAM_ANDROID_CERT_SHA256', '').replace(':', '').upper()
+          if re.fullmatch(r'[0-9A-F]{64}', cert):
+              path = Path('build/web/.well-known/assetlinks.json')
+              path.parent.mkdir(parents=True, exist_ok=True)
+              fingerprint = ':'.join(cert[i:i+2] for i in range(0, 64, 2))
+              path.write_text(json.dumps([{
+                  'relation': ['delegate_permission/common.handle_all_urls'],
+                  'target': {'namespace': 'android_app',
+                             'package_name': 'id.alumniconnect.alumni_connect',
+                             'sha256_cert_fingerprints': [fingerprint]}
+              }]))
+          else:
+              print('::warning::No valid distribution certificate; Android links will not be verified.')
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
