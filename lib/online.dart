@@ -1363,10 +1363,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uid=c['author_id'].toString();
     final label=feedNames[uid]??'Alumni';
     final replies = children[id] ?? [];
-    return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: ColoredBox(
+    return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: _CommentHoverSurface(
         key: id == highlightedComment ? commentTarget : null,
-        color: id == highlightedComment ? colors.secondaryContainer : Colors.transparent, child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        background: id == highlightedComment ? colors.secondaryContainer : colors.surface,
+        hoverColor: colors.onSurface.withValues(alpha: 0.035),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+          child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
           profileLink(uid, label, Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
           if (feedHandles[uid] case final handle?) Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant)),
@@ -1378,7 +1382,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
         ]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
-      ]))]))),
+      ]))])))),
       if(expandedReplies.contains(id)) for(final reply in replies)
         commentRow(p, reply, children, depth: depth + 1, highlightedComment: highlightedComment, commentTarget: commentTarget),
     ]));
@@ -1749,10 +1753,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ),
         Divider(height: 1, color: colors.outlineVariant),
         for (final c in children[null] ?? []) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            child: commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
-          ),
+          commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
           Divider(height: 1, color: colors.outlineVariant),
         ],
         if (moreComments.contains(id)) TextButton(
@@ -3826,5 +3827,35 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         ),
       ]),
     ],
+  );
+}
+
+class _CommentHoverSurface extends StatefulWidget {
+  const _CommentHoverSurface({
+    super.key,
+    required this.background,
+    required this.hoverColor,
+    required this.child,
+  });
+
+  final Color background;
+  final Color hoverColor;
+  final Widget child;
+
+  @override
+  State<_CommentHoverSurface> createState() => _CommentHoverSurfaceState();
+}
+
+class _CommentHoverSurfaceState extends State<_CommentHoverSurface> {
+  bool hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => hovered = true),
+    onExit: (_) => setState(() => hovered = false),
+    child: Material(
+      color: hovered ? Color.alphaBlend(widget.hoverColor, widget.background) : widget.background,
+      child: widget.child,
+    ),
   );
 }
