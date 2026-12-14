@@ -145,6 +145,16 @@ select pg_temp.ok(not exists(select 1 from public.memberships where whatsapp_num
 set local request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 select pg_temp.ok((select count(*) from public.alumni_mentions) = 1, 'recipient receives mention in private inbox');
 select pg_temp.ok((select count(*) from public.reply_notifications) = 1, 'post author receives comment notification');
+savepoint reply_retry;
+insert into public.post_comments(id,post_id,body) values
+  ('40000000-0000-4000-8000-000000000012','30000000-0000-0000-0000-000000000001','Client reply');
+select pg_temp.denied($$insert into public.post_comments(id,post_id,body) values
+  ('40000000-0000-4000-8000-000000000012','30000000-0000-0000-0000-000000000001','Client reply')$$,
+  'retry with the same reply ID cannot create a second reply', '23505');
+select pg_temp.denied($$insert into public.post_comments(id,post_id,author_id,body) values
+  ('40000000-0000-4000-8000-000000000013','30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','Forged author')$$,
+  'supplying a retry ID does not grant permission to assign the author');
+rollback to reply_retry;
 insert into public.post_comments(post_id,parent_id,body)
 select post_id,id,'Balasan bertingkat' from public.post_comments where parent_id is null;
 select pg_temp.ok((select count(*) from public.post_comments where parent_id is not null)=1, 'threaded replies still work');
