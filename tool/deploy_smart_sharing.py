@@ -1,4 +1,4 @@
-"""Deploy the existing FAM Worker with three narrowly scoped public routes."""
+"""Deploy and verify Smart Sharing on the existing FAM Worker."""
 
 import argparse
 import email
@@ -11,14 +11,11 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
-from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SCRIPT = "fam-media-api"
-DOMAIN = "famedia.web.id"
-ORIGIN = f"https://{DOMAIN}"
-MEDIA_HEALTH = "https://fam-media-api.mukhulwigati.workers.dev/media/health"
-ROUTES = [f"{DOMAIN}/post/*", f"{DOMAIN}/share-media/*", f"{DOMAIN}/sitemap.xml"]
+ORIGIN = "https://fam-media-api.mukhulwigati.workers.dev"
+MEDIA_HEALTH = ORIGIN + "/media/health"
 OLD_MODULES = {"worker.mjs", "legacy-worker.mjs", "media-worker.mjs", "media.mjs"}
 NEW_MODULE = "public-sharing.mjs"
 
@@ -113,6 +110,8 @@ def upload(path, source, config, directory):
 def smoke():
     requests = [
         (ORIGIN + "/sitemap.xml", 200, b"<urlset"),
+        (ORIGIN + "/robots.txt", 200, b"Sitemap:"),
+        (ORIGIN + "/.well-known/assetlinks.json", 200, b"id.alumniconnect.alumni_connect"),
         (ORIGIN + "/post/00000000-0000-0000-0000-000000000000", 404, b"noindex"),
     ]
     for url, status, text in requests:
@@ -136,26 +135,23 @@ def main():
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         raise ValueError("Invalid Cloudflare account ID")
     path = f"accounts/{account}/workers/scripts/{SCRIPT}"
-    zones = cloud("GET", "zones?" + urlencode({"name": DOMAIN, "account.id": account, "status": "active"}))
-    if len(zones) != 1 or zones[0]["name"] != DOMAIN:
-        raise ValueError("Active Cloudflare zone is not visible to the release token")
-    route_path = f"zones/{zones[0]['id']}/workers/routes"
-    routes = {row["pattern"]: row.get("script") for row in cloud("GET", route_path)}
-    if any(pattern in routes and routes[pattern] != SCRIPT for pattern in ROUTES):
-        raise ValueError("A Smart Sharing route already belongs to a different Worker")
+    fingerprint = os.environ["FAM_ANDROID_CERT_SHA256"].replace(":", "").upper()
+    if not re.fullmatch(r"[A-F0-9]{64}", fingerprint):
+        raise ValueError("Distribution certificate fingerprint required")
     old_modules = parse_modules(*cloud("GET", path))
     old_settings = metadata(cloud("GET", path + "/settings"))
-    print("Existing Worker modules, FCM/R2 bindings and destination routes verified.", flush=True)
+    print("Existing Worker modules, FCM/R2 bindings and signing fingerprint verified.", flush=True)
     if not args.apply:
         return
     new_modules = dict(old_modules)
     for module in ("media-worker.mjs", NEW_MODULE):
         new_modules[module] = (Path("cloudflare") / module).read_bytes()
     new_settings = {**old_settings, "bindings": [
-        *[item for item in old_settings["bindings"] if item["name"] != "FAM_PUBLIC_SHARING"],
+        *[item for item in old_settings["bindings"] if item["name"] not in
+          {"FAM_PUBLIC_SHARING", "FAM_ANDROID_CERT_SHA256"}],
         {"name": "FAM_PUBLIC_SHARING", "type": "plain_text", "text": "true"},
+        {"name": "FAM_ANDROID_CERT_SHA256", "type": "plain_text", "text": fingerprint},
     ]}
-    created = []
     uploaded = False
     with TemporaryDirectory() as temp:
         directory = Path(temp)
@@ -163,10 +159,7 @@ def main():
             if new_modules != old_modules or new_settings != old_settings:
                 upload(path, new_modules, new_settings, directory)
                 uploaded = True
-            for pattern in ROUTES:
-                if pattern not in routes:
-                    created.append(cloud("POST", route_path, {"pattern": pattern, "script": SCRIPT})["id"])
-            for attempt in range(8):
+            for _ in range(8):
                 try:
                     if smoke():
                         print("Worker public routes and existing private media health passed.", flush=True)
@@ -177,11 +170,6 @@ def main():
             raise RuntimeError("Production route smoke checks did not pass")
         except Exception:
             rollback_failures = []
-            for route in reversed(created):
-                try:
-                    cloud("DELETE", f"{route_path}/{route}")
-                except Exception as error:
-                    rollback_failures.append(type(error).__name__)
             if uploaded:
                 try:
                     upload(path, old_modules, old_settings, directory)

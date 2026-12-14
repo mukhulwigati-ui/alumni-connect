@@ -4,7 +4,7 @@ import { withPhotoMedia } from './media-worker.mjs';
 
 const id = '30000000-0000-0000-0000-000000000001';
 const privateId = '30000000-0000-0000-0000-000000000002';
-const site = 'https://famedia.web.id';
+const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const worker = withPhotoMedia({ fetch: () => new Response('legacy') });
 
 test('public previews expose only the sanitized story, photo and metadata', async (t) => {
@@ -34,6 +34,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   });
   const env = {
     FAM_PUBLIC_SHARING: 'true',
+    FAM_ANDROID_CERT_SHA256: 'ab'.repeat(32),
     SUPABASE_URL: 'https://database.example',
     SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
     MEDIA_QUOTA_SECRET: 'test-private-quota-binding-32-characters',
@@ -62,6 +63,10 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.ok(html.includes('\\u003cscript>'));
     assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
   }
+  const association = await (await request('/.well-known/assetlinks.json')).json();
+  assert.equal(association[0].target.package_name, 'id.alumniconnect.alumni_connect');
+  assert.equal(association[0].target.sha256_cert_fingerprints[0], Array(32).fill('AB').join(':'));
+  assert.match(await (await request('/robots.txt')).text(), /Sitemap:/);
   const sitemap = await request('/sitemap.xml');
   assert.equal(sitemap.status, 200);
   assert.match(sitemap.headers.get('Content-Type'), /application\/xml/);

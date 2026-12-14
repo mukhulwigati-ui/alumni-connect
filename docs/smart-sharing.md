@@ -18,10 +18,10 @@ komentar, balasan, dan hasil polling tidak termasuk dalam pratinjau.
 3. Jalankan **Publish production web** sekali pada commit yang sudah diuji,
    dengan `smart_sharing=true`. Gate memastikan migrasi tersedia dan tabel
    `posts` tetap tertutup untuk anon, lalu memperbarui Worker media yang sudah
-   dipakai dan membatasi routing baru pada `/post/*`, `/share-media/*`, dan
-   `/sitemap.xml`. Token rilis Cloudflare harus punya izin Zone Read, Workers
-   Routes Edit pada zona `famedia.web.id`, dan Workers Scripts Edit untuk Worker
-   yang ada. Domain harus diproksikan Cloudflare agar route dapat berjalan.
+   dipakai. Halaman publik, gambar, dan sitemap memakai origin Worker yang
+   sudah aktif. Tautan lama dan tombol masuk tetap menuju `famedia.web.id`.
+   Tidak diperlukan perubahan DNS. Token rilis tetap memakai izin Workers
+   Scripts Edit pada Worker media yang ada.
 4. Periksa respons HTTP 200 untuk postingan uji publik, HTTP 404 dengan
    `noindex` untuk tautan privat, dan bahwa foto privat tetap ditolak.
    Periksa canonical, Open Graph, Twitter Card, JSON-LD dan sitemap. Periksa
@@ -42,10 +42,9 @@ layanan baru dan tetap bergantung pada batas kuota gratis yang berlaku.
 
 ## Rollback
 
-Gate mencoba mengembalikan modul Worker lama dan hanya menghapus route baru
-yang dibuat run itu jika pengecekan Worker gagal. Untuk rollback manual,
-nonaktifkan binding `FAM_PUBLIC_SHARING` dan hilangkan tiga route yang
-disebutkan di atas jika ingin mengembalikan halaman link lama. Kembalikan
+Gate mencoba mengembalikan modul dan binding Worker lama jika pengecekan Worker
+gagal. Untuk rollback manual, nonaktifkan binding `FAM_PUBLIC_SHARING`.
+Tautan lama tetap dilayani oleh FAMEDIA. Kembalikan
 deployment Pages yang sebelumnya lolos. Bila perlu hentikan akses publik
 di database dengan mencabut EXECUTE ketiga RPC publik dari `anon` dan
 `authenticated`. Pertahankan kolom `is_public` agar pilihan anggota dan

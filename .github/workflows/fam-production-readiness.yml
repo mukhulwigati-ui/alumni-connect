@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       smart_sharing:
-        description: Verify current production Worker and zone access without deploying
+        description: Verify the existing production Worker and signing inputs without deploying
         type: boolean
         default: false
 permissions:
@@ -67,3 +67,4 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}

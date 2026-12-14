@@ -76,6 +76,7 @@ def deploy(directory, object_key, keys):
     source = directory / "media.mjs"
     source.write_bytes((base / "media.mjs").read_bytes())
     (directory / "media-worker.mjs").write_bytes((base / "media-worker.mjs").read_bytes())
+    (directory / "public-sharing.mjs").write_bytes((base / "public-sharing.mjs").read_bytes())
     entry = directory / "entry.mjs"
     entry.write_text(
         "import normal from './media-worker.mjs';\n"

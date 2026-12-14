@@ -57,7 +57,7 @@ jobs:
           result.extend({'name':k,'type':'plain_text','text':v} for k,v in extra.items())
           Path('metadata.json').write_text(json.dumps({'main_module':'worker.mjs','bindings':result,'compatibility_date':s['compatibility_date'],'compatibility_flags':s.get('compatibility_flags',[]),'keep_bindings':['secret_text']}))
           PY
-          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" "$base" -o result.json
+          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" -F "public-sharing.mjs=@public-sharing.mjs;type=application/javascript+module" "$base" -o result.json
           jq -e '.success == true' result.json
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
           python3 - <<'PY'

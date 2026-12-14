@@ -1,8 +1,9 @@
 import { mediaQuotaMode } from './media.mjs';
 
-const site = 'https://famedia.web.id';
+const appSite = 'https://famedia.web.id';
+const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const brand = 'FAMEDIA';
-const logo = site + '/images/fam_logo_social_v2.png';
+const logo = appSite + '/images/fam_logo_social_v2.png';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const postPath = new RegExp(`^/post/(${uuid})/?$`, 'i');
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
@@ -48,7 +49,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
 }
 
 function appUrl(id, join = false) {
-  const target = new URL(site);
+  const target = new URL(appSite);
   if (id) target.searchParams.set('post', id);
   if (join) target.searchParams.set('join', '1');
   return escape(target.href);
@@ -69,7 +70,7 @@ img{display:block;width:100%;height:auto;border-radius:.55rem}time{color:#526a61
 .links{display:flex;flex-wrap:wrap;gap:.6rem}.links a{background:#17644d;color:#fff;padding:.65rem .9rem;
 border-radius:.4rem;font-weight:650;text-decoration:none}.links a+a{background:#e9f3ee;color:#184f40}
 a:focus-visible{outline:3px solid #965e03;outline-offset:3px}
-</style></head><body><header><a href="${site}/">${brand}</a></header><main>${main}</main></body></html>`;
+</style></head><body><header><a href="${appSite}/">${brand}</a></header><main>${main}</main></body></html>`;
 }
 
 function callToAction(id) {
@@ -154,7 +155,22 @@ async function serveImage(request, env, id, signal) {
 
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
-  if (!['famedia.web.id', 'www.famedia.web.id'].includes(url.hostname)) return null;
+  if (url.origin !== site) return null;
+  if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
+    const fingerprint = String(env.FAM_ANDROID_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
+    if (!/^[A-F0-9]{64}$/.test(fingerprint)) return reply(request, 503, null, 'text/plain; charset=utf-8');
+    if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
+    const association = [{
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: 'id.alumniconnect.alumni_connect',
+        sha256_cert_fingerprints: [fingerprint.match(/../g).join(':')] },
+    }];
+    return reply(request, 200, JSON.stringify(association), 'application/json; charset=utf-8');
+  }
+  if (url.pathname === '/robots.txt' && env.FAM_PUBLIC_SHARING === 'true') {
+    if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
+    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${site}/sitemap.xml\n`, 'text/plain; charset=utf-8');
+  }
   const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
   const imageId = imagePath.exec(url.pathname)?.[1]?.toLowerCase();
   const sitemap = url.pathname === '/sitemap.xml';

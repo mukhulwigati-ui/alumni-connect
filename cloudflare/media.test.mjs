@@ -66,7 +66,7 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   await once(auth, 'listening');
 
   const options = {
-    modules: ['media-worker.mjs', 'media.mjs'].map(name => ({
+    modules: ['media-worker.mjs', 'media.mjs', 'public-sharing.mjs'].map(name => ({
       type: 'ESModule', path: fileURLToPath(new URL(name, import.meta.url)),
     })),
     modulesRoot: fileURLToPath(new URL('.', import.meta.url)),

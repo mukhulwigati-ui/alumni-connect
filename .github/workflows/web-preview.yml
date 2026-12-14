@@ -125,7 +125,7 @@ jobs:
         run: |
           cp build/web/index.html build/web/404.html
           # Allow crawlers to read noindex; robots.txt is not an access control.
-          printf 'User-agent: *\nDisallow:\nSitemap: https://famedia.web.id/sitemap.xml\n' > build/web/robots.txt
+          printf 'User-agent: *\nDisallow:\n' > build/web/robots.txt
           grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/index.html
           grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/404.html
           python3 - <<'PY'
@@ -164,6 +164,7 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
           FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
         run: |
           python3 - <<'PY'

@@ -58,6 +58,7 @@ def configure() -> None:
         for category in ("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"):
             xml.SubElement(link_filter, "category", {NAME: category})
         xml.SubElement(link_filter, "data", {ANDROID + "scheme": "https", ANDROID + "host": "famedia.web.id", ANDROID + "pathPrefix": "/post/"})
+        xml.SubElement(link_filter, "data", {ANDROID + "scheme": "https", ANDROID + "host": "fam-media-api.mukhulwigati.workers.dev", ANDROID + "pathPrefix": "/post/"})
     # Use the uploaded branding directly, without resampling or extra dependencies.
     logo = Path("assets/images/fam_logo.png")
     if logo.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):

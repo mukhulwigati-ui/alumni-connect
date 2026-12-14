@@ -859,13 +859,14 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool pendingInbox = Push.openInboxOnLaunch;
 
   static const officialSite = 'https://famedia.web.id';
+  static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
 
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null || uri.scheme != 'https' ||
-        !const ['famedia.web.id', 'www.famedia.web.id'].contains(uri.host)) return;
+        !const ['famedia.web.id', 'www.famedia.web.id', 'fam-media-api.mukhulwigati.workers.dev'].contains(uri.host)) return;
     final String? id = uri.pathSegments.length == 2 && uri.pathSegments.first == 'post'
         ? uri.pathSegments.last
         : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
@@ -1981,7 +1982,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         FamShareButton(
           isPublic: p['is_public'] == true,
-          link: Uri.parse(p['is_public'] == true ? '$officialSite/post/$id' : '$officialSite/?post=$id'),
+          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/$id' : '$officialSite/?post=$id'),
         ),
       ]),
     ])),])),
