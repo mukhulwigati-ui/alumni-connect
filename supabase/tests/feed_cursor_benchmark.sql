@@ -40,12 +40,12 @@ select (select array_agg(id order by created_at desc,id desc) from old_page)
 \if :same_ordered_page
 \else
   \warn 'Feed seek changed the page contents'
-  \quit 1
+    select 1 / 0;
 \endif
 \if :includes_timestamp_tie
 \else
   \warn 'The benchmark did not cover a timestamp tie'
-  \quit 1
+    select 1 / 0;
 \endif
 explain (analyze,buffers,summary)
 select id,body,created_at,author_id,school_id from public.posts
