@@ -2,7 +2,9 @@ name: Preview bounded legacy R2 WebP conversion
 on:
   push:
     branches: [ops/fam-r2-webp-preview]
-    paths: [.github/workflows/fam-r2-webp-preview.yml]
+    paths:
+      - .github/workflows/fam-r2-webp-preview.yml
+      - tool/read_legacy_r2.py
 permissions:
   contents: read
 jobs:
@@ -18,7 +20,8 @@ jobs:
       - name: Read at most five production photos and validate candidates in memory
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.FAM_R2_PREVIEW_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.FAM_R2_PREVIEW_SECRET_ACCESS_KEY }}
           FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
         run: |
           python3 - <<'PY'
@@ -27,19 +30,22 @@ jobs:
           import sys
           from pathlib import Path
           from tempfile import TemporaryDirectory
-          from urllib.error import HTTPError
-          from urllib.request import Request, urlopen
-          from uuid import UUID
 
           sys.path.insert(0, "tool")
-          from prepare_legacy_webp import MAX_INPUT, convert
+          from prepare_legacy_webp import convert
+          from read_legacy_r2 import read_photo
           from verify_cloudflare_staging import database_environment, postgres_root_bundle, query
+
+          if not os.environ.get("AWS_ACCESS_KEY_ID") or not os.environ.get("AWS_SECRET_ACCESS_KEY"):
+              raise SystemExit(
+                  "Missing repository secrets FAM_R2_PREVIEW_ACCESS_KEY_ID or "
+                  "FAM_R2_PREVIEW_SECRET_ACCESS_KEY. Use Object Read only for fam-media."
+              )
 
           try:
               account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
               if len(account) != 32 or any(c not in "0123456789abcdef" for c in account):
                   raise ValueError("Cloudflare account id required")
-              token = os.environ["CLOUDFLARE_API_TOKEN"]
               with TemporaryDirectory() as directory:
                   env = database_environment(
                       os.environ["FAM_PRODUCTION_DATABASE_URL"],
@@ -54,29 +60,20 @@ jobs:
                       ) q;
                       rollback;
                   """, env))
-              counts = dict(read=0, has_etag=0, candidates=0, eligible_bytes_saved=0, unavailable=0)
+              counts = dict(read=0, candidates=0, eligible_bytes_saved=0,
+                            unavailable=0, invalid_size=0, oversize=0)
               for record in records:
-                  key = str(UUID(record["id"]))
-                  request = Request(f"https://api.cloudflare.com/client/v4/accounts/{account}/r2/buckets/fam-media/objects/posts/{key}/photo",
-                      headers={"Authorization": f"Bearer {token}"})
-                  try:
-                      with urlopen(request, timeout=10) as response:
-                          raw = response.read(MAX_INPUT + 1)
-                          has_etag = bool(response.headers.get("ETag"))
-                  except HTTPError as error:
-                      if error.code == 404:
-                          counts["unavailable"] += 1
-                          continue
-                      raise SystemExit(f"Read-only R2 access returned HTTP {error.code}.") from None
-                  counts["read"] += 1
-                  counts["has_etag"] += int(has_etag)
-                  if len(raw) <= MAX_INPUT:
+                  status, raw = read_photo(account, record["id"])
+                  counts[status] += 1
+                  if raw is not None:
                       result = convert(raw, record["kind"])
                       if result:
                           counts["candidates"] += 1
                           counts["eligible_bytes_saved"] += len(raw) - len(result[0])
               print(json.dumps(counts))
               print("Read-only preview complete. No objects changed and no image files uploaded.")
+          except PermissionError:
+              raise SystemExit("R2 S3 denied GET. Check Object Read scope and the fam-media bucket.") from None
           except Exception as error:
               raise SystemExit(f"WebP preview stopped ({type(error).__name__}).") from None
           PY

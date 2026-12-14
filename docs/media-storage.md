@@ -22,3 +22,14 @@ Worker memeriksa sesi melalui Supabase Auth dan izin postingan melalui PostgREST
 ## Persiapan rilis
 
 Workflow inspeksi mengambil modul Worker aktif secara baca-saja. Perintah `python3 tool/assemble_media_worker.py HEADER_FILE BODY_FILE DIREKTORI_BARU` menghasilkan paket yang membungkus modul lama, termasuk rute FCM, dengan rute foto baru. Simpan paket itu di ruang sementara dengan izin terbatas. Pengaturan Cloudflare yang sudah aktif, termasuk binding rahasia, perlu dipertahankan saat merilis paket bersama aplikasi dan migrasi dalam satu cutover.
+
+## Pratinjau WebP pada bucket produksi
+
+Buat token R2 dengan izin **Object Read only** yang terbatas pada bucket
+`fam-media`. Simpan Access Key ID dan Secret Access Key di GitHub Actions
+sebagai `FAM_R2_PREVIEW_ACCESS_KEY_ID` dan `FAM_R2_PREVIEW_SECRET_ACCESS_KEY`.
+Workflow **Preview bounded legacy R2 WebP conversion** dibatasi ke branch
+`ops/fam-r2-webp-preview`. Gunakan **Re-run failed jobs** setelah kedua secret
+tersedia. Workflow hanya membaca metadata dari database dan paling banyak
+lima objek dari R2. Hasilnya berupa hitungan tanpa foto atau identitas postingan.
+Workflow ini tidak memberi izin menulis dan tidak mengganti token Worker.
