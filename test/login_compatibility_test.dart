@@ -374,7 +374,10 @@ void main() {
     expect(comment, findsOneWidget);
     expect(find.text('Sembunyikan komentar'), findsNothing);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Balas'));
+    final replyAction = find.descendant(of: detail, matching: find.byTooltip('Balas komentar'));
+    expect(replyAction, findsOneWidget);
+    await tester.ensureVisible(replyAction);
+    await tester.tap(replyAction);
     await tester.pumpAndSettle();
     final editor = find.byKey(const ValueKey('reply-composer-input'));
     await tester.enterText(editor, 'Balasan uji');
