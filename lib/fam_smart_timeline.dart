@@ -30,13 +30,21 @@ List<Map<String, dynamic>> rankFamTimeline(
       return byScore != 0 ? byScore : positions[a['id']]!.compareTo(positions[b['id']]!);
     });
     final recentAuthors = <String>{};
+    final recentContent = <String>{};
     final deferred = <Map<String, dynamic>>[];
     for (final p in page) {
       final author = p['author_id']?.toString();
-      if (author != null && !recentAuthors.add(author)) {
+      final body = (p['body'] as String? ?? '').toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+      final original = p['original_post_id'];
+      final content = p['is_repost'] == true && original != null
+          ? 'repost:$original' : body.length >= 24 ? 'body:$body' : null;
+      if ((author != null && recentAuthors.contains(author)) ||
+          (content != null && recentContent.contains(content))) {
         deferred.add(p);
       } else {
         output.add(p);
+        if (author != null) recentAuthors.add(author);
+        if (content != null) recentContent.add(content);
       }
     }
     output.addAll(deferred);

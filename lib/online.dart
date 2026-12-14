@@ -1329,10 +1329,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]));
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
-    return Flexible(child: Tooltip(message:hint,child:InkWell(onTap:action,borderRadius:FamUi.controlRadius,child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
+    return Flexible(child: Tooltip(message:hint,child:GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: action == null ? () {} : null,
+      excludeFromSemantics: true,
+      child: InkWell(onTap:action,borderRadius:FamUi.controlRadius,child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,size:19,color:active?green:action==null?Colors.grey.shade400:Colors.grey.shade700),
       if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active?green:Colors.grey.shade700)))],
-    ])))));
+    ]))))));
   }
 
   String relativeTime(dynamic value) {

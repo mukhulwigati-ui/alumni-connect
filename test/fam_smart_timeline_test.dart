@@ -17,6 +17,16 @@ void main() {
     final posts = [post('a', 'one', 1), post('b', 'one', 2), post('c', 'two', 3)];
     expect(rankFamTimeline(posts, {}, now: now).map((p) => p['id']).toList(), ['a', 'c', 'b']);
   });
+  test('repeated bodies and reposts are deferred without dropping posts', () {
+    final posts = [
+      {...post('a', 'one', 1), 'body': 'Undangan silaturahmi alumni bulan ini'},
+      {...post('b', 'two', 2), 'body': 'undangan  silaturahmi alumni bulan ini'},
+      {...post('c', 'three', 3), 'is_repost': true, 'original_post_id': 'original'},
+      {...post('d', 'four', 4), 'is_repost': true, 'original_post_id': 'original'},
+      post('e', 'five', 5),
+    ];
+    expect(rankFamTimeline(posts, {}, now: now).map((p) => p['id']).toList(), ['a', 'c', 'e', 'b', 'd']);
+  });
   test('older pages never move ahead of first page', () {
     final posts = List.generate(31, (i) => post('$i', 'author$i', i));
     final ranked = rankFamTimeline(posts, {'30': {'likes': 9999, 'comments': 9999}}, now: now);
