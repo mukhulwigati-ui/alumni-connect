@@ -21,8 +21,8 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.equal(options.headers.apikey, 'publishable-key');
     assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.redirect, 'error');
-    if (target.pathname.endsWith('/fam_public_sitemap')) {
-      return Response.json(visible ? [{ id }] : []);
+    if (target.pathname.endsWith('/fam_public_status_sitemap')) {
+      return Response.json(visible ? [{ id, status_id: status, mention_handle: handle }] : []);
     }
     if (target.pathname.endsWith('/fam_public_post') || target.pathname.endsWith('/fam_public_status')) {
       return Response.json(visible && (parameters.post_id === id || parameters.requested_status === status) ? [{
@@ -83,7 +83,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   const sitemap = await request('/sitemap.xml');
   assert.equal(sitemap.status, 200);
   assert.match(sitemap.headers.get('Content-Type'), /application\/xml/);
-  assert.ok((await sitemap.text()).includes(`<loc>${site}/post/${id}</loc>`));
+  assert.ok((await sitemap.text()).includes(`<loc>${appSite}/${handle}/status/${status}</loc>`));
   const image = await request('/share-media/' + id);
   assert.equal(image.status, 200);
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), bytes);
