@@ -72,6 +72,7 @@ jobs:
           html = re.sub(r'<title>.*?</title>', '<title>FAM FALUJA | Forum Alumni Al Muttaqin</title>', html, flags=re.S)
           html = re.sub(r'<meta\s+name="description"[^>]*>', '', html)
           metadata = f'''<meta name="description" content="Jejaring sosial resmi Forum Alumni Al Muttaqin. Satu almamater, sejuta cerita.">
+          <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
           <meta property="og:type" content="website">
           <meta property="og:site_name" content="FAMEDIA">
           <meta property="og:title" content="FAM FALUJA | Forum Alumni Al Muttaqin">
@@ -119,6 +120,10 @@ jobs:
           FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
         run: |
           cp build/web/index.html build/web/404.html
+          # Allow crawlers to read noindex; robots.txt is not an access control.
+          printf 'User-agent: *\nDisallow:\n' > build/web/robots.txt
+          grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/index.html
+          grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/404.html
           python3 - <<'PY'
           import os, re, json
           from pathlib import Path
