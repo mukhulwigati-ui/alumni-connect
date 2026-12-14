@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { withPhotoMedia } from './media-worker.mjs';
+
+const id = '30000000-0000-0000-0000-000000000001';
+const privateId = '30000000-0000-0000-0000-000000000002';
+const site = 'https://fam-media-api.mukhulwigati.workers.dev';
+const worker = withPhotoMedia({ fetch: () => new Response('legacy') });
+
+test('public previews expose only the sanitized story, photo and metadata', async (t) => {
+  let visible = true;
+  let photoReads = 0;
+  const bytes = new Uint8Array([82, 73, 70, 70]);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    const parameters = JSON.parse(options.body);
+    calls.push(target.pathname);
+    assert.equal(options.headers.apikey, 'publishable-key');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.redirect, 'error');
+    if (target.pathname.endsWith('/fam_public_sitemap')) {
+      return Response.json(visible ? [{ id }] : []);
+    }
+    if (target.pathname.endsWith('/fam_public_post')) {
+      return Response.json(visible && parameters.post_id === id ? [{
+        id, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
+        created_at: '2026-12-14T10:00:00Z', photo_attached: true,
+        private_member_email: 'hidden@example.org', comments: 'inbox content',
+      }] : []);
+    }
+    assert.match(parameters.signature, /^[0-9a-f]{64}$/);
+    assert.equal(parameters.post_id, id);
+    return Response.json(visible);
+  });
+  const env = {
+    FAM_PUBLIC_SHARING: 'true',
+    FAM_ANDROID_CERT_SHA256: 'ab'.repeat(32),
+    SUPABASE_URL: 'https://database.example',
+    SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+    MEDIA_QUOTA_SECRET: 'test-private-quota-binding-32-characters',
+    MEDIA_BUCKET: {
+      async get(key) {
+        assert.equal(key, `posts/${id}/photo`);
+        photoReads++;
+        return { body: bytes, size: bytes.length, httpMetadata: { contentType: 'image/webp' } };
+      },
+    },
+  };
+  const request = (path, init = {}) => worker.fetch(new Request(site + path, init), env);
+  for (const client of ['WhatsApp', 'facebookexternalhit', 'TelegramBot', 'Twitterbot', 'Googlebot']) {
+    const response = await request('/post/' + id, { headers: { 'User-Agent': client } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-Robots-Tag'), 'index, follow');
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    const html = await response.text();
+    assert.match(html, /property="og:title"/);
+    assert.match(html, /property="og:description"/);
+    assert.match(html, /name="twitter:card" content="summary_large_image"/);
+    assert.ok(html.includes(`rel="canonical" href="${site}/post/${id}"`));
+    assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
+    assert.ok(html.includes(`?post=${id}&amp;join=1`));
+    assert.ok(html.includes('application/ld+json'));
+    assert.ok(html.includes('\\u003cscript>'));
+    assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
+  }
+  const association = await (await request('/.well-known/assetlinks.json')).json();
+  assert.equal(association[0].target.package_name, 'id.alumniconnect.alumni_connect');
+  assert.equal(association[0].target.sha256_cert_fingerprints[0], Array(32).fill('AB').join(':'));
+  assert.match(await (await request('/robots.txt')).text(), /Sitemap:/);
+  const sitemap = await request('/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.headers.get('Content-Type'), /application\/xml/);
+  assert.ok((await sitemap.text()).includes(`<loc>${site}/post/${id}</loc>`));
+  const image = await request('/share-media/' + id);
+  assert.equal(image.status, 200);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), bytes);
+  assert.equal(photoReads, 1);
+
+  visible = false;
+  for (const key of [id, privateId]) {
+    const response = await request('/post/' + key);
+    assert.equal(response.status, 404);
+    assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
+    assert.doesNotMatch(await response.text(), /og:title|Jadwal temu alumni/);
+  }
+  assert.equal((await request('/share-media/' + id)).status, 404);
+  assert.equal(photoReads, 1);
+  assert.doesNotMatch(await (await request('/sitemap.xml')).text(), /<loc>/);
+  assert.equal((await request('/post/' + id, { method: 'PUT' })).status, 405);
+  assert.equal((await request('/?post=' + id)).status, 200);
+  assert.ok(calls.every((path) => path.startsWith('/rest/v1/rpc/fam_')));
+});
+
+test('disabled or unavailable backend cannot expose an opted-in story', async (t) => {
+  const req = () => new Request(`${site}/post/${id}`);
+  const env = { SUPABASE_URL: 'https://database.example', SUPABASE_PUBLISHABLE_KEY: 'test' };
+  const backend = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  assert.equal((await worker.fetch(req(), env)).status, 503);
+  assert.equal(backend.mock.callCount(), 0);
+  const response = await worker.fetch(req(), { ...env, FAM_PUBLIC_SHARING: 'true' });
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
+});

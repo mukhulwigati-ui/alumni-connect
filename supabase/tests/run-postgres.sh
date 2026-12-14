@@ -17,3 +17,4 @@ done
 docker cp supabase/tests/. "$container:/tmp/"
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -c "begin" -f /tmp/quota_retention.sql -c "rollback"
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/community.sql
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/public_sharing.sql

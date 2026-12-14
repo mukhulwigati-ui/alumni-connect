@@ -1,5 +1,6 @@
 import 'fam_theme.dart';
 import 'fam_smart_timeline.dart';
+import 'fam_share.dart';
 import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
@@ -456,7 +457,10 @@ class _OnlineHomeState extends State<OnlineHome> {
   static const legacyPostFields = 'id,body,created_at,author_id,school_id';
   static const postFields = 'id,body,created_at,author_id,school_id,is_repost,original_post_id,poll_options,poll_closes_at,view_count,photo_attached,'
       'original:original_post(id,body,author_id,photo_attached)';
-  String get activePostFields => legacyBackend ? legacyPostFields : postFields;
+  bool sharingAvailable = true;
+  bool feedPublic = false;
+  String get activePostFields => legacyBackend ? legacyPostFields :
+      (sharingAvailable ? 'is_public,$postFields' : postFields);
   bool smartTimeline = true;
   String? activeTimelineTopic;
   final Set<String> pinnedTimelineTopics = {};
@@ -573,8 +577,9 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool moreFeed = false;
   bool feedLoading = false;
   bool feedError = false;
-  Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor, bool? legacy}) async {
-    final fields = (legacy ?? legacyBackend) ? legacyPostFields : postFields;
+  Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor, bool? legacy, bool? sharing}) async {
+    final fields = (legacy ?? legacyBackend) ? legacyPostFields :
+        ((sharing ?? sharingAvailable) ? 'is_public,$postFields' : postFields);
     var q = db.from('posts').select(fields).eq('school_id', id);
     if (cursor != null) {
       final time = cursor['created_at'];
@@ -854,16 +859,20 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool pendingInbox = Push.openInboxOnLaunch;
 
   static const officialSite = 'https://famedia.web.id';
+  static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
 
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
-    if (uri == null || uri.scheme != 'https' || uri.host != 'famedia.web.id' ||
-        uri.pathSegments.length != 2 || uri.pathSegments.first != 'post') return;
-    final id = uri.pathSegments.last;
+    if (uri == null || uri.scheme != 'https' ||
+        !const ['famedia.web.id', 'www.famedia.web.id', 'fam-media-api.mukhulwigati.workers.dev'].contains(uri.host)) return;
+    final String? id = uri.pathSegments.length == 2 && uri.pathSegments.first == 'post'
+        ? uri.pathSegments.last
+        : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
+    if (id == null) return;
     if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
-    pendingLinkedPost = id;
+    pendingLinkedPost = id.toLowerCase();
     tryOpenLinkedPost();
   }
 
@@ -1047,6 +1056,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     password.clear();
     showPassword = false;
     legacyBackend = false;
+    sharingAvailable = true;
+    feedPublic = false;
   }
 
   Future<void> load() async {
@@ -1063,16 +1074,23 @@ class _OnlineHomeState extends State<OnlineHome> {
     final next = s.any((r) => r['id'] == famId) ? famId : null;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
     var useLegacy = false;
+    var canShare = true;
     var d = <Map<String, dynamic>>[];
     var p = <Map<String, dynamic>>[];
     if (approved) {
       final schoolId = next!;
       Future<List<List<Map<String, dynamic>>>> pages(bool legacy) => Future.wait([
         directoryPage(schoolId, 0, legacy: legacy),
-        feedPage(schoolId, legacy: legacy),
+        feedPage(schoolId, legacy: legacy, sharing: canShare),
       ]);
       try {
-        [d, p] = await pages(false);
+        try {
+          [d, p] = await pages(false);
+        } on PostgrestException catch (error) {
+          if (error.code != '42703' || !error.message.contains('is_public')) rethrow;
+          canShare = false;
+          [d, p] = await pages(false);
+        }
       } on PostgrestException catch (error) {
         if (!{'42703', 'PGRST204', 'PGRST200'}.contains(error.code)) rethrow;
         useLegacy = true;
@@ -1080,7 +1098,8 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     }
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy;
+    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
+      if (!sharingAvailable) feedPublic = false;
       showPassword = false; password.clear(); });
     if (approved) await restoreTimelineTopics(uid);
     if (!mounted || db.auth.currentUser?.id != uid) return;
@@ -1577,6 +1596,64 @@ class _OnlineHomeState extends State<OnlineHome> {
     return '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}';
   }
 
+  bool canChangeVisibility(Map<String, dynamic> row) =>
+      sharingAvailable && !legacyBackend && row['author_id'] == db.auth.currentUser?.id &&
+      row['is_repost'] != true && row['original_post_id'] == null &&
+      !row['body'].toString().startsWith(promotionPrefix);
+
+  Future<bool> confirmPublicSharing() async => await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Jadikan postingan publik?'),
+      content: const Text('Siapa saja dapat melihat isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Jadikan publik')),
+      ],
+    ),
+  ) == true;
+
+  Widget visibilityPicker(bool isPublic, Future<void> Function(bool)? onChanged) =>
+      InputDecorator(
+        decoration: const InputDecoration(labelText: 'Visibilitas'),
+        child: DropdownButtonHideUnderline(child: DropdownButton<bool>(
+          key: const ValueKey('post-visibility'),
+          value: isPublic,
+          isExpanded: true,
+          isDense: true,
+          items: const [
+            DropdownMenuItem(value: false, child: Text('Khusus Anggota FAM')),
+            DropdownMenuItem(value: true, child: Text('Publik')),
+          ],
+          onChanged: onChanged == null ? null : (value) => unawaited(onChanged(value == true)),
+        )),
+      );
+
+  Future<void> changePostVisibility(Map<String, dynamic> row) async {
+    final uid = db.auth.currentUser?.id;
+    if (!canChangeVisibility(row)) return;
+    final publish = row['is_public'] != true;
+    if (publish && !await confirmPublicSharing()) return;
+    if (!mounted || db.auth.currentUser?.id != uid) return;
+    await run(() async {
+      final id = row['id'];
+      final saved = await db.from('posts').update({'is_public': publish})
+          .eq('id', id).select('is_public').single();
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      updatePostDetail(() {
+        row['is_public'] = saved['is_public'];
+        for (final collection in [posts, rankedFeedPosts, savedPosts, foundPosts, promotions, openPostDetails]) {
+          for (final item in collection.where((item) => item['id'] == id)) {
+            item['is_public'] = saved['is_public'];
+          }
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        publish ? 'Postingan sekarang publik.' : 'Postingan sekarang khusus anggota FAM.',
+      )));
+    });
+  }
+
   Future<void> managePost(Map<String,dynamic> p, String action) async {
     String body = p['body'].toString();
     final edit = action == 'edit';
@@ -1852,6 +1929,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
+          case 'visibility': unawaited(changePostVisibility(p));
           case 'block':
           case 'mute': setMemberPreference(uid, label, v);
           default: managePost(p, v);
@@ -1864,7 +1942,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (canAttachPostPhoto && uid == db.auth.currentUser?.id &&
           p['is_repost'] != true && p['photo_attached'] != true)
         const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
+      if (canChangeVisibility(p))
+        PopupMenuItem(value: 'visibility', child: Text(p['is_public'] == true ? 'Jadikan khusus anggota' : 'Jadikan publik')),
       if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      if (p['is_public'] == true) const Text('Publik', style: TextStyle(fontSize: 12)),
       if ((showThread ? feedHandles[uid] : null) case final String handle)
         profileLink(uid, label, Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant))),
       const SizedBox(height:4),
@@ -1899,12 +1980,10 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null || pendingLikes.contains(id) ? null:()=>toggleLike(p), active:liked),
         if (!legacyBackend) actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
-        actionIcon(Icons.ios_share, null, 'Bagikan', () async {
-          final original = p['original'] as Map<String, dynamic>?;
-          final text = p['is_repost'] == true ? (original?['body'] ?? '') : p['body'];
-          await Clipboard.setData(ClipboardData(text: '$text\n\n$officialSite/post/$id'));
-          if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks dan tautan postingan disalin')));
-        }),
+        FamShareButton(
+          isPublic: p['is_public'] == true,
+          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/$id' : '$officialSite/?post=$id'),
+        ),
       ]),
     ])),])),
       Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
@@ -2218,11 +2297,13 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (quotaMode >= 3) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Posting dibatasi sementara untuk menghemat kuota.'))); return; }
     if (busy || feedSubmitting || uid == null || sid == null || value.text.trim().isEmpty || value.text.length > 2000) return;
     feedSubmitting = true;
+    final publish = sharingAvailable && !legacyBackend && feedPublic;
     final preview = ++pendingPostSequence;
     updatePostDetail(() => pendingPostText[preview] = value.text.trim());
     try {
       final row = await db.from('posts').insert({
         'school_id': sid, 'body': value.text.trim(),
+        if (publish) 'is_public': true,
         if (pollOptions != null) ...{
           'poll_options': pollOptions,
           'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: pollHours)).toIso8601String(),
@@ -2231,7 +2312,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
       if (post.value == value) {
         post.clear();
-        setState(() => pollOptions = null);
+        setState(() { pollOptions = null; feedPublic = false; });
       }
       await quietly('published:${row['id']}', () => refreshPublishedPost(row['id'] as String, uid, sid, preview: preview));
     } catch (_) {
@@ -2244,13 +2325,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
-  Future<void> publishPopupText(String uid, String sid, String body, List<String>? options, int hours) async {
+  Future<void> publishPopupText(String uid, String sid, String body, List<String>? options, int hours, bool publish) async {
     if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
     final preview = ++pendingPostSequence;
     updatePostDetail(() => pendingPostText[preview] = body);
     try {
       final row = await db.from('posts').insert({
         'school_id': sid, 'body': body,
+        if (publish) 'is_public': true,
         if (options != null) ...{
           'poll_options': options,
           'poll_closes_at': DateTime.now().toUtc().add(Duration(hours: hours)).toIso8601String(),
@@ -2279,6 +2361,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final price = TextEditingController();
     final whatsapp = TextEditingController();
     var promotion = promote;
+    var publish = !promote && fromFeed && feedPublic;
     var consent = false;
     List<String>? options = fromFeed ? pollOptions : null;
     var hours = fromFeed ? pollHours : 24;
@@ -2352,6 +2435,9 @@ update(() { sending = true; error = null; });
                                 }
                                 final attachment = photo;
                                 if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
+                                if (publish && !promotion) {
+                                  await db.from('posts').update({'is_public': true}).eq('id', savedPostId!).select('id').single();
+                                }
                                 if (ctx.mounted) Navigator.pop(ctx, true);
                               } catch (problem) {
                                 if (ctx.mounted) update(() {
@@ -2392,7 +2478,12 @@ update(() { sending = true; error = null; });
                           border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                           disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) options = null; }) : null),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
+                    if (!promotion && sharingAvailable && !legacyBackend)
+                      visibilityPicker(publish, !editing ? null : (value) async {
+                        if (value && !await confirmPublicSharing()) return;
+                        if (ctx.mounted) update(() => publish = value);
+                      }),
                     if (promotion) ...[
                       TextField(controller: product, enabled: editing, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama produk / jasa')),
                       TextField(controller: price, enabled: editing, maxLength: 40, decoration: const InputDecoration(labelText: 'Harga (contoh Rp75.000)')),
@@ -2491,12 +2582,12 @@ update(() { sending = true; error = null; });
       await route.completed;
       if (queuedText != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         returnToCommunityTab(0);
-        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours));
+        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours, publish && !promotion));
       }
       if (savedPostId != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         if (fromFeed) {
           post.clear();
-          setState(() => pollOptions = null);
+          setState(() { pollOptions = null; feedPublic = false; });
         }
         returnToCommunityTab(0);
         await quietly('published:$savedPostId', () => refreshPublishedPost(savedPostId!, uid, sid));
@@ -2756,7 +2847,11 @@ update(() { sending = true; error = null; });
       }
       await run(() async {
         if (register) {
-          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: '$officialSite/');
+          final targetPost = pendingLinkedPost;
+          final redirect = Uri.parse('$officialSite/').replace(
+            queryParameters: targetPost == null ? null : {'post': targetPost},
+          );
+          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: redirect.toString());
           if (result.session != null) { await load(); }
           else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
         } else {
@@ -2932,6 +3027,11 @@ update(() { sending = true; error = null; });
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     CallbackShortcuts(bindings: {const SingleActivator(LogicalKeyboardKey.enter): () { unawaited(submitFeed()); }}, child: TextField(controller: post, focusNode: composerFocus, minLines: 1, maxLines: 8, maxLength: 2000, textInputAction: TextInputAction.send, onSubmitted: (_) => unawaited(submitFeed()), decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10), counterText: ''))),
+                    if (sharingAvailable && !legacyBackend)
+                      visibilityPicker(feedPublic, busy || feedSubmitting ? null : (value) async {
+                        if (value && !await confirmPublicSharing()) return;
+                        if (mounted && db.auth.currentUser?.id == user.id) setState(() => feedPublic = value);
+                      }),
                     if (pollOptions != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,

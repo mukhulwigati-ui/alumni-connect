@@ -52,6 +52,19 @@ def main():
     guest = request('posts', params={'select': 'id'})
     assert guest[0] in (401, 403, 404), guest
     assert request('posts', actor=4, params={'select': 'id'}) == (200, [])
+    assert request('rpc/fam_public_post', body={'post_id': POST}) == (200, [])
+    status, public = request('posts', actor=1, body={
+        'school_id': SCHOOL, 'body': 'Undangan terbuka', 'is_public': True,
+    })
+    assert status == 201, (status, public)
+    public_id = public[0]['id']
+    status, exposed = request('rpc/fam_public_post', body={'post_id': public_id})
+    assert status == 200 and len(exposed) == 1, (status, exposed)
+    assert set(exposed[0]) == {'id', 'body', 'created_at', 'photo_attached'}
+    assert request('rpc/fam_public_sitemap', body={}) == (200, [{'id': public_id}])
+    for private_table in ['post_comments', 'memberships', 'post_bookmarks', 'reply_notifications']:
+        assert request(private_table, params={'limit': '1'})[0] in (401, 403, 404)
+
     status, created = request('posts', actor=2, body={
         'school_id': SCHOOL, 'body': 'Kutipan API', 'original_post_id': POST,
     })

@@ -18,10 +18,11 @@ import io.flutter.embedding.android.FlutterActivity
 class MainActivity : FlutterActivity() {
     private var linkChannel: MethodChannel? = null
     private var pendingLink: String? = null
+    private val famLinkHosts = setOf("famedia.web.id", "fam-media-api.mukhulwigati.workers.dev")
 
     private fun postLink(intent: Intent?): String? {
         val uri = intent?.data ?: return null
-        return if (uri.scheme == "https" && uri.host == "famedia.web.id" &&
+        return if (uri.scheme == "https" && uri.host in famLinkHosts &&
             uri.path?.startsWith("/post/") == true) uri.toString() else null
     }
 
@@ -42,6 +43,20 @@ class MainActivity : FlutterActivity() {
             if (call.method == "initialLink") {
                 result.success(pendingLink)
                 pendingLink = null
+            } else if (call.method == "shareLink") {
+                val link = call.arguments as? String
+                val uri = link?.let { android.net.Uri.parse(it) }
+                if (uri?.scheme != "https" || uri.host !in famLinkHosts) {
+                    result.success(false)
+                } else {
+                    try {
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+                        startActivity(Intent.createChooser(share, "Bagikan postingan FAMEDIA"))
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
             } else result.notImplemented()
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/photo-cache").setMethodCallHandler { call, result ->

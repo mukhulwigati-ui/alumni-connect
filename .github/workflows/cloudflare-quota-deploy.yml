@@ -77,7 +77,7 @@ jobs:
               name=p.get_param('name',header='content-disposition') or p.get_filename() or p.get('Content-ID','').strip('<>')
               assert name not in modules
               modules[name]=p.get_payload(decode=True)
-          assert set(modules)=={'worker.mjs','legacy-worker.mjs','media-worker.mjs','media.mjs'}, 'Unexpected production module layout; no deployment made'
+          assert set(modules) in ({'worker.mjs','legacy-worker.mjs','media-worker.mjs','media.mjs'}, {'worker.mjs','legacy-worker.mjs','media-worker.mjs','media.mjs','public-sharing.mjs'}), 'Unexpected production module layout; no deployment made'
           assert b'/push/send' in modules['legacy-worker.mjs']
           assert b'handleMedia' in modules['media.mjs']
           for name,code in modules.items():
@@ -101,7 +101,9 @@ jobs:
           PY
           cd "$work"
           for module in *.mjs; do node --check "$module"; done
-          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" "$base" -o result.json
+          sharing=()
+          if [ -f public-sharing.mjs ]; then sharing=(-F "public-sharing.mjs=@public-sharing.mjs;type=application/javascript+module"); fi
+          curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" "${sharing[@]}" -F "metadata=@metadata.json;type=application/json" -F "worker.mjs=@worker.mjs;type=application/javascript+module" -F "legacy-worker.mjs=@legacy-worker.mjs;type=application/javascript+module" -F "media-worker.mjs=@media-worker.mjs;type=application/javascript+module" -F "media.mjs=@media.mjs;type=application/javascript+module" "$base" -o result.json
           jq -e '.success == true' result.json
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$base/settings" -o after.json
           python3 - <<'PY'

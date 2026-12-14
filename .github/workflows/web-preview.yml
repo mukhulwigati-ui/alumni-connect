@@ -6,6 +6,10 @@ on:
         description: Exact commit already reviewed and tested on main
         required: true
         type: string
+      smart_sharing:
+        description: Activate the tested public Worker routes before publishing web
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -151,5 +155,37 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        if: inputs.smart_sharing
+        with:
+          persist-credentials: false
+      - name: Apply tested public routes after verifying the production database
+        if: inputs.smart_sharing
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+          FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          sys.path.insert(0, 'tool')
+          from verify_cloudflare_staging import database_environment, postgres_root_bundle, query
+          with TemporaryDirectory() as directory:
+              env = database_environment(os.environ['FAM_PRODUCTION_DATABASE_URL'],
+                  postgres_root_bundle(Path(directory)), project='wkcqdolvkggokbpiyelc')
+              result = query("""begin read only; select
+                  to_regprocedure('public.fam_public_post(uuid)') is not null
+                  and to_regprocedure('public.fam_public_sitemap()') is not null
+                  and to_regprocedure('public.fam_reserve_public_photo(uuid,bigint,text)') is not null
+                  and not has_table_privilege('anon','public.posts','SELECT'); rollback;""", env)
+              if result != 't':
+                  raise SystemExit('Verified production migration is required before Worker rollout.')
+          PY
+          unset FAM_PRODUCTION_DATABASE_URL
+          python3 tool/deploy_smart_sharing.py --apply
       - uses: actions/deploy-pages@v4
         id: deployment

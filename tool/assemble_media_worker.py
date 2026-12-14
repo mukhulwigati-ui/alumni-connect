@@ -46,7 +46,7 @@ def main() -> None:
         encoding="utf-8",
     )
     cloudflare = Path(__file__).resolve().parents[1] / "cloudflare"
-    for name in ("media.mjs", "media-worker.mjs", "wrangler.toml"):
+    for name in ("media.mjs", "media-worker.mjs", "public-sharing.mjs", "wrangler.toml"):
         shutil.copyfile(cloudflare / name, args.output / name)
 
 

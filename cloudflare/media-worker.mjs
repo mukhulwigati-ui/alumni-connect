@@ -1,9 +1,13 @@
+import { handlePublicSharing } from './public-sharing.mjs';
 import { handleMedia, uploadEnabled } from './media.mjs';
 
 export function withPhotoMedia(legacy) {
   return {
     ...legacy,
     async fetch(request, env, ctx) {
+      const sharing = await handlePublicSharing(request, env);
+      if (sharing) return sharing;
+
       const media = await handleMedia(request, env);
       if (media) return media;
 

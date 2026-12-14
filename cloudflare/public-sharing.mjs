@@ -1,0 +1,209 @@
+import { mediaQuotaMode } from './media.mjs';
+
+const appSite = 'https://famedia.web.id';
+const site = 'https://fam-media-api.mukhulwigati.workers.dev';
+const brand = 'FAMEDIA';
+const logo = appSite + '/images/fam_logo_social_v2.png';
+const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const postPath = new RegExp(`^/post/(${uuid})/?$`, 'i');
+const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
+const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
+
+function escape(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
+}
+
+async function rpc(env, name, parameters, signal) {
+  const database = new URL(env.SUPABASE_URL);
+  if (database.protocol !== 'https:' || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('invalid backend');
+  const response = await fetch(new URL('/rest/v1/rpc/' + name, database), {
+    method: 'POST',
+    headers: {
+      apikey: env.SUPABASE_PUBLISHABLE_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(parameters),
+    redirect: 'error',
+    signal,
+  });
+  if (!response.ok) throw new Error('public lookup unavailable');
+  return response.json();
+}
+
+function reply(request, status, body, contentType, robots = privateRobots, extra = {}) {
+  return new Response(request.method === 'HEAD' ? null : body, {
+    status,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': robots,
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      ...extra,
+    },
+  });
+}
+
+function appUrl(id, join = false) {
+  const target = new URL(appSite);
+  if (id) target.searchParams.set('post', id);
+  if (join) target.searchParams.set('join', '1');
+  return escape(target.href);
+}
+
+function shell(title, head, main) {
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escape(title)}</title>${head}
+<style>
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#183a32;background:#f3f7f5}
+body{margin:0}header,main{max-width:42rem;margin:auto;padding:1.25rem}
+header a{font-size:1.15rem;text-decoration:none;color:#17644d;font-weight:750}
+article,aside{border:1px solid #dce9e2;background:#fff;border-radius:.7rem;padding:clamp(1rem,4vw,2rem);margin-bottom:1rem}
+h1{line-height:1.2;overflow-wrap:anywhere;margin:.4rem 0 1rem}
+p{line-height:1.6}article p{white-space:pre-wrap;overflow-wrap:anywhere}
+img{display:block;width:100%;height:auto;border-radius:.55rem}time{color:#526a61}
+.links{display:flex;flex-wrap:wrap;gap:.6rem}.links a{background:#17644d;color:#fff;padding:.65rem .9rem;
+border-radius:.4rem;font-weight:650;text-decoration:none}.links a+a{background:#e9f3ee;color:#184f40}
+a:focus-visible{outline:3px solid #965e03;outline-offset:3px}
+</style></head><body><header><a href="${appSite}/">${brand}</a></header><main>${main}</main></body></html>`;
+}
+
+function callToAction(id) {
+  return `<aside aria-label="Komunitas alumni FAM"><strong>Terhubung dengan alumni FAM</strong>
+<p>Daftar sebagai anggota FAM untuk berinteraksi di komunitas.</p>
+<div class="links"><a href="${appUrl(id, true)}">Daftar anggota FAM</a>
+<a href="${appUrl(id)}">Masuk untuk membuka postingan</a></div></aside>`;
+}
+
+function unavailable(request, id, status = 404) {
+  const heading = status === 503 ? 'Postingan sementara tidak tersedia' : 'Postingan tidak tersedia untuk umum';
+  return reply(request, status, shell(`${heading} · ${brand}`,
+    `<meta name="robots" content="${privateRobots}">`,
+    `<article><h1>${heading}</h1></article>${callToAction(id)}`), 'text/html; charset=utf-8',
+    privateRobots, status === 503 ? { 'Retry-After': '60' } : {});
+}
+
+function short(value, length) {
+  const characters = Array.from(value);
+  return characters.length <= length ? value : characters.slice(0, length - 1).join('') + '…';
+}
+
+function publicPage(request, id, post) {
+  const body = post.body.trim();
+  const title = short(body.split('\n', 1)[0].trim() || 'Postingan alumni', 85);
+  const description = short(body.replace(/\s+/g, ' '), 180);
+  const canonical = site + '/post/' + id;
+  const image = post.photo_attached ? site + '/share-media/' + id : logo;
+  const date = new Date(post.created_at);
+  const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
+  const structured = JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'SocialMediaPosting',
+    headline: title, description, image, url: canonical,
+    ...(published ? { datePublished: published } : {}),
+    publisher: { '@type': 'Organization', name: brand, url: site },
+  }).replace(/</g, '\\u003c');
+  const properties = {
+    'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
+    'og:title': title, 'og:description': description, 'og:url': canonical,
+    'og:image': image, 'og:image:secure_url': image, 'og:image:alt': title,
+  };
+  const twitter = {
+    'twitter:card': 'summary_large_image', 'twitter:title': title,
+    'twitter:description': description, 'twitter:image': image, 'twitter:image:alt': title,
+  };
+  const head = `<meta name="robots" content="index, follow"><meta name="description" content="${escape(description)}">
+<link rel="canonical" href="${canonical}">
+${Object.entries(properties).map(([name, value]) => `<meta property="${name}" content="${escape(value)}">`).join('\n')}
+${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="${escape(value)}">`).join('\n')}
+<script type="application/ld+json">${structured}</script>`;
+  const dateLabel = published ? new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'long', timeZone: 'Asia/Jakarta',
+  }).format(date) : '';
+  return reply(request, 200, shell(`${title} · ${brand}`, head, `<article>
+${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
+<h1>${escape(title)}</h1><p>${escape(body)}</p>
+${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
+</article>${callToAction(id)}`), 'text/html; charset=utf-8', 'index, follow');
+}
+
+async function serveImage(request, env, id, signal) {
+  if (mediaQuotaMode(env) === 'maintenance' || !env.MEDIA_BUCKET ||
+      typeof env.MEDIA_QUOTA_SECRET !== 'string' || env.MEDIA_QUOTA_SECRET.length < 32) {
+    return reply(request, 503, null, 'text/plain; charset=utf-8');
+  }
+  const sent_at = Math.floor(Date.now() / 1000);
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(env.MEDIA_QUOTA_SECRET), {
+    name: 'HMAC', hash: 'SHA-256',
+  }, false, ['sign']);
+  const bytes = await crypto.subtle.sign('HMAC', key, encoder.encode(`fam-r2-public-photo-v1\n${id}\n${sent_at}`));
+  const signature = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (await rpc(env, 'fam_reserve_public_photo', { post_id: id, sent_at, signature }, signal) !== true) {
+    return reply(request, 404, null, 'text/plain; charset=utf-8');
+  }
+  const r2Key = `posts/${id}/photo`;
+  const photo = request.method === 'HEAD' ? await env.MEDIA_BUCKET.head(r2Key) : await env.MEDIA_BUCKET.get(r2Key);
+  const contentType = photo?.httpMetadata?.contentType;
+  if (!safeTypes.has(contentType)) return reply(request, 404, null, 'text/plain; charset=utf-8');
+  return reply(request, 200, photo.body, contentType, 'noindex', { 'Content-Length': String(photo.size) });
+}
+
+export async function handlePublicSharing(request, env) {
+  const url = new URL(request.url);
+  if (url.origin !== site) return null;
+  if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
+    const fingerprint = String(env.FAM_ANDROID_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
+    if (!/^[A-F0-9]{64}$/.test(fingerprint)) return reply(request, 503, null, 'text/plain; charset=utf-8');
+    if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
+    const association = [{
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: 'id.alumniconnect.alumni_connect',
+        sha256_cert_fingerprints: [fingerprint.match(/../g).join(':')] },
+    }];
+    return reply(request, 200, JSON.stringify(association), 'application/json; charset=utf-8');
+  }
+  if (url.pathname === '/robots.txt' && env.FAM_PUBLIC_SHARING === 'true') {
+    if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
+    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${site}/sitemap.xml\n`, 'text/plain; charset=utf-8');
+  }
+  const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
+  const imageId = imagePath.exec(url.pathname)?.[1]?.toLowerCase();
+  const sitemap = url.pathname === '/sitemap.xml';
+  if (!postId && !imageId && !sitemap) {
+    if (url.pathname.startsWith('/post/')) return unavailable(request);
+    if (url.pathname.startsWith('/share-media/')) return reply(request, 404, null, 'text/plain; charset=utf-8');
+    return null;
+  }
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    return reply(request, 405, null, 'text/plain; charset=utf-8', privateRobots, { Allow: 'GET, HEAD' });
+  }
+  if (env.FAM_PUBLIC_SHARING !== 'true') {
+    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+  }
+  const signal = AbortSignal.timeout(5000);
+  try {
+    if (imageId) return await serveImage(request, env, imageId, signal);
+    if (sitemap) {
+      const rows = await rpc(env, 'fam_public_sitemap', {}, signal);
+      const links = rows.filter((row) => typeof row.id === 'string' && postPath.test('/post/' + row.id))
+        .map((row) => `<url><loc>${site}/post/${row.id}</loc></url>`).join('');
+      return reply(request, 200, '<?xml version="1.0" encoding="UTF-8"?>' +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${links}</urlset>`,
+        'application/xml; charset=utf-8', 'noindex');
+    }
+    const rows = await rpc(env, 'fam_public_post', { post_id: postId }, signal);
+    const post = rows[0];
+    if (!post || post.id !== postId || typeof post.body !== 'string') return unavailable(request, postId);
+    if (url.origin !== site || url.pathname !== '/post/' + postId) {
+      return reply(request, 308, null, 'text/plain; charset=utf-8', 'index, follow', { Location: site + '/post/' + postId });
+    }
+    return publicPage(request, postId, post);
+  } catch {
+    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+  }
+}

@@ -4,6 +4,11 @@ on:
     branches: [codex/fam-zero-bill-final]
     paths: ['.github/workflows/fam-production-readiness.yml']
   workflow_dispatch:
+    inputs:
+      smart_sharing:
+        description: Verify the existing production Worker and signing inputs without deploying
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -49,3 +54,17 @@ jobs:
               print('Production preflight failed: ' + type(error).__name__)
               sys.exit(1)
           PY
+
+  smart-sharing-preflight:
+    if: inputs.smart_sharing && (github.ref == 'refs/heads/feat/fam-smart-sharing' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tool/deploy_smart_sharing.py
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
