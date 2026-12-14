@@ -146,7 +146,7 @@ void main() {
             if (request.method == 'POST') {
               comments.insert(1, {
                 ...(jsonDecode(request.body) as Map<String, dynamic>),
-                'id': '40000000-0000-4000-8000-000000000002',
+                'id': '40000000-0000-4000-8000-${(comments.length + 1).toString().padLeft(12, '0')}',
                 'author_id': userId, 'created_at': now.toIso8601String(),
               });
               if (select.isNotEmpty) return json(comments[1], status: 201);
@@ -366,6 +366,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(comments.length, initialCount + 1);
     expect(comments[1]['parent_id'], isNull);
+    expect(comments.map((c) => c['id']).toSet().length, comments.length);
     expect(find.byType(Dialog), findsNothing);
     expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
     final thread = find.text('Lihat ${initialCount + 1} komentar');
