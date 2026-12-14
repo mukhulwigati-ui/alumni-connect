@@ -115,3 +115,22 @@ test('disabled or unavailable backend cannot expose an opted-in story', async (t
   assert.equal(response.status, 503);
   assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
 });
+
+
+test('main domain forwards ordinary website requests to Pages without using RPC or FCM', async (t) => {
+  const paths = ['/', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png', '/.well-known/assetlinks.json'];
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (request) => {
+    assert.ok(request instanceof Request);
+    assert.equal(new URL(request.url).origin, appSite);
+    seen.push(new URL(request.url).pathname + new URL(request.url).search);
+    return new Response('Pages origin', { status: 200 });
+  });
+  const env = { FAM_PUBLIC_SHARING: 'true' };
+  for (const path of paths) {
+    const response = await worker.fetch(new Request(appSite + path), env);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'Pages origin');
+  }
+  assert.deepEqual(seen, paths);
+});
