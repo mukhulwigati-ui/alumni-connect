@@ -2984,20 +2984,46 @@ update(() { sending = true; error = null; });
                 color: colors.surface,
                 child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(value: true, label: Text('Untuk Anda')),
-                            ButtonSegment(value: false, label: Text('Terbaru')),
-                          ],
-                          selected: {smartTimeline},
-                          onSelectionChanged: (values) => setState(() => smartTimeline = values.first),
+                    Row(children: [
+                      for (final entry in [(true, 'Untuk Anda'), (false, 'Terbaru')])
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            selected: smartTimeline == entry.$1,
+                            child: InkWell(
+                              key: ValueKey('timeline-tab-${entry.$1}'),
+                              hoverColor: colors.onSurface.withValues(alpha: 0.035),
+                              onTap: () => setState(() => smartTimeline = entry.$1),
+                              child: SizedBox(
+                                height: 54,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Text(entry.$2, style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: smartTimeline == entry.$1 ? FontWeight.w700 : FontWeight.w500,
+                                      color: smartTimeline == entry.$1 ? colors.onSurface : colors.onSurfaceVariant,
+                                    )),
+                                    if (smartTimeline == entry.$1)
+                                      Positioned(
+                                        bottom: 0,
+                                        left: 0,
+                                        right: 0,
+                                        child: Container(
+                                          height: 4,
+                                          decoration: BoxDecoration(
+                                            color: colors.primary,
+                                            borderRadius: BorderRadius.circular(2),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ]),
                     Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
                   ],
                 ),
