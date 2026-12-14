@@ -590,7 +590,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
   final postDetailChanges = ValueNotifier<int>(0);
-  Map<String, dynamic>? notificationPost;
+  final openPostDetails = Set<Map<String, dynamic>>.identity();
 
   void updatePostDetail(VoidCallback change) {
     setState(change);
@@ -663,7 +663,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       return;
     }
-    notificationPost = p;
+    openPostDetails.add(p);
     final replyEditor = GlobalKey<_PostReplyEditorState>();
     final commentTarget = commentId == null ? null : GlobalKey();
     if (commentTarget != null) {
@@ -695,7 +695,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         body: ListenableBuilder(
           listenable: postDetailChanges,
           builder: (context, child) {
-            if (!identical(notificationPost, p) ||
+            if (!openPostDetails.contains(p) ||
                 db.auth.currentUser?.id != uid || school != sid) {
               return const Center(child: Text('Postingan tidak tersedia.'));
             }
@@ -724,7 +724,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ),
       ));
     } finally {
-      if (identical(notificationPost, p)) notificationPost = null;
+      openPostDetails.remove(p);
     }
   }
   StreamSubscription<void>? pushTap;
@@ -801,7 +801,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void clearAccount() {
-    notificationPost = null;
+    openPostDetails.clear();
     pushDebounce?.cancel();
     pushDebounce = null;
     lastNotificationFetch = null;
@@ -1364,10 +1364,13 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() {
         if (edit) {
           p['body'] = body.trim();
-        } else if (notificationPost?['id'] == p['id']) {
-          notificationPost = null;
+          for (final detail in openPostDetails.where((row) => row['id'] == p['id'])) {
+            detail['body'] = body.trim();
+          }
+        } else {
+          openPostDetails.removeWhere((row) => row['id'] == p['id']);
         }
-        for(final list in [posts,savedPosts,foundPosts]) {
+        for(final list in [posts,rankedFeedPosts,savedPosts,foundPosts]) {
           if(edit) {
             for(final row in list.where((v)=>v['id']==p['id'])) { row['body']=body.trim(); }
           } else { list.removeWhere((v)=>v['id']==p['id']); }
@@ -1399,7 +1402,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       } on PostgrestException catch (error) {
         if (error.code != '23505') rethrow;
       }
-      if (notificationPost?['author_id'] == target) notificationPost = null;
+      openPostDetails.removeWhere((row) => row['author_id'] == target);
       await load();
       if (tab == 4) await loadSaved();
       if (tab == 5) await searchPosts();

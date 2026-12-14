@@ -423,6 +423,25 @@ void main() {
     expect(find.text('Balasan langsung di detail', findRichText: true), findsOneWidget);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
+
+    final center = find.byKey(const ValueKey('community-desktop-content'));
+    Finder inCenter(String label) => find.descendant(of: center, matching: find.text(label, findRichText: true));
+    await tester.ensureVisible(inCenter('Alumni penulis uji').first);
+    await tester.tap(inCenter('Alumni penulis uji').first);
+    await tester.pumpAndSettle();
+    expect(inCenter('Profil alumni'), findsOneWidget);
+    await tester.ensureVisible(inCenter('Postingan dari skema lama'));
+    await tester.tap(inCenter('Postingan dari skema lama'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    expect(inCenter('Profil alumni'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(inCenter('Postingan dari skema lama'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+
     tester.view.physicalSize = const Size(390, 760);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('community-desktop-nav')), findsNothing);
