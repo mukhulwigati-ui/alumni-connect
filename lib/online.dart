@@ -457,7 +457,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
-      q = q.or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
+      q = q.lte('created_at', time).or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
     }
     return await q.order('created_at', ascending: false).order('id', ascending: false).limit(feedPageSize);
   }
@@ -1104,7 +1104,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
-      query = query.or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
+      query = query.lte('created_at', time).or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
     }
     final page = await query.order('created_at', ascending: false)
         .order('id', ascending: false).limit(commentPageSize);
