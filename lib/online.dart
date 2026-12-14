@@ -660,66 +660,51 @@ class _OnlineHomeState extends State<OnlineHome> {
         // The item stays unread and can be marked read on its next opening.
       }));
     }
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: SizedBox(
-          width: 600,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                leading: IconButton(
-                  tooltip: 'Tutup detail postingan',
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close),
+    try {
+      await openCommunityPage('Posting', (pageContext) => Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            tooltip: 'Tutup detail postingan',
+            onPressed: () => Navigator.of(pageContext).pop(),
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('Detail postingan'),
+        ),
+        body: ListenableBuilder(
+          listenable: postDetailChanges,
+          builder: (context, child) {
+            if (!identical(notificationPost, p) ||
+                db.auth.currentUser?.id != uid || school != sid) {
+              return const Center(child: Text('Postingan tidak tersedia.'));
+            }
+            return ListView(
+              primary: false,
+              padding: EdgeInsets.zero,
+              children: [
+                if (busy) const LinearProgressIndicator(),
+                if (message.isNotEmpty) ListTile(
+                  title: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
-                title: const Text('Detail postingan'),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: StreamBuilder<AuthState>(
-                    stream: db.auth.onAuthStateChange,
-                    builder: (context, snapshot) => ListenableBuilder(
-                      listenable: postDetailChanges,
-                      builder: (context, child) {
-                        if (!identical(notificationPost, p) ||
-                            db.auth.currentUser?.id != uid || school != sid) {
-                          return const ListTile(title: Text('Postingan tidak tersedia.'));
-                        }
-                        return Column(
-                          children: [
-                            if (busy) const LinearProgressIndicator(),
-                            if (message.isNotEmpty) ListTile(
-                              title: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                            ),
-                            if (olderComment != null &&
-                                !(feedComments[p['id']] ?? []).any((c) => c['id'] == olderComment['id']))
-                              ColoredBox(
-                                color: const Color(0xFFE8F2ED),
-                                child: ListTile(
-                                  title: Text(feedNames[olderComment['author_id']] ?? 'Alumni'),
-                                  subtitle: mentionText(olderComment['body'].toString()),
-                                ),
-                              ),
-                            feedCard(p, highlightedComment: commentId, showThread: true),
-                          ],
-                        );
-                      },
+                if (olderComment != null &&
+                    !(feedComments[p['id']] ?? []).any((c) => c['id'] == olderComment['id']))
+                  ColoredBox(
+                    color: const Color(0xFFE8F2ED),
+                    child: ListTile(
+                      title: Text(feedNames[olderComment['author_id']] ?? 'Alumni'),
+                      subtitle: mentionText(olderComment['body'].toString()),
                     ),
                   ),
-                ),
-              ),
-            ],
-          ),
+                feedCard(p, highlightedComment: commentId, showThread: true),
+              ],
+            );
+          },
         ),
-      ),
-    );
-    if (identical(notificationPost, p)) notificationPost = null;
+      ));
+    } finally {
+      if (identical(notificationPost, p)) notificationPost = null;
+    }
   }
   StreamSubscription<void>? pushTap;
   StreamSubscription<void>? pushForeground;
@@ -1543,7 +1528,11 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget feedCard(Map<String,dynamic> p, {String? highlightedComment, bool showThread = false}) => PostImpression(
     key: ValueKey(p['id']), onVisible: () => queueView(p['id'] as String),
-    child: buildFeedCard(p, highlightedComment: highlightedComment, showThread: showThread),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: showThread || busy ? null : () => openPostDetail(p['id'].toString()),
+      child: buildFeedCard(p, highlightedComment: highlightedComment, showThread: showThread),
+    ),
   );
 
   Widget buildFeedCard(Map<String,dynamic> p, {String? highlightedComment, bool showThread = false}) {
@@ -1580,11 +1569,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
-      if (p['is_repost'] != true) GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: showThread || busy ? null : () => openPostDetail(id),
-        child: SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
-      ),
+      if (p['is_repost'] != true) SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
         PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
@@ -1604,17 +1589,20 @@ class _OnlineHomeState extends State<OnlineHome> {
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks postingan disalin')));
         }),
       ]),
-      if (!showThread) Align(alignment: Alignment.centerLeft, child: TextButton(
-        onPressed: busy ? null : () => openPostDetail(id),
-        child: Text(totalComments == 0 ? 'Lihat postingan' : 'Lihat $totalComments komentar'))),
       if(showThread) Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: avatar(members.where((m) => m['user_id'] == db.auth.currentUser?.id).firstOrNull?['display_name']?.toString() ?? 'Alumni', uid: db.auth.currentUser?.id),
+          title: InkWell(onTap: busy ? null : () => writeComment(p), child: const Text('Posting balasan Anda', style: TextStyle(color: Colors.grey))),
+          trailing: FilledButton(onPressed: busy ? null : () => writeComment(p), child: const Text('Balas')),
+        ),
+        const Divider(height: 1),
         for (final c in children[null] ?? []) commentRow(p, c, children, highlightedComment: highlightedComment),
         if (pendingCommentText[id] case final text?) ListTile(dense: true, title: Text(text), subtitle: const Text('Mengirim…')),
         if (moreComments.contains(id)) TextButton(
           onPressed: busy ? null : () => quietly('comments:$id', () async { await loadComments(id, append: true); if (mounted) updatePostDetail(() {}); }),
           child: const Text('Muat komentar berikutnya'),
         ),
-        TextButton.icon(onPressed:busy?null:()=>writeComment(p),icon:const Icon(Icons.edit_outlined),label:const Text('Tulis komentar...')),
       ])),
     ])),])), const Divider(height:1, thickness:0.6, color: Color(0xFFEFF3F4))]));
   }
