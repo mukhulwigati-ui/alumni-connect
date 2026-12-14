@@ -29,6 +29,9 @@ class PostPhotoClient {
     return null;
   }
 
+  static bool isSupportedPhoto(Uint8List bytes) =>
+      bytes.isNotEmpty && bytes.length <= maxBytes && mime(bytes) != null;
+
   static Future<int> put(String id, String token, Uint8List bytes, String type) async {
     final response = await http.put(
       _photoUri(id),
@@ -96,7 +99,7 @@ class PostPhotoClient {
 
   static Future<Uint8List> _readOrDownload(String id, String token) async {
     final stored = await _diskCall('read', {'id': id, 'token': token});
-    if (stored != null && stored.length <= maxBytes && mime(stored) != null && _cacheToken == token) return stored;
+    if (stored != null && isSupportedPhoto(stored) && _cacheToken == token) return stored;
     final bytes = await _download(id, token);
     if (_cacheToken == token) await _diskCall('write', {'id': id, 'token': token, 'bytes': bytes});
     return bytes;
@@ -107,7 +110,7 @@ class PostPhotoClient {
       _photoUri(id),
       headers: {'Authorization': 'Bearer $token'},
     ).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200 || response.bodyBytes.isEmpty || response.bodyBytes.length > maxBytes || mime(response.bodyBytes) == null) {
+    if (response.statusCode != 200 || !isSupportedPhoto(response.bodyBytes)) {
       throw const FormatException('Foto tidak tersedia');
     }
     return response.bodyBytes;
