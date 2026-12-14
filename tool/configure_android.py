@@ -48,7 +48,16 @@ def configure() -> None:
     app = root.find("application")
     if app is None:
         raise ValueError("Generated Android manifest does not have an application")
-    app.set(ANDROID + "label", "ALUMNI CONNECT")
+    app.set(ANDROID + "label", "FAM FALUJA")
+    activity_node = next(node for node in app.findall("activity") if node.get(NAME, "").endswith("MainActivity"))
+    if not any(node.get(NAME) == "flutter_deeplinking_enabled" for node in activity_node.findall("meta-data")):
+        xml.SubElement(activity_node, "meta-data", {NAME: "flutter_deeplinking_enabled", VALUE: "false"})
+    if not any(node.get(ANDROID + "autoVerify") == "true" for node in activity_node.findall("intent-filter")):
+        link_filter = xml.SubElement(activity_node, "intent-filter", {ANDROID + "autoVerify": "true"})
+        xml.SubElement(link_filter, "action", {NAME: "android.intent.action.VIEW"})
+        for category in ("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"):
+            xml.SubElement(link_filter, "category", {NAME: category})
+        xml.SubElement(link_filter, "data", {ANDROID + "scheme": "https", ANDROID + "host": "famedia.web.id", ANDROID + "pathPrefix": "/post/"})
     # Use the uploaded branding directly, without resampling or extra dependencies.
     logo = Path("assets/images/fam_logo.png")
     if logo.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):
