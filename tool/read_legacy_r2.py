@@ -20,7 +20,10 @@ def read_photo(account, post_id):
     env = {name: os.environ[name] for name in (
         "PATH", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
     )}
-    env.update(AWS_EC2_METADATA_DISABLED="true", AWS_MAX_ATTEMPTS="2")
+    env.update(
+        AWS_EC2_METADATA_DISABLED="true", AWS_MAX_ATTEMPTS="2",
+        AWS_RESPONSE_CHECKSUM_VALIDATION="when_required",
+    )
     with TemporaryDirectory() as directory:
         path = Path(directory) / "photo"
         result = subprocess.run(

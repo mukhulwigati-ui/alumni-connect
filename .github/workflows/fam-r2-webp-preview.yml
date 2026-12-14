@@ -36,11 +36,14 @@ jobs:
           from read_legacy_r2 import read_photo
           from verify_cloudflare_staging import database_environment, postgres_root_bundle, query
 
-          if not os.environ.get("AWS_ACCESS_KEY_ID") or not os.environ.get("AWS_SECRET_ACCESS_KEY"):
-              raise SystemExit(
-                  "Missing repository secrets FAM_R2_PREVIEW_ACCESS_KEY_ID or "
-                  "FAM_R2_PREVIEW_SECRET_ACCESS_KEY. Use Object Read only for fam-media."
-              )
+          labels = {
+              "AWS_ACCESS_KEY_ID": "FAM_R2_PREVIEW_ACCESS_KEY_ID",
+              "AWS_SECRET_ACCESS_KEY": "FAM_R2_PREVIEW_SECRET_ACCESS_KEY",
+          }
+          missing = [label for variable, label in labels.items() if not os.environ.get(variable)]
+          if missing:
+              raise SystemExit("Missing GitHub Actions secrets: " + ", ".join(missing))
+          print("Both bucket-scoped credential inputs are present.", flush=True)
 
           try:
               account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
