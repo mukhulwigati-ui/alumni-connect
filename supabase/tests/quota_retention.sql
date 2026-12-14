@@ -23,8 +23,11 @@ select pg_temp.expect(not exists (
 set role authenticated;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
 select pg_temp.expect(public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'metrics' is not null
-  and public.fam_quota_mode() = 2 and public.fam_media_quota_mode(false) = 4,
-  'unknown egress enables savings and missing media telemetry fails closed');
+  and public.fam_quota_mode() = 1 and public.fam_media_quota_mode(false) = 4,
+  'unmeasured egress holds the conservative floor and missing media telemetry fails closed');
+select pg_temp.expect((select bool_and((m->>'measured')::boolean = false and m->>'used' is null and m->>'mode' is null)
+  and count(*) = 2 from jsonb_array_elements(public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'metrics') m
+  where m->>'scope' = 'egress'), 'dashboard reports unmeasured egress as unknown, not zero');
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
 do $$
 begin
@@ -49,14 +52,31 @@ end;
 $$;
 reset role;
 select fam_private.refresh_quota_guard();
-select pg_temp.expect(fam_private.effective_quota('database') = 2,
-  'a fresh database measurement restores access while unmeasured egress stays in savings');
+select pg_temp.expect(fam_private.effective_quota('database') = 1,
+  'a fresh database measurement restores access automatically');
+savepoint media_states;
+update fam_private.quota_metrics set used = 1, observed_at = now(), source = 'provider', mode = 0,
+  reset_at = case when cadence = 'capacity' then null else now() + interval '1 day' end
+where scope in ('media_read','media_write');
+select pg_temp.expect(public.fam_media_quota_mode(false) = 1 and public.fam_media_quota_mode(true) = 1,
+  'safe media stays below the manual photo threshold while egress is unmeasured');
+update fam_private.quota_metrics set mode = 2 where metric = 'worker_requests';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 2 and public.fam_quota_mode() = 1,
+  'high media usage pauses automatic photos without restricting the community');
+update fam_private.quota_guard set manual_mode = 4;
+select pg_temp.expect(public.fam_quota_mode() = 4 and public.fam_media_quota_mode(false) = 4,
+  'manual emergency override wins over the floor');
+update fam_private.quota_guard set manual_mode = 0;
+select pg_temp.expect(public.fam_quota_mode() = 1, 'lifting the override restores access');
+rollback to media_states;
 savepoint egress_observations;
 update fam_private.quota_metrics set used = 10, observed_at = now(),
   reset_at = now() + interval '1 day', source = 'provider', mode = 0
 where scope = 'egress';
 select pg_temp.expect(fam_private.effective_quota('database') = 0,
   'fresh egress observations below the operational ceiling restore normal mode');
+update fam_private.quota_metrics set mode = 4 where metric = 'supabase_cached_egress';
+select pg_temp.expect(fam_private.effective_quota('database') = 4, 'measured egress at the ceiling still blocks');
 update fam_private.quota_metrics set observed_at = now() - interval '4 hours'
 where metric = 'supabase_uncached_egress';
 select pg_temp.expect(fam_private.effective_quota('database') = 4,

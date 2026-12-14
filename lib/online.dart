@@ -483,13 +483,17 @@ class _OnlineHomeState extends State<OnlineHome> {
   Timer? pushDebounce;
   bool dataSaver = false;
   int quotaMode = 0;
+  int mediaQuotaMode = 0;
   bool quotaChecking = false;
   bool maintenanceAdmin = false;
   Timer? quotaRecoveryTimer;
-  void updateQuotaMode(int mode) {
+  void updateQuotaMode(int mode, [int? media]) {
     if (!mounted) return;
-    if (quotaMode != mode) setState(() => quotaMode = mode);
-    if (mode >= 4) {
+    final nextMedia = media ?? mediaQuotaMode;
+    if (quotaMode != mode || mediaQuotaMode != nextMedia) {
+      setState(() { quotaMode = mode; mediaQuotaMode = nextMedia; });
+    }
+    if (mode >= 2 || nextMedia >= 2) {
       quotaRecoveryTimer ??= Timer.periodic(const Duration(minutes: 15), (_) {
         if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(refreshQuotaMode());
       });
@@ -506,7 +510,15 @@ class _OnlineHomeState extends State<OnlineHome> {
       final result = await db.rpc('fam_quota_mode');
       if (mounted && db.auth.currentUser?.id == uid && result is num) {
         final mode = result.toInt();
-        updateQuotaMode(mode);
+        int? media;
+        try {
+          final read = await db.rpc('fam_media_quota_mode', params: {'writing': false});
+          if (read is num) media = read.toInt();
+        } catch (_) {
+          // Keep the last known media mode; the Worker still enforces its own quota.
+        }
+        if (!mounted || db.auth.currentUser?.id != uid) return;
+        updateQuotaMode(mode, media);
         if (mode >= 4) {
           final allowed = await db.rpc('fam_is_admin', params: {'sid': famId}) == true;
           if (mounted && db.auth.currentUser?.id == uid && quotaMode >= 4) {
@@ -520,22 +532,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (e.code == '402' && mounted && db.auth.currentUser?.id == uid) updateQuotaMode(4);
     } catch (_) {} finally { quotaChecking = false; }
   }
-  Widget quotaNotice() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    color: const Color(0xFFFFF4D8),
-    child: Row(children: [
-      Expanded(child: Text(quotaMode >= 4
-        ? 'Pemeliharaan sementara. Kapasitas layanan sedang dibatasi.'
-        : quotaMode >= 3
-          ? 'Proteksi kuota aktif. Posting dan interaksi dibatasi sementara.'
-          : 'Proteksi kuota otomatis aktif. Foto dapat dimuat manual; pengaturan pribadi tidak menonaktifkan proteksi ini.')),
-      TextButton(onPressed: () => unawaited(refreshQuotaMode()), child: const Text('Cek ulang')),
-    ]),
-  );
   String get dataSaverMenuLabel => dataSaver
     ? 'Matikan hemat data pribadi'
     : 'Aktifkan hemat data pribadi';
-  bool get effectiveDataSaver => dataSaver || quotaMode >= 2;
+  // Photos load automatically while both the community and media quotas are safe.
+  bool get effectiveDataSaver => dataSaver || quotaMode >= 2 || mediaQuotaMode >= 2;
   DateTime? lastNotificationFetch;
   void schedulePushRefresh() {
     pushDebounce ??= Timer(const Duration(seconds: 3), () {
@@ -545,9 +546,9 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   void toggleDataSaver() {
     setState(() => dataSaver = !dataSaver);
-    if (!dataSaver && quotaMode >= 2) {
+    if (!dataSaver && effectiveDataSaver) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Hemat data pribadi nonaktif. Proteksi kuota otomatis masih berlaku.'),
+        content: Text('Hemat data pribadi nonaktif. Foto tertentu mungkin tetap perlu dimuat manual.'),
       ));
       unawaited(refreshQuotaMode());
     }
@@ -769,7 +770,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       await action();
     } on PostgrestException catch (e) {
       if (e.code == '402' && mounted) updateQuotaMode(4);
-      if (mounted) setState(() => message = e.code == '23505' ? 'Data sudah digunakan. Pilih username lain jika sedang mengedit profil.' : 'Operasi gagal. Periksa data dan izin akses.');
+      if (mounted) setState(() => message = e.message == 'Community quota limited'
+        ? 'Posting dan interaksi dibatasi sementara. Coba lagi nanti.'
+        : e.code == '23505' ? 'Data sudah digunakan. Pilih username lain jika sedang mengedit profil.' : 'Operasi gagal. Periksa data dan izin akses.');
     } on StorageException catch (e) {
       if (mounted) setState(() => message = 'Penyimpanan foto: ${e.message}');
     } on PlatformException catch (e) {
@@ -796,6 +799,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     lastNotificationFetch = null;
     dataSaver = false;
     quotaMode = 0;
+    mediaQuotaMode = 0;
     maintenanceAdmin = false;
     quotaRecoveryTimer?.cancel();
     quotaRecoveryTimer = null;
@@ -2590,7 +2594,6 @@ update(() { sending = true; error = null; });
                 }), child: const Text('Ajukan keanggotaan')),
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
-              if (approved && quotaMode >= 2) quotaNotice(),
               if (approved && tab == 0) ...[
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
@@ -3089,6 +3092,12 @@ class _FamAdminPageState extends State<FamAdminPage> {
         else ...[
           if (mode != null)
             Text('Pembatasan komunitas: ${quotaStatus(mode)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (quotaStats['media_read_mode'] case final num read)
+            Text('Foto otomatis: ${read < 2 && (mode ?? 0) < 2 ? 'Aktif' : 'Manual'} · Mode media ${quotaStatus(read.toInt())}'),
+          if (quotaStats['media_write_mode'] case final num write)
+            Text('Unggah foto: ${write < 3 ? 'Diizinkan' : 'Dibatasi'} · Mode unggah ${quotaStatus(write.toInt())}'),
+          if (quotaStats['manual_mode'] case final num manual when manual > 0)
+            Text('Pembatasan darurat manual aktif: ${quotaStatus(manual.toInt())}'),
           if (metrics == null)
             const Text('Rincian kuota belum tersedia.')
           else
@@ -3144,8 +3153,11 @@ class _FamAdminPageState extends State<FamAdminPage> {
       padding: const EdgeInsets.only(top: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-        if (used == null)
-          Text(limit == null ? 'Data belum tersedia' : 'Data belum tersedia · Batas ${amount(limit)}')
+        if (used == null) ...[
+          Text(limit == null ? 'Belum terukur' : 'Belum terukur · Batas ${amount(limit)}'),
+          if (item['scope'] == 'egress')
+            const Text('Tidak dihitung sebagai 0%. Mode minimal Hemat berlaku. Periksa Usage di dashboard Supabase.'),
+        ]
         else if (stale)
           Text('Kedaluwarsa · Pengukuran terakhir ${amount(used)}')
         else if (limit != null && ratio != null) ...[
