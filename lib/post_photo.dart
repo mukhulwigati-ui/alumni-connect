@@ -188,7 +188,7 @@ class _PostPhotoState extends State<PostPhoto> {
         );
       }
       if (!snapshot.hasData) {
-        return const AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Color(0xFFF3F5F4)));
+        return AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerLow));
       }
       return Padding(
         padding: const EdgeInsets.only(top: 8),
@@ -232,7 +232,7 @@ class PostPhotoPreview extends StatelessWidget {
     child: AspectRatio(
       aspectRatio: 16 / 9,
       child: Material(
-        color: const Color(0xFFF3F5F4),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         child: InkWell(
           onTap: () => openPhoto(context),
           child: Image.memory(

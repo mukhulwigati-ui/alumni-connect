@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/main.dart' show AlumniConnectApp;
 import 'package:alumni_connect/fam_theme.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:alumni_connect/alumni_profile.dart';
@@ -214,6 +215,30 @@ void main() {
         }
       }),
     );
+  });
+
+  testWidgets('app theme toggle persists on login and follows the FAM palette', (tester) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('fam.darkMode');
+    addTearDown(() => preferences.remove('fam.darkMode'));
+    await tester.pumpWidget(AlumniConnectApp(prefs: preferences));
+    await tester.pumpAndSettle();
+
+    ColorScheme loginColors() => Theme.of(tester.element(find.byType(TextField).first)).colorScheme;
+    expect(loginColors().brightness, Brightness.light);
+    await tester.tap(find.byTooltip('Aktifkan mode gelap'));
+    await tester.pumpAndSettle();
+    expect(loginColors().surface, famTheme(brightness: Brightness.dark).colorScheme.surface);
+    expect(preferences.getBool('fam.darkMode'), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(AlumniConnectApp(prefs: preferences));
+    await tester.pumpAndSettle();
+    expect(loginColors().brightness, Brightness.dark);
+    await tester.tap(find.byTooltip('Aktifkan mode terang'));
+    await tester.pumpAndSettle();
+    expect(loginColors().brightness, Brightness.light);
+    expect(preferences.getBool('fam.darkMode'), isFalse);
   });
 
   testWidgets('password visibility starts hidden and toggles without changing the text', (tester) async {

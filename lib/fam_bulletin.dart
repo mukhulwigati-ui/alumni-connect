@@ -117,9 +117,9 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: Theme.of(context).colorScheme.surface,
     appBar: AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
       actions: [
         IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => load(), icon: const Icon(Icons.refresh)),
@@ -137,17 +137,17 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
               margin: const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: FamUi.wash,
-                border: Border.fromBorderSide(FamUi.panelSide),
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
                 borderRadius: FamUi.panelRadius,
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.calendar_month_outlined, color: FamUi.primary),
+                  Icon(Icons.calendar_month_outlined, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(width: 12),
                   Expanded(child: Text(
                     'Temukan jadwal silaturahmi dan kegiatan keluarga alumni.',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: FamUi.muted),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   )),
                 ]),
                 if (widget.isAdmin) ...[
@@ -184,11 +184,11 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: const Color(0xFFF3F7F5),
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
                 borderRadius: FamUi.panelRadius,
               ),
               child: Column(children: [
-                Icon(widget.agenda ? Icons.event_outlined : Icons.campaign_outlined, color: const Color(0xFF164D30)),
+                Icon(widget.agenda ? Icons.event_outlined : Icons.campaign_outlined, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(height: 8),
                 Text(widget.agenda
                   ? (past ? 'Belum ada kegiatan yang selesai.' : 'Belum ada kegiatan mendatang.')
@@ -202,10 +202,10 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
             else Card(
               margin: const EdgeInsets.only(bottom: 12),
               elevation: 0,
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: FamUi.panelRadius,
-                side: FamUi.panelSide,
+                side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -267,10 +267,10 @@ class _AgendaCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
-      color: FamUi.surface,
-      shape: const RoundedRectangleBorder(
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: FamUi.panelRadius,
-        side: FamUi.panelSide,
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -280,17 +280,17 @@ class _AgendaCard extends StatelessWidget {
               child: Container(
                 constraints: const BoxConstraints(minWidth: 56),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                decoration: const BoxDecoration(
-                  color: FamUi.selected,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
                   borderRadius: FamUi.controlRadius,
                 ),
                 child: Column(children: [
                   Text('${start.day}', style: text.headlineSmall?.copyWith(
-                    color: FamUi.primary, fontWeight: FontWeight.w800, height: 1.05,
+                    color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w800, height: 1.05,
                   )),
                   const SizedBox(height: 3),
                   Text(_agendaMonths[start.month - 1].substring(0, 3), style: text.labelMedium?.copyWith(
-                    color: FamUi.primary, fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700,
                   )),
                 ]),
               ),
@@ -300,7 +300,7 @@ class _AgendaCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(row['title'].toString(), style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
-                Text(_agendaDay(start), style: text.bodyMedium?.copyWith(color: FamUi.muted)),
+                Text(_agendaDay(start), style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ]),
             ),
           ]),
@@ -335,9 +335,9 @@ class _AgendaDetail extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(icon, size: 18, color: FamUi.muted),
+      Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
       const SizedBox(width: 8),
-      Expanded(child: Text(label, style: TextStyle(color: FamUi.muted))),
+      Expanded(child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
     ],
   );
 }
