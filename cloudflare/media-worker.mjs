@@ -8,6 +8,9 @@ export function withPhotoMedia(legacy) {
       const sharing = await handlePublicSharing(request, env);
       if (sharing) return sharing;
 
+      // A zone route must pass non-sharing traffic to the existing Pages origin.
+      if (new URL(request.url).origin === 'https://famedia.web.id') return fetch(request);
+
       const media = await handleMedia(request, env);
       if (media) return media;
 
