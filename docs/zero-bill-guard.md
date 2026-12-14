@@ -52,3 +52,26 @@ Endpoint pengukuran dan klaim batch di skema publik berjalan dengan hak pemanggi
 - Workflow memakai transaksi hanya-baca untuk arsip logis skema aplikasi `public`, `auth`, `storage`, dan `fam_private`. Arsip dibaca ulang seluruhnya, kemudian tabel `public.schools` dipulihkan ke instans PostgreSQL sementara tanpa jaringan. Vault, kunci platform, dan isi objek R2 atau Supabase Storage dikelola dan dipulihkan terpisah.
 - Unduh artefak terenkripsi dalam tiga hari, jalankan `sha256sum -c SHA256SUMS`, dan simpan ciphertext dalam penyimpanan privat. Uji dekripsi secara lokal dengan `age --decrypt --identity fam-backup-key.txt --output fam-production.dump fam-production.dump.age`, lalu gunakan `pg_restore --list fam-production.dump`. Simpan atau hapus salinan hasil dekripsi di perangkat privat.
 - Pastikan pemilik bisa mendekripsi snapshot sebelum mengubah produksi. Verifikasi lokal tabel sampel tidak menggantikan simulasi pemulihan lengkap pada proyek Supabase terpisah.
+
+## Verifikasi akses skema internal
+
+Jalankan pemeriksaan baca-saja dengan publishable key. Pemeriksaan gagal jika
+PostgREST tidak menolak profil skema internal dengan `PGRST106`.
+
+```sh
+python3 tool/check_supabase_schema_exposure.py staging
+python3 tool/check_supabase_schema_exposure.py production
+```
+
+Audit katalog pada 14 Desember 2026 menemukan grant SQL bawaan pada `net`
+untuk `anon` dan `authenticated`. Tabel antrean dan respons dikelola oleh
+`supabase_admin`, dan role `postgres` proyek tidak memiliki grant option yang
+diperlukan untuk mencabut izin. Jalur aplikasi yang bergantung pada pg_net
+mencakup `public.dispatch_reply_push()` dan
+`fam_private.dispatch_r2_cleanup()`. Keduanya dibatasi pada eksekusi internal.
+
+Pertahankan pengecualian `net`, `fam_private`, dan `vault` dari skema Data API.
+Tinjau ulang setelah pembaruan ekstensi atau konfigurasi Data API. Perubahan
+grant ekstensi harus dilakukan melalui prosedur yang didukung Supabase dan
+diverifikasi terhadap push serta cleanup di staging sebelum diterapkan ke
+produksi.
