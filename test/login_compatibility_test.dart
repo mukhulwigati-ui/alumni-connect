@@ -33,6 +33,8 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var modern = false;
+  var communityQuota = 0;
+  var mediaQuota = 0;
   final bannerUploads = <http.Request>[];
   final bannerImage = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIklEQVR4nGMU8zVgoA1gopG5o0aPGj1q9KjRo0aPGk1TowGpXAC7GckZogAAAABJRU5ErkJggg==',
@@ -151,6 +153,10 @@ void main() {
               return http.Response('', 204, request: request);
             }
             return json(comments);
+          case '/rest/v1/rpc/fam_quota_mode':
+            return json(communityQuota);
+          case '/rest/v1/rpc/fam_media_quota_mode':
+            return json(mediaQuota);
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
           case '/rest/v1/rpc/fam_dashboard':
@@ -476,6 +482,37 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  for (final (community, media, manual) in [(1, 0, false), (1, 2, true), (2, 0, true), (3, 0, true)]) {
+    testWidgets('quota $community and media $media: automatic photos ${manual ? 'pause' : 'load'} without a banner', (tester) async {
+      final visibility = VisibilityDetectorController.instance;
+      final interval = visibility.updateInterval;
+      visibility.updateInterval = Duration.zero;
+      addTearDown(() => visibility.updateInterval = interval);
+      modern = true;
+      communityQuota = community;
+      mediaQuota = media;
+      newPhotoPosts.add({
+        'id': '30000000-0000-4000-8000-000000000009', 'school_id': schoolId, 'author_id': authorId,
+        'body': 'Foto kuota', 'created_at': DateTime.now().toUtc().toIso8601String(), 'photo_attached': true,
+      });
+      addTearDown(() { modern = false; communityQuota = 0; mediaQuota = 0; newPhotoPosts.clear(); PostPhotoClient.clearCache(); });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await http.runWithClient(() async {
+        await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+        await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+        await tester.pumpAndSettle();
+        expect(tester.widget<PostPhoto>(find.byType(PostPhoto)).manual, manual);
+        expect(find.textContaining('Proteksi kuota'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      }, () => MockClient((request) async => http.Response.bytes(bannerImage, 200, request: request)));
+    }, skip: !PostPhotoClient.enabled);
+  }
 
   testWidgets('desktop and mobile publish flyers and retry R2 without duplicating posts', (tester) async {
     final visibility = VisibilityDetectorController.instance;
