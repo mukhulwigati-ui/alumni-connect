@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/fam_smart_timeline.dart';
+import 'package:alumni_connect/fam_smart_timeline.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 14, 8);
