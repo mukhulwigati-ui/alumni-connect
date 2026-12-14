@@ -56,13 +56,16 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /property="og:title"/);
     assert.match(html, /property="og:description"/);
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
-    assert.ok(html.includes(`rel="canonical" href="${site}/post/${id}"`));
+    assert.ok(html.includes(`rel="canonical" href="${site}/post/acara-script-alert-1-script/${id}"`));
     assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
     assert.ok(html.includes(`?post=${id}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
     assert.ok(html.includes('\\u003cscript>'));
     assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
   }
+  const slugPage = await request('/post/acara-script-alert-1-script/' + id);
+  assert.equal(slugPage.status, 200);
+  assert.match(await slugPage.text(), /property="og:image"/);
   const association = await (await request('/.well-known/assetlinks.json')).json();
   assert.equal(association[0].target.package_name, 'id.alumniconnect.alumni_connect');
   assert.equal(association[0].target.sha256_cert_fingerprints[0], Array(32).fill('AB').join(':'));
