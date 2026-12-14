@@ -27,22 +27,36 @@ class StablePageTransitions extends PageTransitionsBuilder {
       Animation<double> animation, Animation<double> secondaryAnimation, Widget child) => child;
 }
 
-class AlumniConnectApp extends StatelessWidget {
+class AlumniConnectApp extends StatefulWidget {
   const AlumniConnectApp({super.key, required this.prefs});
   final SharedPreferences prefs;
 
   @override
+  State<AlumniConnectApp> createState() => _AlumniConnectAppState();
+}
+
+class _AlumniConnectAppState extends State<AlumniConnectApp> {
+  static const themePreference = 'fam.darkMode';
+  late bool dark = widget.prefs.getBool(themePreference) ?? false;
+
+  void toggleTheme() {
+    setState(() => dark = !dark);
+    widget.prefs.setBool(themePreference, dark);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final transitions = PageTransitionsTheme(builders: {
+      for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
+    });
     return MaterialApp(
       title: 'FAM FALUJA',
       scrollBehavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
       debugShowCheckedModeBanner: false,
-      theme: famTheme().copyWith(
-        pageTransitionsTheme: PageTransitionsTheme(builders: {
-          for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
-        }),
-      ),
-      home: const OnlineHome(),
+      theme: famTheme().copyWith(pageTransitionsTheme: transitions),
+      darkTheme: famTheme(brightness: Brightness.dark).copyWith(pageTransitionsTheme: transitions),
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      home: OnlineHome(onToggleTheme: toggleTheme),
     );
   }
 }

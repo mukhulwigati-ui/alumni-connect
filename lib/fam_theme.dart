@@ -22,67 +22,74 @@ abstract final class FamUi {
   static const panelSide = BorderSide(color: border, width: 0.8);
 }
 
-ThemeData famTheme() {
+ThemeData famTheme({Brightness brightness = Brightness.light}) {
+  final dark = brightness == Brightness.dark;
   final colors = ColorScheme.fromSeed(
     seedColor: FamUi.primary,
-    primary: FamUi.primary,
-    secondary: const Color(0xFF876A35),
-    surface: FamUi.surface,
-    onSurface: FamUi.text,
-    onSurfaceVariant: FamUi.muted,
-    outline: FamUi.controlBorder,
-    outlineVariant: FamUi.border,
-    error: FamUi.error,
+    brightness: brightness,
+    primary: dark ? const Color(0xFF93D7B6) : FamUi.primary,
+    secondary: dark ? const Color(0xFFE1C48B) : const Color(0xFF876A35),
+    surface: dark ? const Color(0xFF121B17) : FamUi.surface,
+    surfaceContainerLow: dark ? const Color(0xFF192620) : FamUi.wash,
+    surfaceContainerHighest: dark ? const Color(0xFF23332B) : FamUi.field,
+    secondaryContainer: dark ? const Color(0xFF284337) : FamUi.selected,
+    onSurface: dark ? const Color(0xFFE8F1EC) : FamUi.text,
+    onSurfaceVariant: dark ? const Color(0xFFB7C8BF) : FamUi.muted,
+    outline: dark ? const Color(0xFF3D5549) : FamUi.controlBorder,
+    outlineVariant: dark ? const Color(0xFF2C3D34) : FamUi.border,
+    error: dark ? const Color(0xFFFFB4A9) : FamUi.error,
   );
-  const inputBorder = OutlineInputBorder(
+  final controlSide = BorderSide(color: colors.outline, width: .8);
+  final panelSide = BorderSide(color: colors.outlineVariant, width: .8);
+  final inputBorder = OutlineInputBorder(
     borderRadius: FamUi.controlRadius,
-    borderSide: FamUi.controlSide,
+    borderSide: controlSide,
   );
   return ThemeData(
     useMaterial3: true,
     colorScheme: colors,
-    scaffoldBackgroundColor: FamUi.surface,
+    scaffoldBackgroundColor: colors.surface,
     fontFamily: 'Roboto',
-    dividerTheme: const DividerThemeData(color: FamUi.border, thickness: 0.8, space: 1),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: FamUi.surface,
-      foregroundColor: FamUi.text,
+    dividerTheme: DividerThemeData(color: colors.outlineVariant, thickness: 0.8, space: 1),
+    appBarTheme: AppBarTheme(
+      backgroundColor: colors.surface,
+      foregroundColor: colors.onSurface,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
       surfaceTintColor: Colors.transparent,
     ),
-    popupMenuTheme: const PopupMenuThemeData(
-      color: FamUi.surface,
+    popupMenuTheme: PopupMenuThemeData(
+      color: colors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 3,
       shadowColor: Color(0x17233029),
-      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius, side: FamUi.panelSide),
-      textStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: FamUi.text),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius, side: panelSide),
+      textStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: colors.onSurface),
     ),
-    dialogTheme: const DialogThemeData(
-      backgroundColor: FamUi.surface,
+    dialogTheme: DialogThemeData(
+      backgroundColor: colors.surface,
       surfaceTintColor: Colors.transparent,
-      barrierColor: FamUi.scrim,
+      barrierColor: dark ? Colors.black54 : FamUi.scrim,
       shape: RoundedRectangleBorder(borderRadius: FamUi.dialogRadius),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: FamUi.surface,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: colors.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
       ),
     ),
-    cardTheme: const CardThemeData(
-      color: FamUi.surface,
+    cardTheme: CardThemeData(
+      color: colors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius, side: FamUi.panelSide),
+      shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius, side: panelSide),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: FamUi.surface,
-      indicatorColor: FamUi.selected,
+      backgroundColor: colors.surface,
+      indicatorColor: colors.secondaryContainer,
       indicatorShape: FamUi.controlShape,
       elevation: 0,
       height: 70,
@@ -96,40 +103,40 @@ ThemeData famTheme() {
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
       minimumSize: const Size(0, 44),
       shape: FamUi.controlShape,
-      side: FamUi.controlSide,
-      foregroundColor: FamUi.primary,
+      side: controlSide,
+      foregroundColor: colors.primary,
     )),
     segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(
       shape: const WidgetStatePropertyAll(FamUi.controlShape),
-      side: const WidgetStatePropertyAll(FamUi.controlSide),
+      side: WidgetStatePropertyAll(controlSide),
       backgroundColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? FamUi.selected : FamUi.surface,
+        (states) => states.contains(WidgetState.selected) ? colors.secondaryContainer : colors.surface,
       ),
       foregroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) return FamUi.muted;
-        return states.contains(WidgetState.selected) ? FamUi.primary : FamUi.text;
+        if (states.contains(WidgetState.disabled)) return colors.onSurfaceVariant;
+        return states.contains(WidgetState.selected) ? colors.primary : colors.onSurface;
       }),
     )),
-    inputDecorationTheme: const InputDecorationTheme(
+    inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: FamUi.field,
+      fillColor: colors.surfaceContainerHighest,
       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      labelStyle: TextStyle(color: FamUi.muted),
-      floatingLabelStyle: TextStyle(color: FamUi.primary, fontWeight: FontWeight.w500),
-      hintStyle: TextStyle(color: FamUi.muted),
+      labelStyle: TextStyle(color: colors.onSurfaceVariant),
+      floatingLabelStyle: TextStyle(color: colors.primary, fontWeight: FontWeight.w500),
+      hintStyle: TextStyle(color: colors.onSurfaceVariant),
       border: inputBorder,
       enabledBorder: inputBorder,
       focusedBorder: OutlineInputBorder(
         borderRadius: FamUi.controlRadius,
-        borderSide: BorderSide(color: FamUi.focus),
+        borderSide: BorderSide(color: dark ? colors.primary : FamUi.focus),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: FamUi.controlRadius,
-        borderSide: BorderSide(color: FamUi.error, width: 0.8),
+        borderSide: BorderSide(color: colors.error, width: 0.8),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: FamUi.controlRadius,
-        borderSide: BorderSide(color: FamUi.error),
+        borderSide: BorderSide(color: colors.error),
       ),
     ),
   );

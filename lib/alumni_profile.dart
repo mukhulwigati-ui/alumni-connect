@@ -73,7 +73,7 @@ class AlumniProfileDetails extends StatelessWidget {
           children: [
             for (final (icon, label) in details)
               Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 17, color: const Color(0xFF53665D)),
+                Icon(icon, size: 17, color: Theme.of(context).colorScheme.onSurfaceVariant),
                 const SizedBox(width: 5),
                 Flexible(child: Text(label)),
               ]),
@@ -155,7 +155,7 @@ class AlumniProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final handle = profile['mention_handle']?.toString();
     return ColoredBox(
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       child: LayoutBuilder(builder: (context, constraints) {
         final coverHeight = (constraints.maxWidth * 0.24).clamp(112.0, 160.0);
         return Column(
@@ -179,16 +179,16 @@ class AlumniProfileHeader extends StatelessWidget {
                       message: 'Ganti banner',
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: FamUi.primary,
-                          disabledBackgroundColor: const Color(0xFFE8F2ED),
-                          disabledForegroundColor: FamUi.muted,
+                          backgroundColor: Theme.of(context).colorScheme.surface,
+                          foregroundColor: Theme.of(context).colorScheme.primary,
+                          disabledBackgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                          disabledForegroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
                           minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           shape: FamUi.controlShape,
                         ),
                         onPressed: onBannerEdit,
-                        icon: const Icon(Icons.photo_camera_outlined, size: 19, color: FamUi.primary),
+                        icon: Icon(Icons.photo_camera_outlined, size: 19, color: Theme.of(context).colorScheme.primary),
                         label: const Text('Edit banner', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
@@ -197,7 +197,7 @@ class AlumniProfileHeader extends StatelessWidget {
                     left: 16,
                     top: coverHeight - 46,
                     child: DecoratedBox(
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, shape: BoxShape.circle),
                       child: Padding(
                         padding: const EdgeInsets.all(4),
                         child: editable
@@ -250,14 +250,14 @@ class AlumniProfileHeader extends StatelessWidget {
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   if (handle != null && handle.isNotEmpty) Text(
                     handle.startsWith('@') ? handle : '@$handle',
-                    style: const TextStyle(color: Color(0xFF53665D)),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 10),
                   if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) ...[
                     Text(profile['bio'].toString()),
                     const SizedBox(height: 10),
                   ],
-                  const Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF164D30))),
+                  Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(email!),
@@ -297,18 +297,18 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: Theme.of(context).colorScheme.surface,
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
           child: ColoredBox(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surface,
             child: Column(
               children: [
                 AppBar(
                   title: const Text('Profil alumni', style: TextStyle(fontWeight: FontWeight.w800)),
-                  backgroundColor: Colors.white,
+                  backgroundColor: Theme.of(context).colorScheme.surface,
                 ),
                 const Divider(height: 1),
                 Expanded(
@@ -426,7 +426,7 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: Colors.white,
+    color: Theme.of(context).colorScheme.surface,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
