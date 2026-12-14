@@ -868,25 +868,40 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
+  String? pendingStatusId;
+  bool resolvingStatusLink = false;
 
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null || uri.scheme != 'https' ||
         !const ['famedia.web.id', 'www.famedia.web.id', 'fam-media-api.mukhulwigati.workers.dev'].contains(uri.host)) return;
+    if (uri.pathSegments.length == 3 && uri.pathSegments[1] == 'status' &&
+        RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(uri.pathSegments.first) &&
+        RegExp(r'^[0-9]{1,19}$').hasMatch(uri.pathSegments.last)) {
+      pendingLinkedPost = null;
+      pendingStatusId = uri.pathSegments.last;
+      tryOpenLinkedPost();
+      return;
+    }
     final String? id = (uri.pathSegments.length == 2 || uri.pathSegments.length == 3) && uri.pathSegments.first == 'post'
         ? uri.pathSegments.last
         : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
     if (id == null) return;
     if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
+    pendingStatusId = null;
     pendingLinkedPost = id.toLowerCase();
     tryOpenLinkedPost();
   }
 
   void tryOpenLinkedPost() {
     final uid = db.auth.currentUser?.id;
-    if (!mounted || pendingLinkedPost == null || busy || uid == null ||
+    if (!mounted || (pendingLinkedPost == null && pendingStatusId == null) || busy || uid == null ||
         loadedUser != uid || school == null || quotaMode >= 4 ||
         !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    if (pendingStatusId != null) {
+      if (!resolvingStatusLink) unawaited(resolveStatusLink(uid));
+      return;
+    }
     final id = pendingLinkedPost!;
     pendingLinkedPost = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -897,6 +912,23 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> resolveStatusLink(String uid) async {
+    final status = pendingStatusId;
+    if (status == null || resolvingStatusLink) return;
+    resolvingStatusLink = true;
+    try {
+      final row = await db.from('posts').select('id').eq('status_id', status).maybeSingle();
+      if (!mounted || db.auth.currentUser?.id != uid || pendingStatusId != status) return;
+      pendingStatusId = null;
+      pendingLinkedPost = row?['id']?.toString();
+    } on PostgrestException {
+      if (mounted && db.auth.currentUser?.id == uid && pendingStatusId == status) pendingStatusId = null;
+    } finally {
+      resolvingStatusLink = false;
+      if (mounted && db.auth.currentUser?.id == uid && pendingStatusId == null) tryOpenLinkedPost();
+    }
   }
 
   Future<void> initializePostLinks() async {
