@@ -859,9 +859,12 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
-    if (uri == null || uri.scheme != 'https' || uri.host != 'famedia.web.id' ||
-        uri.pathSegments.length != 2 || uri.pathSegments.first != 'post') return;
-    final id = uri.pathSegments.last;
+    if (uri == null || uri.scheme != 'https' ||
+        !const ['famedia.web.id', 'www.famedia.web.id'].contains(uri.host)) return;
+    final String? id = uri.pathSegments.length == 2 && uri.pathSegments.first == 'post'
+        ? uri.pathSegments.last
+        : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
+    if (id == null) return;
     if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
     pendingLinkedPost = id;
     tryOpenLinkedPost();
@@ -1902,7 +1905,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(Icons.ios_share, null, 'Bagikan', () async {
           final original = p['original'] as Map<String, dynamic>?;
           final text = p['is_repost'] == true ? (original?['body'] ?? '') : p['body'];
-          await Clipboard.setData(ClipboardData(text: '$text\n\n$officialSite/post/$id'));
+          await Clipboard.setData(ClipboardData(text: '$text\n\n$officialSite/?post=$id'));
           if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Teks dan tautan postingan disalin')));
         }),
       ]),
