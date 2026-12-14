@@ -860,6 +860,12 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   static const officialSite = 'https://famedia.web.id';
   static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
+  static String postSlug(dynamic body) {
+    final first = (body ?? '').toString().trim().split('\n').first.toLowerCase();
+    var slug = first.replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    if (slug.length > 80) slug = slug.substring(0, 80).replaceAll(RegExp(r'-+$'), '');
+    return slug.isEmpty ? 'postingan' : slug;
+  }
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
 
@@ -867,7 +873,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null || uri.scheme != 'https' ||
         !const ['famedia.web.id', 'www.famedia.web.id', 'fam-media-api.mukhulwigati.workers.dev'].contains(uri.host)) return;
-    final String? id = uri.pathSegments.length == 2 && uri.pathSegments.first == 'post'
+    final String? id = (uri.pathSegments.length == 2 || uri.pathSegments.length == 3) && uri.pathSegments.first == 'post'
         ? uri.pathSegments.last
         : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
     if (id == null) return;
@@ -1982,7 +1988,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         FamShareButton(
           isPublic: p['is_public'] == true,
-          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/$id' : '$officialSite/?post=$id'),
+          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/${postSlug(p['body'])}/$id' : '$officialSite/?post=$id'),
         ),
       ]),
     ])),])),
