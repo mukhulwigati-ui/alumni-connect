@@ -32,6 +32,8 @@ void main() {
   final requests = <Uri>[];
   final comments = <Map<String, dynamic>>[];
   var liked = false;
+  var rejectComment = false;
+  var loseCommentResponse = false;
   var modern = false;
   var communityQuota = 0;
   var mediaQuota = 0;
@@ -144,14 +146,25 @@ void main() {
             return http.Response('', 204, request: request);
           case '/rest/v1/post_comments':
             if (request.method == 'POST') {
+              if (rejectComment) return json({'code': '23514', 'message': 'Synthetic validation error'}, status: 400);
+              final payload = jsonDecode(request.body) as Map<String, dynamic>;
+              if (comments.any((row) => row['id'] == payload['id'])) {
+                return json({'code': '23505', 'message': 'Duplicate reply ID'}, status: 409);
+              }
               comments.insert(1, {
-                ...(jsonDecode(request.body) as Map<String, dynamic>),
-                'id': '40000000-0000-4000-8000-${(comments.length + 1).toString().padLeft(12, '0')}',
+                ...payload,
+                'id': payload['id'] ?? '40000000-0000-4000-8000-${(comments.length + 1).toString().padLeft(12, '0')}',
                 'author_id': userId, 'created_at': now.toIso8601String(),
               });
+              if (loseCommentResponse) {
+                loseCommentResponse = false;
+                return json({'code': '57014', 'message': 'Synthetic lost reply response'}, status: 400);
+              }
               if (select.isNotEmpty) return json(comments[1], status: 201);
               return http.Response('', 204, request: request);
             }
+            final id = request.url.queryParameters['id'];
+            if (id != null) return json(comments.where((row) => 'eq.${row['id']}' == id).firstOrNull ?? {});
             return json(comments);
           case '/rest/v1/rpc/fam_quota_mode':
             return json(communityQuota);
@@ -262,7 +275,7 @@ void main() {
         uri.queryParameters['posts.school_id'] == 'eq.$schoolId'), isTrue);
     await tester.tap(find.text('Komentar pada notifikasi'));
     await tester.pumpAndSettle();
-    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -284,14 +297,17 @@ void main() {
     final interval = visibility.updateInterval;
     visibility.updateInterval = Duration.zero;
     addTearDown(() => visibility.updateInterval = interval);
-    await tester.binding.setSurfaceSize(const Size(1280, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Notifikasi'));
+    final nav = find.byKey(const ValueKey('community-desktop-nav'));
+    await tester.tap(find.descendant(of: nav, matching: find.text('Notifikasi')));
     await tester.pumpAndSettle();
     final pendingRead = Completer<void>();
     readReceipt = pendingRead;
@@ -302,9 +318,9 @@ void main() {
     await tester.tap(find.text('Alumni penulis uji membalas percakapan Anda'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(readAt, isNull);
-    final detail = find.ancestor(of: find.text('Detail postingan'), matching: find.byType(Scaffold)).first;
+    final detail = find.ancestor(of: find.byKey(const ValueKey('post-detail-heading')), matching: find.byType(Scaffold)).first;
     final like = find.descendant(of: detail, matching: find.byTooltip('Suka'));
     expect(find.descendant(of: like, matching: find.byIcon(Icons.favorite_border)), findsOneWidget);
     await tester.tap(like);
@@ -323,21 +339,22 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, 'Balas'));
     await tester.pumpAndSettle();
-    final editor = find.widgetWithText(TextField, 'Posting balasan Anda');
+    final editor = find.byKey(const ValueKey('reply-composer-input'));
     await tester.enterText(editor, 'Balasan uji');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Balas'));
+    await tester.tap(find.byKey(const ValueKey('reply-composer-submit')));
     await tester.pumpAndSettle();
     expect(comments.last['parent_id'], commentId);
     expect(find.text('Balasan uji', findRichText: true), findsOneWidget);
-    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
 
-    await tester.binding.setSurfaceSize(const Size(390, 760));
+    tester.view.physicalSize = const Size(390, 760);
     await tester.pumpAndSettle();
+    expect(nav, findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
     await tester.pumpAndSettle();
-    expect(detail, findsNothing);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
     expect(find.text('Alumni penulis uji membalas percakapan Anda'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -348,21 +365,33 @@ void main() {
     final interval = visibility.updateInterval;
     visibility.updateInterval = Duration.zero;
     addTearDown(() => visibility.updateInterval = interval);
-    await tester.binding.setSurfaceSize(const Size(1280, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final before = List<Map<String, dynamic>>.from(comments);
     addTearDown(() { comments..clear()..addAll(before); });
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
     final initialCount = comments.length;
+    addTearDown(() { rejectComment = false; loseCommentResponse = false; });
     final reply = find.byTooltip('Balas postingan');
     await tester.ensureVisible(reply);
     await tester.tap(reply);
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Posting balasan Anda'), 'Balasan dari timeline');
+    final composer = find.byKey(const ValueKey('reply-composer-input'));
+    final send = find.byKey(const ValueKey('reply-composer-submit'));
+    await tester.enterText(composer, 'Balasan dari timeline');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Balas'));
+    rejectComment = true;
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(comments.length, initialCount);
+    expect(find.text('Balasan gagal dikirim. Coba lagi.'), findsOneWidget);
+    expect(tester.widget<TextField>(composer).controller?.text, 'Balasan dari timeline');
+    rejectComment = false;
+    await tester.tap(send);
     await tester.pumpAndSettle();
     expect(comments.length, initialCount + 1);
     expect(comments[1]['parent_id'], isNull);
@@ -374,11 +403,31 @@ void main() {
     await tester.ensureVisible(thread);
     await tester.tap(thread);
     await tester.pumpAndSettle();
-    expect(find.text('Detail postingan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
     expect(find.byKey(const ValueKey('community-desktop-nav')), findsOneWidget);
     expect(find.byKey(const ValueKey('community-desktop-discovery')), findsOneWidget);
     expect(find.text('Balasan dari timeline', findRichText: true), findsOneWidget);
+    final inline = find.byKey(const ValueKey('reply-inline-input'));
+    await tester.enterText(inline, 'Balasan langsung di detail');
+    await tester.pump();
+    final inlineSend = find.byKey(const ValueKey('reply-inline-submit'));
+    loseCommentResponse = true;
+    await tester.tap(inlineSend);
+    await tester.pumpAndSettle();
+    expect(comments.length, initialCount + 2);
+    expect(tester.widget<TextField>(inline).controller?.text, 'Balasan langsung di detail');
+    await tester.tap(inlineSend);
+    await tester.pumpAndSettle();
+    expect(comments.length, initialCount + 2);
+    expect(find.text('Balasan langsung di detail', findRichText: true), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    tester.view.physicalSize = const Size(390, 760);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('community-desktop-nav')), findsNothing);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
     await tester.pumpAndSettle();
     expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
