@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/main.dart' show AlumniConnectApp;
 import 'package:alumni_connect/fam_theme.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:alumni_connect/alumni_profile.dart';
@@ -37,6 +38,7 @@ void main() {
   var modern = false;
   var communityQuota = 0;
   var mediaQuota = 0;
+  Map<String, dynamic>? mediaOverride;
   final bannerUploads = <http.Request>[];
   final bannerImage = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAAIklEQVR4nGMU8zVgoA1gopG5o0aPGj1q9KjRo0aPGk1TowGpXAC7GckZogAAAABJRU5ErkJggg==',
@@ -172,6 +174,17 @@ void main() {
             return json(mediaQuota);
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
+          case '/rest/v1/rpc/fam_quota_dashboard':
+            return json({
+              'mode': 1,
+              'media_read_mode': mediaOverride?['requested_mode'] ?? 1,
+              'media_write_mode': mediaOverride?['requested_mode'] ?? 1,
+              'media_override': {'mode': mediaOverride?['requested_mode'] ?? 0},
+              'metrics': [],
+            });
+          case '/rest/v1/rpc/fam_set_media_quota_override':
+            mediaOverride = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('', 204, request: request);
           case '/rest/v1/rpc/fam_dashboard':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1});
           case '/rest/v1/alumni_events':
@@ -214,6 +227,30 @@ void main() {
         }
       }),
     );
+  });
+
+  testWidgets('app theme toggle persists on login and follows the FAM palette', (tester) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('fam.darkMode');
+    addTearDown(() => preferences.remove('fam.darkMode'));
+    await tester.pumpWidget(AlumniConnectApp(prefs: preferences));
+    await tester.pumpAndSettle();
+
+    ColorScheme loginColors() => Theme.of(tester.element(find.byType(TextField).first)).colorScheme;
+    expect(loginColors().brightness, Brightness.light);
+    await tester.tap(find.byTooltip('Aktifkan mode gelap'));
+    await tester.pumpAndSettle();
+    expect(loginColors().surface, famTheme(brightness: Brightness.dark).colorScheme.surface);
+    expect(preferences.getBool('fam.darkMode'), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(AlumniConnectApp(prefs: preferences));
+    await tester.pumpAndSettle();
+    expect(loginColors().brightness, Brightness.dark);
+    await tester.tap(find.byTooltip('Aktifkan mode terang'));
+    await tester.pumpAndSettle();
+    expect(loginColors().brightness, Brightness.light);
+    expect(preferences.getBool('fam.darkMode'), isFalse);
   });
 
   testWidgets('password visibility starts hidden and toggles without changing the text', (tester) async {
@@ -423,6 +460,25 @@ void main() {
     expect(find.text('Balasan langsung di detail', findRichText: true), findsOneWidget);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
+
+    final center = find.byKey(const ValueKey('community-desktop-content'));
+    Finder inCenter(String label) => find.descendant(of: center, matching: find.text(label, findRichText: true));
+    await tester.ensureVisible(inCenter('Alumni penulis uji').first);
+    await tester.tap(inCenter('Alumni penulis uji').first);
+    await tester.pumpAndSettle();
+    expect(inCenter('Profil alumni'), findsOneWidget);
+    await tester.ensureVisible(inCenter('Postingan dari skema lama'));
+    await tester.tap(inCenter('Postingan dari skema lama'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    expect(inCenter('Profil alumni'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(inCenter('Postingan dari skema lama'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+
     tester.view.physicalSize = const Size(390, 760);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('community-desktop-nav')), findsNothing);
@@ -433,6 +489,32 @@ void main() {
     expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('admin media override requires a reason and refreshes the media controls', (tester) async {
+    mediaOverride = null;
+    addTearDown(() => mediaOverride = null);
+    await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Atur pembatasan media'));
+    await tester.pumpAndSettle();
+    final submit = find.widgetWithText(FilledButton, 'Terapkan');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batasi unggah foto').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Alasan perubahan'), 'Uji pembatasan media');
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(mediaOverride, {
+      'sid': schoolId,
+      'requested_mode': 3,
+      'reason': 'Uji pembatasan media',
+    });
+    expect(find.textContaining('Unggah foto: Dibatasi'), findsOneWidget);
+    expect(find.textContaining('Pembatasan komunitas: Hemat'), findsOneWidget);
   });
 
   testWidgets('desktop community pages keep both sidebars and show another alumni’s posts', (tester) async {

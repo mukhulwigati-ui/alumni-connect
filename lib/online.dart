@@ -17,12 +17,24 @@ import 'package:visibility_detector/visibility_detector.dart';
 final db = Supabase.instance.client;
 
 class OnlineHome extends StatefulWidget {
-  const OnlineHome({super.key});
+  const OnlineHome({super.key, this.onToggleTheme});
+  final VoidCallback? onToggleTheme;
   @override
   State<OnlineHome> createState() => _OnlineHomeState();
 }
 
 class _OnlineHomeState extends State<OnlineHome> {
+  ColorScheme get colors => Theme.of(context).colorScheme;
+
+  Widget themeToggle() {
+    final dark = colors.brightness == Brightness.dark;
+    return IconButton(
+      tooltip: dark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap',
+      icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+      onPressed: widget.onToggleTheme,
+    );
+  }
+
   final email = TextEditingController();
   final password = TextEditingController();
   bool showPassword = false;
@@ -67,7 +79,6 @@ class _OnlineHomeState extends State<OnlineHome> {
   String? school;
   int tab = 0;
   static const famId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
-  static const green = Color(0xFF164D30);
   bool busy = false;
   bool feedSubmitting = false;
   final Map<String, String> pendingCommentText = {};
@@ -126,7 +137,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           final page = KeyedSubtree(key: pageKey, child: builder(context));
           if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return page;
           return Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: colors.surface,
             body: SafeArea(
               child: desktopLayout(
                 page, viewer, member['display_name']?.toString() ?? 'Alumni',
@@ -263,9 +274,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                             child: Text(originalBody ?? 'Postingan asli tidak tersedia',
                               maxLines: 3, overflow: TextOverflow.ellipsis),
                           ),
-                        if (hasPhoto && !media) const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text('Ada foto', style: TextStyle(color: green)),
+                        if (hasPhoto && !media) Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('Ada foto', style: TextStyle(color: colors.primary)),
                         ),
                       ],
                     ),
@@ -457,7 +468,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
-      q = q.or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
+      q = q.lte('created_at', time).or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
     }
     return await q.order('created_at', ascending: false).order('id', ascending: false).limit(feedPageSize);
   }
@@ -571,7 +582,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool notificationLoading = false;
   bool notificationError = false;
   int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
-  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: FamUi.primary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || quotaMode >= 4 || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
@@ -590,7 +601,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
   final postDetailChanges = ValueNotifier<int>(0);
-  Map<String, dynamic>? notificationPost;
+  final openPostDetails = Set<Map<String, dynamic>>.identity();
 
   void updatePostDetail(VoidCallback change) {
     setState(change);
@@ -663,7 +674,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       return;
     }
-    notificationPost = p;
+    openPostDetails.add(p);
     final replyEditor = GlobalKey<_PostReplyEditorState>();
     final commentTarget = commentId == null ? null : GlobalKey();
     if (commentTarget != null) {
@@ -682,7 +693,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
     try {
       await openCommunityPage('Posting', (pageContext) => Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: colors.surface,
         appBar: AppBar(
           automaticallyImplyLeading: false,
           leading: IconButton(
@@ -695,7 +706,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         body: ListenableBuilder(
           listenable: postDetailChanges,
           builder: (context, child) {
-            if (!identical(notificationPost, p) ||
+            if (!openPostDetails.contains(p) ||
                 db.auth.currentUser?.id != uid || school != sid) {
               return const Center(child: Text('Postingan tidak tersedia.'));
             }
@@ -711,7 +722,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                     !(feedComments[p['id']] ?? []).any((c) => c['id'] == olderComment['id']))
                   ColoredBox(
                     key: commentTarget,
-                    color: const Color(0xFFE8F2ED),
+                    color: colors.secondaryContainer,
                     child: ListTile(
                       title: Text(feedNames[olderComment['author_id']] ?? 'Alumni'),
                       subtitle: mentionText(olderComment['body'].toString()),
@@ -724,7 +735,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ),
       ));
     } finally {
-      if (identical(notificationPost, p)) notificationPost = null;
+      openPostDetails.remove(p);
     }
   }
   StreamSubscription<void>? pushTap;
@@ -801,7 +812,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void clearAccount() {
-    notificationPost = null;
+    openPostDetails.clear();
     pushDebounce?.cancel();
     pushDebounce = null;
     lastNotificationFetch = null;
@@ -992,10 +1003,10 @@ class _OnlineHomeState extends State<OnlineHome> {
                   final fraction = total == 0 ? 0.0 : (votes / total).clamp(0.0, 1.0).toDouble();
                   return ClipRRect(borderRadius: FamUi.controlRadius, child: Stack(children: [
                     Positioned.fill(child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: fraction,
-                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFE0EEE6) : const Color(0xFFF0F2F1)))),
+                      child: ColoredBox(color: selected == index + 1 ? const Color(0xFFE0EEE6) : colors.outlineVariant))),
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
-                      Expanded(child: Text(option, style: const TextStyle(color: Color(0xFF202522), fontWeight: FontWeight.w600))),
-                      if (selected == index + 1) const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_outline, size: 17, color: green)),
+                      Expanded(child: Text(option, style: TextStyle(color: colors.onSurface, fontWeight: FontWeight.w600))),
+                      if (selected == index + 1) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_outline, size: 17, color: colors.primary)),
                       Text('${(fraction * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w600)),
                     ])),
                   ]));
@@ -1104,7 +1115,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (cursor != null) {
       final time = cursor['created_at'];
       final key = cursor['id'];
-      query = query.or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
+      query = query.lte('created_at', time).or('created_at.lt.$time,and(created_at.eq.$time,id.lt.$key)');
     }
     final page = await query.order('created_at', ascending: false)
         .order('id', ascending: false).limit(commentPageSize);
@@ -1318,7 +1329,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     return Padding(padding:EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0,top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       PostImpression(key: ValueKey('comment-$id'), onVisible: () => queueCommentView(id), child: ColoredBox(
         key: id == highlightedComment ? commentTarget : null,
-        color: id == highlightedComment ? const Color(0xFFE8F2ED) : Colors.transparent, child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        color: id == highlightedComment ? colors.secondaryContainer : Colors.transparent, child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         profileLink(uid, label, Text(label,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:13))),
         mentionText(c['body'].toString()),
         Row(children: [TextButton(onPressed:busy?null:()=>writeComment(p,parent:id),child:const Text('Balas')), if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null)]),
@@ -1334,8 +1345,8 @@ class _OnlineHomeState extends State<OnlineHome> {
       onTap: action == null ? () {} : null,
       excludeFromSemantics: true,
       child: InkWell(onTap:action,borderRadius:FamUi.controlRadius,child:Padding(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),child:Row(mainAxisSize:MainAxisSize.min,children:[
-      Icon(icon,size:19,color:active?green:action==null?Colors.grey.shade400:Colors.grey.shade700),
-      if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active?green:Colors.grey.shade700)))],
+      Icon(icon,size:19,color:active ? colors.primary : colors.onSurfaceVariant),
+      if(count!=null) ...[const SizedBox(width:3),Flexible(child:Text(count,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:active ? colors.primary : colors.onSurfaceVariant)))],
     ]))))));
   }
 
@@ -1364,10 +1375,13 @@ class _OnlineHomeState extends State<OnlineHome> {
       setState(() {
         if (edit) {
           p['body'] = body.trim();
-        } else if (notificationPost?['id'] == p['id']) {
-          notificationPost = null;
+          for (final detail in openPostDetails.where((row) => row['id'] == p['id'])) {
+            detail['body'] = body.trim();
+          }
+        } else {
+          openPostDetails.removeWhere((row) => row['id'] == p['id']);
         }
-        for(final list in [posts,savedPosts,foundPosts]) {
+        for(final list in [posts,rankedFeedPosts,savedPosts,foundPosts]) {
           if(edit) {
             for(final row in list.where((v)=>v['id']==p['id'])) { row['body']=body.trim(); }
           } else { list.removeWhere((v)=>v['id']==p['id']); }
@@ -1399,7 +1413,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       } on PostgrestException catch (error) {
         if (error.code != '23505') rethrow;
       }
-      if (notificationPost?['author_id'] == target) notificationPost = null;
+      openPostDetails.removeWhere((row) => row['author_id'] == target);
       await load();
       if (tab == 4) await loadSaved();
       if (tab == 5) await searchPosts();
@@ -1613,8 +1627,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
-    return Container(color: Colors.white, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:const TextStyle(color:Colors.grey,fontSize:12))], const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+    return Container(color: colors.surface, child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
@@ -1632,9 +1646,9 @@ class _OnlineHomeState extends State<OnlineHome> {
         const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
       if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
       if ((showThread ? feedHandles[uid] : null) case final String handle)
-        profileLink(uid, label, Text('@$handle', style: const TextStyle(color: FamUi.muted))),
+        profileLink(uid, label, Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant))),
       const SizedBox(height:4),
-      if (p['is_repost'] == true) const Text('Memposting ulang', style: TextStyle(color: Colors.grey)),
+      if (p['is_repost'] == true) Text('Memposting ulang', style: TextStyle(color: colors.onSurfaceVariant)),
       if (p['is_repost'] != true) SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
         PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
@@ -1650,7 +1664,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           return Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text('${localizations.formatMediumDate(date)} · $time',
-              style: const TextStyle(color: FamUi.muted)),
+              style: TextStyle(color: colors.onSurfaceVariant)),
           );
         }),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
@@ -1686,7 +1700,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           child: const Text('Muat komentar berikutnya'),
         ),
       ])),
-    ])),])), const Divider(height:1, thickness:0.6, color: Color(0xFFEFF3F4))]));
+    ])),])), Divider(height:1, thickness:0.6, color: colors.outlineVariant)]));
   }
 
   final Map<String, String> avatarUrls = {};
@@ -1934,24 +1948,24 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget avatar(String label, {double radius = 22, String? uid}) {
     final url = avatarUrls[uid];
-    return CircleAvatar(radius: radius, backgroundColor: const Color(0xFFDCEFE6), foregroundColor: green, child: ClipOval(child: avatarBytes[uid] != null ? Image.memory(avatarBytes[uid]!, width: radius*2, height: radius*2, fit: BoxFit.cover) : url == null ? Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)) : Image.network(url, width: radius*2, height: radius*2, fit: BoxFit.cover, errorBuilder: (_, error, stack) => const Icon(Icons.person))));
+    return CircleAvatar(radius: radius, backgroundColor: colors.secondaryContainer, foregroundColor: colors.primary, child: ClipOval(child: avatarBytes[uid] != null ? Image.memory(avatarBytes[uid]!, width: radius*2, height: radius*2, fit: BoxFit.cover) : url == null ? Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)) : Image.network(url, width: radius*2, height: radius*2, fit: BoxFit.cover, errorBuilder: (_, error, stack) => const Icon(Icons.person))));
   }
 
 
   Widget banner(String title, String subtitle) => Container(
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.all(22),
-    decoration: const BoxDecoration(borderRadius: FamUi.panelRadius, color: FamUi.selected),
+    decoration: BoxDecoration(borderRadius: FamUi.panelRadius, color: colors.secondaryContainer),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('FAM / JEPARA', style: TextStyle(color: FamUi.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+      Text('FAM / JEPARA', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
       const SizedBox(height: 14),
       Text(title, style: const TextStyle(color: FamUi.text, fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      Text(subtitle, style: const TextStyle(color: FamUi.muted, height: 1.5)),
+      Text(subtitle, style: TextStyle(color: colors.onSurfaceVariant, height: 1.5)),
     ]),
   );
 
-  Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: const TextStyle(color: green, fontSize: 26, fontWeight: FontWeight.w800))]));
+  Widget heading(String title, String subtitle) => Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(subtitle, style: const TextStyle(color: Color(0xFF65796F), fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(title, style: TextStyle(color: colors.primary, fontSize: 26, fontWeight: FontWeight.w800))]));
 
   Future<void> refreshPublishedPost(String id, String uid, String sid, {int? preview}) async {
     final row = await db.from('posts').select(activePostFields).eq('id', id).eq('school_id', sid).single();
@@ -2125,7 +2139,7 @@ update(() { sending = true; error = null; });
             canPop: !sending,
             child: Dialog(
               alignment: Alignment.topCenter,
-              backgroundColor: Colors.white,
+              backgroundColor: colors.surface,
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 600),
@@ -2171,7 +2185,7 @@ update(() { sending = true; error = null; });
                         ),
                         IconButton(
                           tooltip: 'Hapus foto',
-                          style: IconButton.styleFrom(backgroundColor: Colors.white),
+                          style: IconButton.styleFrom(backgroundColor: colors.surface),
                           onPressed: editing ? () => update(() { photo = null; error = null; }) : null,
                           icon: const Icon(Icons.close),
                         ),
@@ -2292,9 +2306,9 @@ update(() { sending = true; error = null; });
       horizontalTitleGap: 12,
       minTileHeight: 54,
       selected: active == title,
-      selectedTileColor: FamUi.selected,
-      selectedColor: FamUi.primary,
-      hoverColor: const Color(0xFFF3F7F5),
+      selectedTileColor: colors.secondaryContainer,
+      selectedColor: colors.primary,
+      hoverColor: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius),
       leading: icon,
       title: Text(title, style: TextStyle(
@@ -2326,8 +2340,9 @@ update(() { sending = true; error = null; });
                       child: Row(children: [
                         famLogo(36),
                         const SizedBox(width: 8),
-                        const Expanded(child: Text('FAM FALUJA',
-                          style: TextStyle(color: green, fontSize: 17, fontWeight: FontWeight.w800))),
+                        Expanded(child: Text('FAM FALUJA', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800))),
+                        if (widget.onToggleTheme != null) themeToggle(),
                       ]),
                     ),
                     for (final index in visible)
@@ -2377,7 +2392,7 @@ update(() { sending = true; error = null; });
                         if (value == 'logout' && !busy) { returnToCommunityTab(0); run(signOut); }
                       },
                       itemBuilder: (_) => [
-                        PopupMenuItem(enabled: false, child: Row(children: [avatar(label, uid: uid), const SizedBox(width: 12), Expanded(child: Text(label, style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w700))), const Icon(Icons.check, color: green)])),
+                        PopupMenuItem(enabled: false, child: Row(children: [avatar(label, uid: uid), const SizedBox(width: 12), Expanded(child: Text(label, style: TextStyle(color: colors.onSurface, fontWeight: FontWeight.w700))), Icon(Icons.check, color: colors.primary)])),
                         const PopupMenuDivider(),
                         const PopupMenuItem(value: 'profile', child: Text('Profil saya')),
                         PopupMenuItem(value: 'logout', enabled: !busy, child: Text('Keluar dari $label')),
@@ -2394,7 +2409,7 @@ update(() { sending = true; error = null; });
                 );
               }),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
+            VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
             Expanded(
               child: SizedBox(
                 key: const ValueKey('community-desktop-content'),
@@ -2405,12 +2420,12 @@ update(() { sending = true; error = null; });
                     child: Text(tabs[tab].$3,
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
-                  const Divider(height: 1, color: Color(0xFFF0F2F1)),
+                  Divider(height: 1, color: colors.outlineVariant),
                   Expanded(child: center),
                 ]),
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFF0F2F1)),
+            VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
             SizedBox(
               key: const ValueKey('community-desktop-discovery'),
               width: (MediaQuery.sizeOf(context).width * 400 / 1262).clamp(320.0, 400.0).toDouble(),
@@ -2431,7 +2446,7 @@ update(() { sending = true; error = null; });
                     decoration: InputDecoration(
                       hintText: 'Cari postingan atau alumni',
                       filled: true,
-                      fillColor: FamUi.field,
+                      fillColor: colors.surfaceContainerHighest,
                       border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
                       enabledBorder: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
                       prefixIcon: const Icon(Icons.search),
@@ -2443,7 +2458,7 @@ update(() { sending = true; error = null; });
                   if (!legacyBackend) trendingPanel(),
                   Card(
                     elevation: 0,
-                    color: FamUi.wash,
+                    color: colors.surfaceContainerLow,
                     shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius,
                       side: FamUi.panelSide),
                     child: Padding(
@@ -2475,9 +2490,9 @@ update(() { sending = true; error = null; });
     final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
       padding: const EdgeInsets.all(48),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [FamUi.selected, FamUi.wash],
+          colors: [colors.secondaryContainer, colors.surfaceContainerLow],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -2492,12 +2507,12 @@ update(() { sending = true; error = null; });
               children: [
                 famLogo(76),
                 const SizedBox(height: 24),
-                const Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(
-                  color: FamUi.muted, letterSpacing: 1.4, fontWeight: FontWeight.w600,
+                Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(
+                  color: colors.onSurfaceVariant, letterSpacing: 1.4, fontWeight: FontWeight.w600,
                 )),
                 const SizedBox(height: 12),
-                const Text('Satu almamater.\nSejuta cerita.', style: TextStyle(
-                  color: FamUi.primary, fontSize: 44, height: 1.1, fontWeight: FontWeight.w800,
+                Text('Satu almamater.\nSejuta cerita.', style: TextStyle(
+                  color: colors.primary, fontSize: 44, height: 1.1, fontWeight: FontWeight.w800,
                 )),
               ],
             ),
@@ -2526,7 +2541,7 @@ update(() { sending = true; error = null; });
       const SizedBox(height: 16),
       const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
-      const Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted)),
+      Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant)),
       const SizedBox(height: 28),
       if (busy) const LinearProgressIndicator(),
       if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: FamUi.error))),
@@ -2553,11 +2568,18 @@ update(() { sending = true; error = null; });
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
       const SizedBox(height: 30),
-      const Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: FamUi.muted, fontSize: 12)),
+      Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
     ]))));
-    return Scaffold(backgroundColor: Colors.white, body: SafeArea(child: wide
-      ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: branding), Expanded(flex: 9, child: form)])
-      : form));
+    return Scaffold(body: SafeArea(child: Stack(fit: StackFit.expand, children: [
+      if (wide)
+        Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(flex: 11, child: branding),
+          Expanded(flex: 9, child: form),
+        ])
+      else form,
+      if (widget.onToggleTheme != null)
+        Positioned(top: 4, right: 8, child: themeToggle()),
+    ])));
   }
 
   @override
@@ -2597,14 +2619,14 @@ update(() { sending = true; error = null; });
       // Keep the initial authenticated loading state independent of membership layout.
       if (loadedUser != user.id && (busy || message.isEmpty)) {
         return Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: colors.surface,
           body: SafeArea(child: Center(child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               famLogo(76),
               const SizedBox(height: 20),
-              const SizedBox(width: 20, height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: green)),
+              SizedBox(width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary)),
             ],
           ))),
         );
@@ -2613,9 +2635,10 @@ update(() { sending = true; error = null; });
       final approved = membership?['status'] == 'approved';
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
-        backgroundColor: Colors.white,
-        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab >= 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: green), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: FamUi.wash, foregroundColor: FamUi.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: FamUi.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: FamUi.primary, fontWeight: FontWeight.w600, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+        backgroundColor: colors.surface,
+        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab >= 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: colors.primary), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
+        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, title: Row(children: [famLogo(40), SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: colors.primary), overflow: TextOverflow.ellipsis), Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 9, letterSpacing: .7), overflow: TextOverflow.ellipsis)]))]), actions: [
+          if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
             tooltip: 'Menu FAM',
@@ -2686,7 +2709,7 @@ update(() { sending = true; error = null; });
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.event_outlined),
                   title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
-                Container(color: Colors.white, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(color: colors.surface, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2700,7 +2723,7 @@ update(() { sending = true; error = null; });
                           onPressed: busy ? null : () => setState(() => pollOptions = null)),
                         onTap: busy ? null : editPoll,
                       ),
-                    const Divider(height: 16, thickness: 0.6, color: Color(0xFFEFF3F4)),
+                    Divider(height: 16, thickness: 0.6, color: colors.outlineVariant),
                     ValueListenableBuilder<TextEditingValue>(valueListenable: post, builder: (context, value, _) => Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
                       IconButton(tooltip: 'Promosi usaha', icon: const Icon(Icons.storefront_outlined), onPressed: busy ? null : () => openPostComposer(user.id, membership?['display_name']?.toString() ?? 'Alumni', promote: true)),
                       if (canAttachPostPhoto) IconButton(
@@ -2722,7 +2745,7 @@ update(() { sending = true; error = null; });
                   ])),
                 ]))),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
-                const Divider(height: 1, thickness: 0.6, color: Color(0xFFEFF3F4)),
+                Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
 
               ],
               if (approved && tab == 6) ...[
@@ -2768,7 +2791,7 @@ update(() { sending = true; error = null; });
                         alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         decoration: BoxDecoration(border: Border(bottom: BorderSide(
-                          color: exploreMode == entry.$1 ? green : const Color(0xFFF0F2F1),
+                          color: exploreMode == entry.$1 ? colors.primary : colors.outlineVariant,
                           width: exploreMode == entry.$1 ? 2 : 1))),
                         child: Text(entry.$2, style: TextStyle(fontSize: 13, fontWeight: exploreMode == entry.$1 ? FontWeight.w700 : FontWeight.w500)),
                       ),
@@ -2777,12 +2800,12 @@ update(() { sending = true; error = null; });
                 if (exploreMode == 0 && activePostSearch.isEmpty) ...[
                   Container(
                     padding: const EdgeInsets.all(24),
-                    color: const Color(0xFFF1F7F4),
+                    color: colors.surfaceContainerLow,
                     child: Row(children: [
                       famLogo(64),
                       const SizedBox(width: 16),
-                      const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Jelajahi FAM FALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: green)),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Jelajahi FAM FALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: colors.primary)),
                         SizedBox(height: 6),
                         Text('Satu almamater, sejuta cerita. Temukan kabar dan kegiatan keluarga alumni.'),
                       ])),
@@ -2855,15 +2878,15 @@ update(() { sending = true; error = null; });
                 if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
                 for (final n in mentionNotifications)
                   ListTile(
-                    tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
-                    leading: const Icon(Icons.alternate_email, color: FamUi.primary),
+                    tileColor: n['read_at'] == null ? colors.surfaceContainerLow : colors.surface,
+                    leading: Icon(Icons.alternate_email, color: colors.primary),
                     title: Text('${feedNames[n['actor_id']] ?? 'Alumni'} menyebut Anda'),
                     subtitle: Text(relativeTime(n['created_at'])),
                     onTap: busy ? null : () => openNotification(n, mention: true),
                   ),
                 for (final n in notifications)
-                  ListTile(tileColor: n['read_at'] == null ? FamUi.wash : Colors.white,
-                    leading: const Icon(Icons.chat_bubble_outline, color: FamUi.primary),
+                  ListTile(tileColor: n['read_at'] == null ? colors.surfaceContainerLow : colors.surface,
+                    leading: Icon(Icons.chat_bubble_outline, color: colors.primary),
                     title: Text('${feedNames[n['post_comments']['author_id'].toString()] ?? 'Alumni'} membalas percakapan Anda'),
                     subtitle: Text('${n['post_comments']['body']} · ${relativeTime(n['post_comments']['created_at'])}', maxLines: 3, overflow: TextOverflow.ellipsis),
                     onTap: busy ? null : () => openNotification(n)),
@@ -3156,6 +3179,61 @@ class _FamAdminPageState extends State<FamAdminPage> {
   Map<String, dynamic> quotaStats = {};
   bool quotaError = false;
 
+  bool savingMediaOverride = false;
+
+  Future<void> editMediaOverride(int current) async {
+    var mode = current;
+    var reason = '';
+    final result = await showDialog<(int, String)>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Pembatasan media sementara'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Berlaku hingga 2 jam. Pembatasan otomatis tetap mengikuti hasil pengukuran.'),
+          const SizedBox(height: 12),
+          DropdownButton<int>(
+            value: mode,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Ikuti pengukuran otomatis')),
+              DropdownMenuItem(value: 2, child: Text('Muat foto secara manual')),
+              DropdownMenuItem(value: 3, child: Text('Batasi unggah foto')),
+              DropdownMenuItem(value: 4, child: Text('Jeda layanan foto')),
+            ],
+            onChanged: (next) => update(() => mode = next ?? mode),
+          ),
+          TextField(
+            maxLength: 240,
+            decoration: const InputDecoration(labelText: 'Alasan perubahan'),
+            onChanged: (value) => update(() => reason = value.trim()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+          FilledButton(
+            onPressed: reason.length < 8 ? null : () => Navigator.pop(context, (mode, reason)),
+            child: const Text('Terapkan'),
+          ),
+        ],
+      )),
+    );
+    if (result == null || !mounted || savingMediaOverride) return;
+    setState(() => savingMediaOverride = true);
+    try {
+      await db.rpc('fam_set_media_quota_override', params: {
+        'sid': widget.sid, 'requested_mode': result.$1, 'reason': result.$2,
+      });
+      if (mounted) await loadQuota();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pembatasan media gagal disimpan. Coba lagi.')),
+      );
+    } finally {
+      if (mounted) setState(() => savingMediaOverride = false);
+    }
+  }
+
   Future<void> loadQuota() async {
     try {
       final result = await db.rpc('fam_quota_dashboard', params: {'sid': widget.sid}) as Map<String, dynamic>;
@@ -3186,6 +3264,14 @@ class _FamAdminPageState extends State<FamAdminPage> {
             Text('Unggah foto: ${write < 3 ? 'Diizinkan' : 'Dibatasi'} · Mode unggah ${quotaStatus(write.toInt())}'),
           if (quotaStats['manual_mode'] case final num manual when manual > 0)
             Text('Pembatasan darurat manual aktif: ${quotaStatus(manual.toInt())}'),
+          if (quotaStats['media_override'] case final Map<String, dynamic> control) ...[
+            if (control['expires_at'] case final String expiry)
+              Text('Pembatasan media berakhir ${DateTime.parse(expiry).toLocal().toString().substring(0, 16)}'),
+            OutlinedButton(
+              onPressed: savingMediaOverride ? null : () => editMediaOverride((control['mode'] as num).toInt()),
+              child: const Text('Atur pembatasan media'),
+            ),
+          ],
           if (metrics == null)
             const Text('Rincian kuota belum tersedia.')
           else
@@ -3307,9 +3393,9 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: Theme.of(context).colorScheme.surface,
     appBar: AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       title: const Text('Admin FAM', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
         IconButton(tooltip: 'Muat ulang', onPressed: loading ? null : () => refresh(), icon: const Icon(Icons.refresh)),
@@ -3365,7 +3451,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
                   constraints: const BoxConstraints(minHeight: 108),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: FamUi.panelRadius,
                     border: Border.all(color: const Color(0xFFF0F2F1)),
                   ),
@@ -3395,7 +3481,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
               trailing: const Icon(Icons.chevron_right),
               onTap: action == null ? null : () async { await action(); if (mounted) await loadStats(); },
             ),
-            const Divider(height: 1, color: Color(0xFFF0F2F1)),
+            const Divider(height: 1),
           ],
           const SizedBox(height: 22),
           ],
