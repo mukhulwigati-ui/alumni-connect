@@ -1202,22 +1202,59 @@ class _OnlineHomeState extends State<OnlineHome> {
       barrierDismissible: false,
       builder: (dialogContext) => Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: colors.surface,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: 600,
+            child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
             child: _PostReplyEditor(
               composer: true,
               onClose: () => Navigator.of(dialogContext).pop(),
               avatar: replyAvatar(),
-              target: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: avatar(label, uid: author, radius: 21),
-                title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(target['body'].toString()),
+              target: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 42, child: Column(children: [
+                        avatar(label, uid: author, radius: 21),
+                        const SizedBox(height: 4),
+                        Expanded(child: Container(width: 2, color: colors.outlineVariant)),
+                        const SizedBox(height: 4),
+                      ])),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                            Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            Text('· ${relativeTime(target['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant)),
+                          ]),
+                          const SizedBox(height: 4),
+                          Text(target['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
+                          const SizedBox(height: 16),
+                          Text.rich(TextSpan(
+                            style: TextStyle(color: colors.onSurfaceVariant),
+                            children: [
+                              const TextSpan(text: 'Membalas '),
+                              TextSpan(text: feedHandles[author] == null ? label : '@${feedHandles[author]}',
+                                style: TextStyle(color: colors.primary)),
+                            ],
+                          )),
+                          const SizedBox(height: 12),
+                        ],
+                      )),
+                    ],
+                  ),
+                ),
               ),
               onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
               onSubmit: (body, submissionId) => submitComment(post, body, submissionId, parent: parent),
+            ),
             ),
           ),
         ),
@@ -3717,9 +3754,10 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             focusNode: focus,
             autofocus: widget.composer,
             readOnly: sending,
-            minLines: widget.composer ? 2 : 1,
+            minLines: widget.composer ? 3 : 1,
             maxLines: 6,
             maxLength: 4000,
+            style: TextStyle(fontSize: widget.composer ? 19 : 15, height: 1.4),
             onChanged: (_) => setState(() => failed = false),
             decoration: const InputDecoration(
               hintText: 'Posting balasan Anda',
@@ -3749,6 +3787,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         FilledButton(
           key: ValueKey(widget.composer ? 'reply-composer-submit' : 'reply-inline-submit'),
           onPressed: sending || editor.text.trim().isEmpty ? null : submit,
+          style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
           child: Text(sending ? 'Mengirim…' : 'Balas'),
         ),
       ]),
