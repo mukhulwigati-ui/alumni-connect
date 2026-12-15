@@ -739,6 +739,8 @@ class _OnlineHomeState extends State<OnlineHome> {
   // person's own data saver makes them manual. YouTube thumbnails come from YouTube's CDN
   // and only follow the personal data saver.
   bool get effectiveDataSaver => dataSaver || quotaMode >= 3 || mediaQuotaMode >= 3;
+  // Read reservations remain enforced by the Worker. Level 3 allows reads.
+  bool get manualPostPhotos => dataSaver || mediaQuotaMode >= 4 || quotaMode >= 4;
   DateTime? lastNotificationFetch;
   void schedulePushRefresh() {
     pushDebounce ??= Timer(const Duration(seconds: 3), () {
@@ -2165,7 +2167,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (youtubeVideoId(original['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: dataSaver),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
-          PostPhoto(id: original['id'] as String, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
+          PostPhoto(id: original['id'] as String, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
       ],
     ),
   );
@@ -2307,7 +2309,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (youtubeVideoId(p['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: dataSaver),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
-        PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
+        PostPhoto(key: ValueKey(id), id: id, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
       if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
