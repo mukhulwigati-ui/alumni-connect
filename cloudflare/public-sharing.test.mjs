@@ -20,7 +20,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     calls.push(target.pathname);
     assert.equal(options.headers.apikey, 'publishable-key');
     assert.equal(options.headers.Authorization, undefined);
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, 'manual');
     if (target.pathname.endsWith('/fam_public_status_sitemap')) {
       return Response.json(visible ? [{ id, status_id: status, mention_handle: handle }] : []);
     }
@@ -139,4 +139,21 @@ test('main domain forwards ordinary website requests to Pages without using RPC 
     assert.equal(await response.text(), 'Pages origin');
   }
   assert.deepEqual(seen, paths);
+});
+
+
+test('RPC redirects are rejected without following or exposing private content', async (t) => {
+  const upstream = t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(options.redirect, 'manual');
+    return new Response(null, { status: 302, headers: { Location: 'https://example.invalid/' } });
+  });
+  const response = await worker.fetch(new Request(site + '/post/' + privateId), {
+    FAM_PUBLIC_SHARING: 'true',
+    SUPABASE_URL: 'https://database.example',
+    SUPABASE_PUBLISHABLE_KEY: 'test',
+  });
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
+  assert.equal(upstream.mock.callCount(), 1);
+  assert.doesNotMatch(await response.text(), /og:title|og:image/);
 });
