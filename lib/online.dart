@@ -1,5 +1,6 @@
 import 'fam_theme.dart';
 import 'fam_management_center.dart';
+import 'fam_egress.dart';
 import 'fam_role_directory.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
@@ -1095,6 +1096,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   @override
   void dispose() {
+    famEgressMeter.deactivate();
     if (!kIsWeb) linksChannel.setMethodCallHandler(null);
     quotaRecoveryTimer?.cancel();
     pushTap?.cancel();
@@ -1150,6 +1152,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void clearAccount() {
+    famEgressMeter.deactivate();
     openPostDetails.clear();
     pushDebounce?.cancel();
     pushDebounce = null;
@@ -1244,6 +1247,11 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (!mounted || db.auth.currentUser?.id != uid) return;
     final next = s.any((r) => r['id'] == famId) ? famId : null;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
+    if (approved && next != null) {
+      famEgressMeter.activate(uid, next);
+    } else {
+      famEgressMeter.deactivate();
+    }
     var useLegacy = false;
     var canShare = true;
     var d = <Map<String, dynamic>>[];
@@ -1288,6 +1296,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       if (quotaMode >= 4) return;
       unawaited(refreshQuotaMode());
+      unawaited(famEgressMeter.flush(db));
       final last = lastNotificationFetch;
       final interval = switch (quotaMode) {
         >= 3 => const Duration(minutes: 20),
@@ -3985,6 +3994,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
   bool statsError = false;
   Map<String, dynamic> quotaStats = {};
   bool quotaError = false;
+  bool quotaRefreshing = false;
+  Timer? quotaRefreshTimer;
 
   bool savingMediaOverride = false;
 
@@ -4043,12 +4054,47 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
 
   Future<void> loadQuota() async {
+    if (quotaRefreshing) return;
+    quotaRefreshing = true;
     try {
       final result = await db.rpc('fam_quota_dashboard', params: {'sid': widget.sid}) as Map<String, dynamic>;
       if (mounted) setState(() { quotaStats = result; quotaError = false; });
     } catch (_) {
       if (mounted) setState(() { quotaStats = {}; quotaError = true; });
+    } finally {
+      quotaRefreshing = false;
     }
+  }
+
+  Widget appEgressPanel(Map<String, dynamic> data) {
+    final reports = data['reports'] as num?;
+    final last = DateTime.tryParse('${data['last_observed']}')?.toLocal();
+    final first = DateTime.tryParse('${data['first_observed']}')?.toLocal();
+    final cached = data['cached_bytes'] as num?;
+    final uncached = data['uncached_bytes'] as num?;
+    final unclassified = data['unclassified_bytes'] as num?;
+    String amount(num n) => '${(n / 1000000).toStringAsFixed(2)} MB';
+    String date(DateTime d) => d.toString().substring(0, 16);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Bandwidth terpantau aplikasi', style: TextStyle(fontWeight: FontWeight.w700)),
+        const Text('Estimasi respons HTTP SDK · 30 hari terakhir, bukan kuota tagihan'),
+        if (reports == null || last == null || cached == null || uncached == null || unclassified == null)
+          const Text('Menunggu laporan pertama dari aplikasi yang mendukung pengukuran.')
+        else ...[
+          Text('Total terpantau: ${amount(cached + uncached + unclassified)}'),
+          Text('Tanpa cache (terklasifikasi): ${amount(uncached)}'),
+          Text('Dari cache (terklasifikasi): ${amount(cached)}'),
+          Text('Cache tidak diketahui: ${amount(unclassified)}'),
+          if (first != null) Text('Terpantau sejak ${date(first)}'),
+          Text('Laporan terakhir ${date(last)} · ${reports.toInt()} laporan'),
+          if (DateTime.now().difference(last) > const Duration(days: 1))
+            const Text('Tidak ada laporan baru dalam 24 jam terakhir.'),
+        ],
+        const Text('Diperbarui berkala saat aplikasi aktif. Tidak mencakup semua trafik Supabase, termasuk Realtime dan klien lama; tidak mengubah pembatasan kuota.'),
+      ]),
+    );
   }
 
   Widget quotaPanel() {
@@ -4081,6 +4127,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
               child: const Text('Atur pembatasan media'),
             ),
           ],
+          if (quotaStats['app_egress'] case final Map<String, dynamic> egress)
+            appEgressPanel(egress),
           if (metrics == null)
             const Text('Rincian kuota belum tersedia.')
           else
@@ -4175,7 +4223,19 @@ class _FamAdminPageState extends State<FamAdminPage> {
   }
 
   @override
-  void initState() { super.initState(); refresh(); }
+  void initState() {
+    super.initState();
+    refresh();
+    quotaRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) unawaited(loadQuota());
+    });
+  }
+  @override
+  void dispose() {
+    quotaRefreshTimer?.cancel();
+    super.dispose();
+  }
   Future<void> refresh({bool append = false}) async {
     setState(() { loading = true; error = ''; });
     if (widget.quotaOnly) {
