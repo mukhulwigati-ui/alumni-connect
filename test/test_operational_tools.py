@@ -11,6 +11,26 @@ from tool.prepare_legacy_webp import convert
 
 
 class QuotaCollectorTest(unittest.TestCase):
+    def test_transient_provider_failure_recovers(self):
+        from urllib.error import HTTPError
+        from unittest.mock import MagicMock
+        with patch.object(quota.http, "open", side_effect=[
+            HTTPError("https://example.invalid", 503, "unavailable", {}, None),
+            MagicMock(__enter__=MagicMock(return_value=io.BytesIO(b'{"ok": true}')),
+                 __exit__=MagicMock(return_value=False)),
+        ]) as opened, patch.object(quota.time, "sleep") as pause:
+            self.assertEqual(quota.request("https://example.invalid"), {"ok": True})
+            self.assertEqual(opened.call_count, 2)
+            pause.assert_called_once_with(2)
+
+    def test_ingest_is_not_replayed_after_failure(self):
+        from urllib.error import URLError
+        with patch.object(quota.http, "open", side_effect=URLError("offline")) as opened, patch.object(quota.time, "sleep") as pause:
+            with self.assertRaises(URLError):
+                quota.request("https://example.invalid/rest/v1/rpc/fam_ingest_quota", body={})
+            self.assertEqual(opened.call_count, 1)
+            pause.assert_not_called()
+
     def test_r2_classes_count_unknown_conservatively(self):
         def operation(name, requests):
             return {"dimensions": {"actionType": name}, "sum": {"requests": requests}}
