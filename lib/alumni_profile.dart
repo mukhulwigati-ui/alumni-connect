@@ -473,26 +473,41 @@ class _DefaultProfileBanner extends StatelessWidget {
 }
 
 class FamProfileRoleBadge extends StatelessWidget {
-  const FamProfileRoleBadge({super.key, this.role});
+  const FamProfileRoleBadge({super.key, this.role, this.compact = false});
   final Object? role;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final (label, background, foreground, icon) = switch (role) {
-      'super_admin' => ('Super Admin', const Color(0xFFFFEDBE), const Color(0xFF654700), Icons.verified_user_outlined),
-      'admin' => ('Admin FAM', const Color(0xFFDAEFE2), const Color(0xFF164D30), Icons.admin_panel_settings_outlined),
-      'moderator' => ('Moderator', const Color(0xFFDDECFB), const Color(0xFF174D82), Icons.shield_outlined),
-      _ => ('Anggota FAM', Theme.of(context).colorScheme.secondaryContainer,
-        Theme.of(context).colorScheme.onSecondaryContainer, Icons.person_outline),
+    final colors = Theme.of(context).colorScheme;
+    final (label, start, end, edge, foreground, icon) = switch (role) {
+      'super_admin' => ('Super Admin', const Color(0xFF362604), const Color(0xFF765016), const Color(0xFFDDBB64), const Color(0xFFFFE6A3), Icons.verified_user_outlined),
+      'admin' => ('Admin FAM', const Color(0xFF073F32), const Color(0xFF136B50), const Color(0xFF69CBA4), const Color(0xFFE0FFF1), Icons.admin_panel_settings_outlined),
+      'moderator' => ('Moderator', const Color(0xFF153353), const Color(0xFF245D92), const Color(0xFF8DC7F5), const Color(0xFFE7F4FF), Icons.shield_outlined),
+      _ => ('Anggota FAM', colors.secondaryContainer, colors.secondaryContainer, colors.outlineVariant, colors.onSecondaryContainer, Icons.person_outline),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(6)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 16, color: foreground),
-        const SizedBox(width: 6),
-        Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700, fontSize: 13))),
-      ]),
+    final elevated = role == 'super_admin' || role == 'admin' || role == 'moderator';
+    if (compact && !elevated) return const SizedBox.shrink();
+    return Semantics(
+      label: 'Jabatan: $label',
+      excludeSemantics: true,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 11, vertical: compact ? 3 : 6),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [start, end], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          border: Border.all(color: edge, width: 0.8),
+          borderRadius: BorderRadius.circular(compact ? 5 : 8),
+          boxShadow: elevated && !compact ? [
+            BoxShadow(color: edge.withOpacity(0.16), blurRadius: 8, offset: const Offset(0, 2)),
+          ] : null,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: compact ? 12 : 17, color: foreground),
+          SizedBox(width: compact ? 4 : 6),
+          Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700,
+            fontSize: compact ? 11 : 13, letterSpacing: 0.2))),
+        ]),
+      ),
     );
   }
 }
