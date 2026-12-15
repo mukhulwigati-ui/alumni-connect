@@ -173,7 +173,7 @@ void main() {
           case '/rest/v1/rpc/fam_media_quota_mode':
             return json(mediaQuota);
           case '/rest/v1/rpc/fam_management_role':
-            return json(modern ? 'admin' : null);
+            return modern ? json('admin') : http.Response('null', 200, headers: {'content-type': 'application/json'}, request: request);
           case '/rest/v1/rpc/fam_management_summary':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1, 'open_reports': 0, 'my_resolved_7d': 0});
           case '/rest/v1/rpc/fam_is_admin':
