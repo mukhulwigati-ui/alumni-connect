@@ -368,6 +368,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       },
       openAdministration: canAdmin ? () => openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
         sid: sid,
+        canEditQuota: role == FamManagementRole.superAdmin,
         openReports: reports,
         openAnnouncements: () => openBulletin(),
         openAgenda: () => openBulletin(agenda: true),
@@ -3749,10 +3750,11 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 
 class FamAdminPage extends StatefulWidget {
   const FamAdminPage({super.key, required this.sid, required this.openReports,
-    required this.openAnnouncements, required this.openAgenda, required this.openDirectory}) : quotaOnly = false;
-  const FamAdminPage.quotaOnly({super.key, required this.sid})
+    required this.openAnnouncements, required this.openAgenda, required this.openDirectory, this.canEditQuota = false}) : quotaOnly = false;
+  const FamAdminPage.quotaOnly({super.key, required this.sid, this.canEditQuota = false})
     : quotaOnly = true, openReports = null, openAnnouncements = null, openAgenda = null, openDirectory = null;
   final bool quotaOnly;
+  final bool canEditQuota;
   final String sid;
   final Future<void> Function()? openReports, openAnnouncements, openAgenda, openDirectory;
   @override
@@ -3771,6 +3773,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
   bool savingMediaOverride = false;
 
   Future<void> editMediaOverride(int current) async {
+    if (!widget.canEditQuota) return;
     var mode = current;
     var reason = '';
     final result = await showDialog<(int, String)>(
@@ -3856,7 +3859,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
           if (quotaStats['media_override'] case final Map<String, dynamic> control) ...[
             if (control['expires_at'] case final String expiry)
               Text('Pembatasan media berakhir ${DateTime.parse(expiry).toLocal().toString().substring(0, 16)}'),
-            OutlinedButton(
+            if (!widget.canEditQuota) const Text('Hanya Super Admin yang dapat mengubah pembatasan media.'),
+            if (widget.canEditQuota) OutlinedButton(
               onPressed: savingMediaOverride ? null : () => editMediaOverride((control['mode'] as num).toInt()),
               child: const Text('Atur pembatasan media'),
             ),
