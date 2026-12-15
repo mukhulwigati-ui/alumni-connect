@@ -29,4 +29,26 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify recovery without contacting providers
+        run: |
+          python3 - <<'PY'
+          import io
+          from unittest.mock import patch
+          from urllib.error import HTTPError, URLError
+          from tool import collect_quota as quota
+          with patch.object(quota.http, 'open', side_effect=[
+              HTTPError('https://example.invalid', 503, 'unavailable', {}, None),
+              io.BytesIO(b'{"ok": true}'),
+          ]) as opened, patch.object(quota.time, 'sleep') as pause:
+              assert quota.request('https://example.invalid') == {'ok': True}
+              assert opened.call_count == 2
+              pause.assert_called_once_with(2)
+          with patch.object(quota.http, 'open', side_effect=URLError('offline')) as opened:
+              try:
+                  quota.request('https://example.invalid/rest/v1/rpc/fam_ingest_quota', body={})
+              except URLError:
+                  assert opened.call_count == 1
+              else:
+                  raise AssertionError('Expected ingest failure')
+          PY
       - run: python3 tool/collect_quota.py
