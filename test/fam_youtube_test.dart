@@ -1,5 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:alumni_connect/fam_youtube.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 void main() {
   test('accepts supported YouTube URLs in post text', () {
@@ -25,5 +27,19 @@ void main() {
     ]) {
       expect(youtubeVideoId(url), isNull);
     }
+  });
+  testWidgets('thumbnail is requested from the YouTube CDN unless the personal data saver is on', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ'))));
+    expect(find.byType(FamYoutubeThumbnail), findsOneWidget);
+    expect(find.text('Putar YouTube'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ', manual: true))));
+    expect(find.byType(FamYoutubeThumbnail), findsNothing);
+    expect(find.text('Putar YouTube'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 }
