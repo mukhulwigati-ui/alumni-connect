@@ -1647,11 +1647,22 @@ class _OnlineHomeState extends State<OnlineHome> {
   Future<bool> confirmPublicSharing({bool promotion = false}) async => await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Jadikan postingan publik?'),
-      content: Text(promotion ? 'Siapa saja, termasuk bukan anggota FAM, dapat melihat username, produk, harga, foto, dan nomor WhatsApp usaha. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Saya memiliki izin untuk mempublikasikan kontak usaha ini.' : 'Siapa saja dapat melihat username, isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
+      constraints: const BoxConstraints(maxWidth: 400),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      scrollable: true,
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+      title: const Text('Jadikan postingan publik?',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      content: Text(promotion ? 'Siapa saja, termasuk bukan anggota FAM, dapat melihat username, produk, harga, foto, dan nomor WhatsApp usaha. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Saya memiliki izin untuk mempublikasikan kontak usaha ini.' : 'Siapa saja dapat melihat username, isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.',
+        style: const TextStyle(fontSize: 13, height: 1.5)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Jadikan publik')),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+          onPressed: () => Navigator.pop(context, true), child: const Text('Jadikan publik')),
       ],
     ),
   ) == true;
@@ -1659,29 +1670,36 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget visibilityPicker(bool isPublic, Future<void> Function(bool)? onChanged) =>
       Align(
         alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final value in [false, true])
-              TextButton.icon(
-                key: ValueKey('post-visibility-$value'),
-                onPressed: onChanged == null || value == isPublic
-                    ? null : () => unawaited(onChanged(value)),
-                icon: Icon(value ? Icons.public : Icons.lock_outline, size: 13),
-                label: Text(value ? 'Publik' : 'Khusus FAM'),
-                style: TextButton.styleFrom(
-                  foregroundColor: colors.onSurfaceVariant,
-                  disabledForegroundColor: value == isPublic ? colors.primary : colors.onSurfaceVariant,
-                  backgroundColor: value == isPublic ? colors.primaryContainer : Colors.transparent,
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                  shape: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final value in [false, true])
+                Semantics(
+                  selected: value == isPublic,
+                  child: TextButton(
+                    key: ValueKey('post-visibility-$value'),
+                    onPressed: onChanged == null ? null : () {
+                      if (value != isPublic) unawaited(onChanged(value));
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: value == isPublic ? colors.primary : colors.onSurfaceVariant,
+                      backgroundColor: value == isPublic ? colors.secondaryContainer : Colors.transparent,
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                      shape: const StadiumBorder(),
+                      side: BorderSide(color: value == isPublic ? Colors.transparent : colors.outlineVariant),
+                    ),
+                    child: Text(value ? 'Publik' : 'Khusus FAM', textAlign: TextAlign.center),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       );
 
