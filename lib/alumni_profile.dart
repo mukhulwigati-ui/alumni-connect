@@ -498,7 +498,7 @@ class FamProfileRoleBadge extends StatelessWidget {
           border: Border.all(color: edge, width: 0.8),
           borderRadius: BorderRadius.circular(compact ? 9 : 11),
           boxShadow: elevated && !compact ? [
-            BoxShadow(color: edge.withOpacity(0.16), blurRadius: 4, offset: const Offset(0, 1)),
+            BoxShadow(color: edge.withValues(alpha: 0.16), blurRadius: 4, offset: const Offset(0, 1)),
           ] : null,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
