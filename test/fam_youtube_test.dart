@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:alumni_connect/fam_youtube.dart';
 
@@ -25,5 +26,13 @@ void main() {
     ]) {
       expect(youtubeVideoId(url), isNull);
     }
+  });
+  testWidgets('thumbnail is requested from the YouTube CDN unless the personal data saver is on', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ'))));
+    expect(find.byType(FamYoutubeThumbnail), findsOneWidget);
+    expect(find.text('Putar YouTube'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ', manual: true))));
+    expect(find.byType(FamYoutubeThumbnail), findsNothing);
+    expect(find.text('Putar YouTube'), findsOneWidget);
   });
 }

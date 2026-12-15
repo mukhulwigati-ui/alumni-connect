@@ -31,6 +31,45 @@ String youtubeCaption(String text) => text.replaceAllMapped(
   (match) => youtubeVideoId(match.group(0)!) != null ? '' : match.group(0)!,
 ).trim();
 
+/// YouTube CDN thumbnail with quality fallback. Served by YouTube, never by FAM storage.
+/// On Flutter Web the HTML <img> fallback avoids CORS failures of the CanvasKit fetch.
+class FamYoutubeThumbnail extends StatefulWidget {
+  const FamYoutubeThumbnail({super.key, required this.videoId, this.width, this.height, this.fallback});
+  final String videoId;
+  final double? width;
+  final double? height;
+  final Widget? fallback;
+  static const qualities = ['hqdefault', 'mqdefault', 'default'];
+  @override
+  State<FamYoutubeThumbnail> createState() => _FamYoutubeThumbnailState();
+}
+
+class _FamYoutubeThumbnailState extends State<FamYoutubeThumbnail> {
+  int quality = 0;
+  @override
+  void didUpdateWidget(covariant FamYoutubeThumbnail old) {
+    super.didUpdateWidget(old);
+    if (old.videoId != widget.videoId) quality = 0;
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (quality >= FamYoutubeThumbnail.qualities.length) return widget.fallback ?? const SizedBox.shrink();
+    return Image.network(
+      'https://i.ytimg.com/vi/${widget.videoId}/${FamYoutubeThumbnail.qualities[quality]}.jpg',
+      key: ValueKey('yt-${widget.videoId}-$quality'),
+      width: widget.width, height: widget.height, fit: BoxFit.cover,
+      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+      gaplessPlayback: true,
+      errorBuilder: (_, __, ___) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => quality++);
+        });
+        return const SizedBox.shrink();
+      },
+    );
+  }
+}
+
 class FamYoutubeDraftPreview extends StatelessWidget {
   const FamYoutubeDraftPreview({super.key, required this.controller, this.manual = false});
   final TextEditingController controller;
@@ -46,9 +85,9 @@ class FamYoutubeDraftPreview extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
           if (!manual)
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(
-              'https://i.ytimg.com/vi/$id/hqdefault.jpg', width: 104, height: 64, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const SizedBox(width: 104, height: 64, child: Icon(Icons.video_library_outlined)),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: FamYoutubeThumbnail(
+              videoId: id, width: 104, height: 64,
+              fallback: const SizedBox(width: 104, height: 64, child: Icon(Icons.video_library_outlined)),
             ))
           else const SizedBox(width: 64, height: 48, child: Icon(Icons.video_library_outlined)),
           const SizedBox(width: 10),
@@ -141,12 +180,7 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
                         }
                       },
                       child: Stack(fit: StackFit.expand, children: [
-                        if (!widget.manual)
-                          Image.network(
-                            'https://i.ytimg.com/vi/${widget.videoId}/hqdefault.jpg',
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                          ),
+                        if (!widget.manual) FamYoutubeThumbnail(videoId: widget.videoId),
                         const ColoredBox(color: Color(0x33000000)),
                         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.play_circle_fill, size: 54, color: colors.onPrimaryContainer),
@@ -154,7 +188,7 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
-                            child: const Text('Putar YouTube', style: TextStyle(color: Colors.white)),
+                            child: const Text('Putar YouTube', style: TextStyle(color: Colors.white, fontSize: 12)),
                           ),
                         ])),
                       ]),

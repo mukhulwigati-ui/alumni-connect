@@ -735,7 +735,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     ? 'Matikan hemat data pribadi'
     : 'Aktifkan hemat data pribadi';
   // Photos load automatically while both the community and media quotas are safe.
-  bool get effectiveDataSaver => dataSaver || quotaMode >= 2 || mediaQuotaMode >= 2;
+  // Photos stay automatic in Normal and Economy (modes 0-2); only Protection (3+) or the
+  // person's own data saver makes them manual. YouTube thumbnails come from YouTube's CDN
+  // and only follow the personal data saver.
+  bool get effectiveDataSaver => dataSaver || quotaMode >= 3 || mediaQuotaMode >= 3;
   DateTime? lastNotificationFetch;
   void schedulePushRefresh() {
     pushDebounce ??= Timer(const Duration(seconds: 3), () {
@@ -2160,7 +2163,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (youtubeCaption(original['body'].toString()).isNotEmpty)
           mentionText(youtubeCaption(original['body'].toString())),
         if (youtubeVideoId(original['body'].toString()) case final String videoId)
-          FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: effectiveDataSaver),
+          FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: dataSaver),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
           PostPhoto(id: original['id'] as String, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       ],
@@ -2302,7 +2305,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty) SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()), style: TextStyle(fontSize: showThread ? 17 : 15, height: 1.4))),
       if (p['is_repost'] != true)
         if (youtubeVideoId(p['body'].toString()) case final String videoId)
-          FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: effectiveDataSaver),
+          FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: dataSaver),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
         PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
@@ -2882,7 +2885,7 @@ update(() { sending = true; error = null; });
                           border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                           disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
-                    FamYoutubeDraftPreview(controller: draft, manual: effectiveDataSaver),
+                    FamYoutubeDraftPreview(controller: draft, manual: dataSaver),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
                     if (sharingAvailable && !legacyBackend)
                       visibilityPicker(publish, !editing ? null : (value) async {
@@ -3440,7 +3443,7 @@ update(() { sending = true; error = null; });
                         if (value && !await confirmPublicSharing()) return;
                         if (mounted && db.auth.currentUser?.id == user.id) setState(() => feedPublic = value);
                       }),
-                    FamYoutubeDraftPreview(controller: post, manual: effectiveDataSaver),
+                    FamYoutubeDraftPreview(controller: post, manual: dataSaver),
                     if (pollOptions != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
