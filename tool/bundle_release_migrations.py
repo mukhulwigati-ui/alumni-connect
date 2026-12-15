@@ -7,7 +7,7 @@ import sys
 
 BASELINE = "202612120009"
 MIGRATIONS = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
-TRANSACTION = re.compile(r"\s*begin;\s*(.*)\s*commit;\s*", re.DOTALL | re.IGNORECASE)
+TRANSACTION = re.compile(r"(?:\s*--[^\n]*\n)*\s*begin;\s*(.*)\s*commit;\s*", re.DOTALL | re.IGNORECASE)
 
 
 def main() -> None:
