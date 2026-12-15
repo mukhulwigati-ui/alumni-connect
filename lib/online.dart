@@ -888,7 +888,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                 db.auth.currentUser?.id != uid || school != sid) {
               return const Center(child: Text('Postingan tidak tersedia.'));
             }
-            return ListView(
+            return LayoutBuilder(
+              builder: (context, constraints) => ListView(
               primary: false,
               padding: EdgeInsets.zero,
               children: [
@@ -907,7 +908,11 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                 feedCard(p, highlightedComment: commentId, commentTarget: commentTarget, replyEditor: replyEditor, mobileReply: mobileReply),
+                // Keep the last reply scrollable toward the top, like a social thread.
+                if (constraints.hasBoundedHeight)
+                  SizedBox(height: constraints.maxHeight * 0.75),
               ],
+              ),
             );
           },
         ),
