@@ -1181,6 +1181,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     feedMetrics.clear();
     moreComments.clear();
     commentCursors.clear();
+    commentSort.clear();
     feedNames.clear();
     feedRoleBadges.clear();
     feedRoleChecked.clear();
@@ -1394,6 +1395,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Set<String> expandedReplies = {};
   final Set<String> moreComments = {};
   final Map<String, Map<String, dynamic>> commentCursors = {};
+  final Map<String, String> commentSort = {};
   static const commentPageSize = 30;
 
   Future<void> loadNames(Iterable<String> ids) async {
@@ -2244,6 +2246,31 @@ class _OnlineHomeState extends State<OnlineHome> {
       final parent = comment['parent_id'] as String?;
       (children[commentIds.contains(parent) ? parent : null] ??= []).add(comment);
     }
+    final sort = commentSort[id] ?? 'newest';
+    final roots = [...?children[null]];
+    if (sort == 'oldest') {
+      roots.sort((a, b) {
+        final time = a['created_at'].toString().compareTo(b['created_at'].toString());
+        return time != 0 ? time : a['id'].toString().compareTo(b['id'].toString());
+      });
+    } else if (sort == 'active') {
+      roots.sort((a, b) {
+        final count = (children[b['id'].toString()]?.length ?? 0)
+            .compareTo(children[a['id'].toString()]?.length ?? 0);
+        if (count != 0) return count;
+        final time = b['created_at'].toString().compareTo(a['created_at'].toString());
+        return time != 0 ? time : b['id'].toString().compareTo(a['id'].toString());
+      });
+    }
+    // Keep replies in chronological order within each conversation.
+    for (final entry in children.entries) {
+      if (entry.key != null) {
+        entry.value.sort((a, b) {
+          final time = a['created_at'].toString().compareTo(b['created_at'].toString());
+          return time != 0 ? time : a['id'].toString().compareTo(b['id'].toString());
+        });
+      }
+    }
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
@@ -2335,6 +2362,36 @@ class _OnlineHomeState extends State<OnlineHome> {
       ),
       Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
       if (showThread) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: PopupMenuButton<String>(
+              tooltip: 'Urutkan komentar yang dimuat',
+              initialValue: sort,
+              onSelected: (value) => updatePostDetail(() => commentSort[id] = value),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'newest', child: Text('Terbaru')),
+                PopupMenuItem(value: 'active', child: Text('Terbanyak balasan')),
+                PopupMenuItem(value: 'oldest', child: Text('Terlama')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(switch (sort) {
+                    'active' => 'Terbanyak balasan',
+                    'oldest' => 'Terlama',
+                    _ => 'Terbaru',
+                  }, style: TextStyle(color: colors.onSurfaceVariant,
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 3),
+                  Icon(Icons.keyboard_arrow_down, size: 16, color: colors.onSurfaceVariant),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        Divider(height: 1, thickness: .6, color: colors.outlineVariant),
         if (!mobileReply) Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: _PostReplyEditor(
@@ -2346,7 +2403,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           ),
         ),
         if (!mobileReply) Divider(height: 1, color: colors.outlineVariant),
-        for (final c in children[null] ?? []) ...[
+        for (final c in roots) ...[
           commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
           Divider(height: 1, color: colors.outlineVariant),
         ],
