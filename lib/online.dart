@@ -356,8 +356,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         openAgenda: () => openBulletin(agenda: true),
         openDirectory: () async { returnToCommunityTab(1); },
       )) : null,
-      // Moderator report actions are not wired until separate server permissions exist.
-      openReports: canAdmin ? reports : null,
+      openReports: reports,
       openRoles: canAdmin ? () async {
         await checkAdmin(sid, uid);
         if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
@@ -4025,7 +4024,7 @@ class _FamReportsPageState extends State<FamReportsPage> {
     if(ok!=true||!mounted||busy)return;
     setState(()=>busy=true);
     try{
-      if(remove){await db.rpc('fam_manage_post',params:{'pid':row['post_id'],'action':'delete'});}
+      if(remove){await db.rpc('fam_remove_reported_post',params:{'sid':widget.sid,'rid':row['id']});}
       else{await db.rpc('fam_resolve_report',params:{'sid':widget.sid,'rid':row['id']});}
       if(mounted)await refresh();
     }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
