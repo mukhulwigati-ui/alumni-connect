@@ -1,10 +1,10 @@
 -- Advisory-only FAM SDK HTTP response-body observations, not provider billing.
 -- One bounded rate-limit row per user; one aggregate row per UTC day.
-create table fam_private.app_egress_reporters (
+create table if not exists fam_private.app_egress_reporters (
   user_id uuid primary key references auth.users(id) on delete cascade,
   last_report_at timestamptz not null
 );
-create table fam_private.app_egress_daily (
+create table if not exists fam_private.app_egress_daily (
   day date primary key,
   uncached_bytes bigint not null check (uncached_bytes >= 0),
   cached_bytes bigint not null check (cached_bytes >= 0),
@@ -17,7 +17,7 @@ alter table fam_private.app_egress_reporters enable row level security;
 alter table fam_private.app_egress_daily enable row level security;
 revoke all on fam_private.app_egress_reporters, fam_private.app_egress_daily from public, anon, authenticated, service_role;
 
-create function fam_private.report_app_egress(sid uuid, uncached bigint, cached bigint, unclassified bigint)
+create or replace function fam_private.report_app_egress(sid uuid, uncached bigint, cached bigint, unclassified bigint)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid();
@@ -61,14 +61,14 @@ $$;
 revoke all on function fam_private.report_app_egress(uuid,bigint,bigint,bigint) from public, anon, authenticated, service_role;
 grant execute on function fam_private.report_app_egress(uuid,bigint,bigint,bigint) to authenticated;
 
-create function public.fam_report_app_egress(sid uuid, uncached bigint, cached bigint, unclassified bigint)
+create or replace function public.fam_report_app_egress(sid uuid, uncached bigint, cached bigint, unclassified bigint)
 returns boolean language sql set search_path = '' as $$
   select fam_private.report_app_egress(sid,uncached,cached,unclassified);
 $$;
 revoke all on function public.fam_report_app_egress(uuid,bigint,bigint,bigint) from public, anon, authenticated, service_role;
 grant execute on function public.fam_report_app_egress(uuid,bigint,bigint,bigint) to authenticated;
 
-create function fam_private.read_app_egress(sid uuid)
+create or replace function fam_private.read_app_egress(sid uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare result jsonb;
 begin

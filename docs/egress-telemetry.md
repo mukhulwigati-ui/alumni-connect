@@ -12,3 +12,5 @@ The free Supabase Management API does not expose the organization billing totals
 
 ## Preflight
 Run the existing Postgres quota tests and Flutter test suite. Apply the migration in staging, verify ACLs and rate limiting in rollback-isolated fixtures; then apply to production before the web release. Open Admin FAM as an administrator and allow an updated approved-member client to report; the first report is due on an existing two-minute active-session timer. Admin display refreshes every five minutes when visible.
+
+Migration history: staging recorded `20261215230625`, production recorded `20261215231118`; the repository filename matches production. The additive migration is replay-safe for the staging version mismatch.
