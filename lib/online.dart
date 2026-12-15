@@ -913,7 +913,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                 feedCard(p, highlightedComment: commentId, commentTarget: commentTarget, replyEditor: replyEditor, mobileReply: mobileReply),
                 // Keep the last reply scrollable toward the top, like a social thread.
                 if (constraints.hasBoundedHeight)
-                  SizedBox(height: constraints.maxHeight * 0.75),
+                  SizedBox(height: constraints.maxHeight * 0.90),
               ],
               ),
             );
@@ -2237,8 +2237,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
-    return Container(child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+    final header = Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
@@ -2257,13 +2256,13 @@ class _OnlineHomeState extends State<OnlineHome> {
         const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
       if (canChangeVisibility(p))
         PopupMenuItem(value: 'visibility', child: Text(p['is_public'] == true ? 'Jadikan khusus anggota' : 'Jadikan publik')),
-      if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]),
+      if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]);
+      // Detail content is laid out independently of the author avatar.
+      final content = <Widget>[
       if (p['is_public'] == true) const Text('Publik', style: TextStyle(fontSize: 12)),
-      if ((showThread ? feedHandles[uid] : null) case final String handle)
-        profileLink(uid, label, Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant))),
       const SizedBox(height:4),
       if (p['is_repost'] == true) Text('Memposting ulang', style: TextStyle(color: colors.onSurfaceVariant)),
-      if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty) SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()), style: const TextStyle(fontSize: 15, height: 1.4))),
+      if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty) SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()), style: TextStyle(fontSize: showThread ? 17 : 15, height: 1.4))),
       if (p['is_repost'] != true)
         if (youtubeVideoId(p['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: effectiveDataSaver),
@@ -2280,10 +2279,11 @@ class _OnlineHomeState extends State<OnlineHome> {
           final time = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true);
           return Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Text('${localizations.formatMediumDate(date)} · $time',
-              style: TextStyle(color: colors.onSurfaceVariant)),
+            child: Text('$time · ${localizations.formatMediumDate(date)} · ${viewCounts[id] ?? p['view_count'] ?? 0} Tayangan',
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
           );
         }),
+      if (showThread) Divider(height: 16, thickness: .6, color: colors.outlineVariant),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         actionIcon(Icons.chat_bubble_outline, '$totalComments', 'Balas postingan', busy ? null : () {
           if (replyEditor == null || mobileReply) {
@@ -2294,18 +2294,39 @@ class _OnlineHomeState extends State<OnlineHome> {
         }),
         if (!legacyBackend) actionIcon(Icons.repeat, null, 'Repost atau kutip', busy ? null : () => sharePost(p)),
         actionIcon(liked?Icons.favorite:Icons.favorite_border, '${metrics?['likes'] ?? 0}', 'Suka', busy || metrics == null || pendingLikes.contains(id) ? null:()=>toggleLike(p), active:liked),
-        if (!legacyBackend) actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
+        if (!legacyBackend && !showThread) actionIcon(Icons.bar_chart, '${viewCounts[id] ?? p['view_count'] ?? 0}', 'Tayangan', null),
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         FamShareButton(
           isPublic: p['is_public'] == true,
           link: sharePostUri(p),
         ),
       ]),
-    ])),])),
+    ];
+    final authorAvatar = profileLink(uid, label, avatar(label, uid: uid, radius: 21));
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+        child: showThread
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [authorAvatar, const SizedBox(width: 10), Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  header,
+                  if (feedHandles[uid] case final String handle)
+                    profileLink(uid, label, Text('@$handle', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant))),
+                ],
+              ))]),
+              const SizedBox(height: 8),
+              ...content,
+            ])
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              authorAvatar, const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [header, ...content])),
+            ]),
+      ),
       Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
       if (showThread) ...[
         if (!mobileReply) Padding(
-          padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: _PostReplyEditor(
             key: replyEditor,
             avatar: replyAvatar(),
@@ -2324,7 +2345,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           child: const Text('Muat komentar berikutnya'),
         ),
       ],
-    ]));
+    ]);
   }
 
   final Map<String, String> avatarUrls = {};
@@ -4456,7 +4477,52 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    if (!widget.composer) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          widget.avatar,
+          const SizedBox(width: 10),
+          Expanded(child: TextField(
+            key: const ValueKey('reply-inline-input'),
+            controller: editor,
+            focusNode: focus,
+            readOnly: sending,
+            minLines: 1,
+            maxLines: 6,
+            maxLength: 4000,
+            style: const TextStyle(fontSize: 17, height: 1.4),
+            onChanged: (_) => setState(() => failed = false),
+            decoration: const InputDecoration(
+              hintText: 'Posting balasan Anda',
+              filled: false, isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
+              border: InputBorder.none, enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none, counterText: '',
+            ),
+          )),
+          if (widget.onMention != null) IconButton(
+            tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email, size: 19),
+            onPressed: sending ? null : () async {
+              await widget.onMention!(editor);
+              if (mounted) setState(() => failed = false);
+            },
+          ),
+          const SizedBox(width: 4),
+          FilledButton(
+            key: const ValueKey('reply-inline-submit'),
+            onPressed: sending || editor.text.trim().isEmpty ? null : submit,
+            style: FilledButton.styleFrom(shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),
+            child: Text(sending ? 'Mengirim…' : 'Balas'),
+          ),
+        ]),
+        if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
+          child: Text('Balasan gagal dikirim. Coba lagi.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      ]);
+    }
+    return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (widget.composer) IconButton(
@@ -4528,6 +4594,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
       ]),
     ],
   );
+  }
 }
 
 class _CommentHoverSurface extends StatefulWidget {
