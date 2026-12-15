@@ -71,15 +71,15 @@ begin
 exception when insufficient_privilege then null;
 end;
 $$;
-do $
+do $$
 begin
   perform fam_private.read_cleanup_health('7612b62c-9db4-46a8-8fb2-77be080e25d1');
   raise exception 'ordinary member can read cleanup health';
 exception when insufficient_privilege then null;
 end;
-$;
+$$;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000004',false);
-do $
+do $$
 begin
   perform public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',1,0,0);
   raise exception 'pending member could write telemetry';
