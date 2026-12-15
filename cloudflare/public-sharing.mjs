@@ -54,9 +54,10 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
   });
 }
 
-function appUrl(id, join = false) {
+function appUrl(id, join = false, status = null) {
   const target = new URL(appSite);
   if (id) target.searchParams.set('post', id);
+  else if (status && /^[0-9]{1,19}$/.test(status)) target.searchParams.set('status', status);
   if (join) target.searchParams.set('join', '1');
   return escape(target.href);
 }
@@ -79,18 +80,18 @@ a:focus-visible{outline:3px solid #965e03;outline-offset:3px}
 </style></head><body><header><a href="${appSite}/">${brand}</a></header><main>${main}</main></body></html>`;
 }
 
-function callToAction(id) {
+function callToAction(id, status = null) {
   return `<aside aria-label="Komunitas alumni FAM"><strong>Terhubung dengan alumni FAM</strong>
 <p>Daftar sebagai anggota FAM untuk berinteraksi di komunitas.</p>
-<div class="links"><a href="${appUrl(id, true)}">Daftar anggota FAM</a>
-<a href="${appUrl(id)}">Masuk untuk membuka postingan</a></div></aside>`;
+<div class="links"><a href="${appUrl(id, true, status)}">Daftar anggota FAM</a>
+<a href="${appUrl(id, false, status)}">Masuk untuk membuka postingan</a></div></aside>`;
 }
 
 function unavailable(request, id, status = 404) {
   const heading = status === 503 ? 'Postingan sementara tidak tersedia' : 'Postingan tidak tersedia untuk umum';
   return reply(request, status, shell(`${heading} · ${brand}`,
     `<meta name="robots" content="${privateRobots}">`,
-    `<article><h1>${heading}</h1></article>${callToAction(id)}`), 'text/html; charset=utf-8',
+    `<article><h1>${heading}</h1></article>${callToAction(id, statusPath.exec(new URL(request.url).pathname)?.[2])}`), 'text/html; charset=utf-8',
     privateRobots, status === 503 ? { 'Retry-After': '60' } : {});
 }
 
