@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/fam_management_center.dart';
+import 'package:alumni_connect/fam_management_center.dart';
 
 void main() {
   test('role parsing rejects unknown and absent values', () {
