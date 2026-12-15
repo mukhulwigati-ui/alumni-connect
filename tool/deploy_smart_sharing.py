@@ -107,6 +107,19 @@ def upload(path, source, config, directory):
         raise RuntimeError("Worker upload was rejected")
 
 
+def preserve_subdomain(path, original):
+    """Restore only the pre-existing workers.dev routing settings."""
+    current = cloud("GET", path + "/subdomain")
+    keys = ("enabled", "previews_enabled")
+    desired = {key: original[key] for key in keys}
+    if any(current.get(key) != desired[key] for key in keys):
+        cloud("POST", path + "/subdomain", desired)
+        verified = cloud("GET", path + "/subdomain")
+        if any(verified.get(key) != desired[key] for key in keys):
+            raise RuntimeError("Worker subdomain settings could not be restored")
+        print("Restored existing workers.dev routing configuration.", flush=True)
+
+
 def check_endpoint(opener, url, status, marker):
     try:
         response = opener.open(f"{url}?check={time.time_ns()}", timeout=8)
@@ -164,6 +177,14 @@ def main():
         raise ValueError("Distribution certificate fingerprint required")
     old_modules = parse_modules(*cloud("GET", path))
     old_settings = metadata(cloud("GET", path + "/settings"))
+    old_subdomain = cloud("GET", path + "/subdomain")
+    if old_subdomain.get("enabled") is not True or not isinstance(old_subdomain.get("previews_enabled"), bool):
+        raise RuntimeError("Existing workers.dev route is disabled or cannot be verified; inspect Cloudflare routing before deployment")
+    # Use the same HTTP client before and after upload to identify pre-existing denial.
+    with build_opener(NoRedirect()).open(MEDIA_HEALTH, timeout=8) as response:
+        health = json.load(response)
+    if health.get("quota_guard") != 2 or health.get("upload_enabled") is not True:
+        raise RuntimeError("Existing Worker health failed before upload")
     print("Existing Worker modules, FCM/R2 bindings and signing fingerprint verified.", flush=True)
     if not args.apply:
         return
@@ -184,6 +205,7 @@ def main():
                 # The provider may accept an upload even if its response times out.
                 uploaded = True
                 upload(path, new_modules, new_settings, directory)
+                preserve_subdomain(path, old_subdomain)
             for _ in range(8):
                 try:
                     if smoke():
@@ -198,6 +220,7 @@ def main():
             if uploaded:
                 try:
                     upload(path, old_modules, old_settings, directory)
+                    preserve_subdomain(path, old_subdomain)
                 except Exception as error:
                     rollback_failures.append(type(error).__name__)
             print("Worker rollback incomplete." if rollback_failures else "Worker rollout reverted.", flush=True)
