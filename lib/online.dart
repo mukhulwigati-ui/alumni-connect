@@ -882,7 +882,9 @@ class _OnlineHomeState extends State<OnlineHome> {
             onPressed: () => Navigator.of(pageContext).pop(),
             icon: const Icon(Icons.arrow_back),
           ),
-          title: const Text('Posting', key: ValueKey('post-detail-heading')),
+          centerTitle: true,
+          title: const Text('Posting', key: ValueKey('post-detail-heading'),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         ),
         body: ListenableBuilder(
           listenable: postDetailChanges,
@@ -1763,7 +1765,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final canReport = !legacyBackend && uid != db.auth.currentUser?.id &&
         c['body'] != '[Komentar dihapus oleh pengelola]';
     return Padding(
-      padding: EdgeInsets.only(left: depth > 0 && depth <= 3 ? 12 : 0),
+      padding: EdgeInsets.zero,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         PostImpression(
           key: ValueKey('comment-$id'),
@@ -1773,12 +1775,18 @@ class _OnlineHomeState extends State<OnlineHome> {
             background: id == highlightedComment ? colors.secondaryContainer : colors.surface,
             hoverColor: colors.onSurface.withValues(alpha: 0.035),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                profileLink(uid, label, avatar(label, radius: 21, uid: uid)),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+              child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 42, child: Column(children: [
+                  profileLink(uid, label, avatar(label, radius: 21, uid: uid)),
+                  if (expandedReplies.contains(id) && replies.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Expanded(child: Container(width: 2, color: colors.outlineVariant)),
+                  ],
+                ])),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                     Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
                       profileLink(uid, label, Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
@@ -1795,7 +1803,10 @@ class _OnlineHomeState extends State<OnlineHome> {
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 160),
                       iconSize: 18,
-                      icon: Icon(Icons.more_horiz, color: colors.onSurfaceVariant),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Icon(Icons.more_horiz, size: 18, color: colors.onSurfaceVariant),
+                      ),
                       onSelected: (_) => reportComment(id),
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'report', child: Text('Laporkan komentar')),
@@ -1812,18 +1823,17 @@ class _OnlineHomeState extends State<OnlineHome> {
                   ]),
                   if (replies.isNotEmpty) TextButton(
                     onPressed: () => updatePostDetail(() => expandedReplies.contains(id) ? expandedReplies.remove(id) : expandedReplies.add(id)),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft,
+                      minimumSize: const Size(0, 30), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                     child: Text(expandedReplies.contains(id) ? 'Sembunyikan balasan' : 'Lihat ${replies.length} balasan'),
                   ),
                 ])),
-              ]),
+              ])),
             ),
           ),
         ),
-        if (expandedReplies.contains(id)) for (final reply in replies) ...[
-          Divider(height: 1, thickness: .6, color: colors.outlineVariant),
+        if (expandedReplies.contains(id)) for (final reply in replies)
           commentRow(p, reply, children, depth: depth + 1, highlightedComment: highlightedComment, commentTarget: commentTarget),
-        ],
       ]),
     );
   }
