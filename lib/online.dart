@@ -1,5 +1,6 @@
 import 'fam_theme.dart';
 import 'fam_management_center.dart';
+import 'fam_role_directory.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -357,6 +358,19 @@ class _OnlineHomeState extends State<OnlineHome> {
       )) : null,
       // Moderator report actions are not wired until separate server permissions exist.
       openReports: canAdmin ? reports : null,
+      openRoles: canAdmin ? () async {
+        await checkAdmin(sid, uid);
+        if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
+        final current = managementRole;
+        if (current != FamManagementRole.admin && current != FamManagementRole.superAdmin) return;
+        await openCommunityPage('Kelola jabatan', (_) => FamRoleDirectory(sid: sid, role: current!));
+      } : null,
+      openAudit: role == FamManagementRole.superAdmin ? () async {
+        await checkAdmin(sid, uid);
+        if (!mounted || school != sid || db.auth.currentUser?.id != uid ||
+            managementRole != FamManagementRole.superAdmin) return;
+        await openCommunityPage('Riwayat audit', (_) => FamRoleAudit(sid: sid));
+      } : null,
     ));
     if (mounted) await run(load);
   }
