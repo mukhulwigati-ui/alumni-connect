@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
 import 'alumni_profile.dart';
@@ -1917,6 +1918,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         profileLink(original['author_id'] as String, feedNames[original['author_id']] ?? 'Alumni',
           Text(feedNames[original['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.w700))),
         mentionText(original['body'].toString()),
+        if (youtubeVideoId(original['body'].toString()) case final String videoId)
+          FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: effectiveDataSaver),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
           PostPhoto(id: original['id'] as String, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       ],
@@ -2032,6 +2035,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       const SizedBox(height:4),
       if (p['is_repost'] == true) Text('Memposting ulang', style: TextStyle(color: colors.onSurfaceVariant)),
       if (p['is_repost'] != true) SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
+      if (p['is_repost'] != true)
+        if (youtubeVideoId(p['body'].toString()) case final String videoId)
+          FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: effectiveDataSaver),
       if (PostPhotoClient.enabled && p['photo_attached'] == true)
         PostPhoto(key: ValueKey(id), id: id, manual: effectiveDataSaver, readToken: () => db.auth.currentSession?.accessToken),
       if (p['body'].toString().startsWith(promotionPrefix)) promotionContact(p['body'].toString()),
