@@ -1,7 +1,12 @@
 name: FAM quota observations
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '13,43 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quota-observations.yml'
+      - 'tool/collect_quota.py'
   workflow_dispatch:
 permissions:
   actions: read
