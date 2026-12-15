@@ -496,7 +496,7 @@ class FamProfileRoleBadge extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: LinearGradient(colors: [start, end], begin: Alignment.topLeft, end: Alignment.bottomRight),
           border: Border.all(color: edge, width: 0.8),
-          borderRadius: BorderRadius.circular(compact ? 4 : 5),
+          borderRadius: BorderRadius.circular(compact ? 9 : 11),
           boxShadow: elevated && !compact ? [
             BoxShadow(color: edge.withOpacity(0.16), blurRadius: 4, offset: const Offset(0, 1)),
           ] : null,
