@@ -1,0 +1,29 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:alumni_connect/fam_youtube.dart';
+
+void main() {
+  test('accepts supported YouTube URLs in post text', () {
+    const id = 'dQw4w9WgXcQ';
+    for (final url in [
+      'https://www.youtube.com/watch?v=$id',
+      'https://youtu.be/$id',
+      'https://youtube.com/shorts/$id',
+      'https://m.youtube.com/live/$id',
+      'https://youtube.com/embed/$id',
+    ]) {
+      expect(youtubeVideoId('Kajian $url.'), id);
+    }
+  });
+  test('rejects arbitrary hosts, credentials and invalid video ids', () {
+    for (final url in [
+      'https://youtube.com.example.invalid/watch?v=dQw4w9WgXcQ',
+      'https://youtube.com@evil.invalid/watch?v=dQw4w9WgXcQ',
+      'https://evil@youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://youtu.be/invalid',
+      'https://youtube.com/playlist?list=dQw4w9WgXcQ',
+      'http://youtu.be/dQw4w9WgXcQ',
+    ]) {
+      expect(youtubeVideoId(url), isNull);
+    }
+  });
+}
