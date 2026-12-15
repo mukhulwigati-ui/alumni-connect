@@ -68,6 +68,7 @@ ThemeData famTheme({Brightness brightness = Brightness.light}) {
       textStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: colors.onSurface),
     ),
     dialogTheme: DialogThemeData(
+      constraints: const BoxConstraints(maxWidth: 480),
       backgroundColor: colors.surface,
       surfaceTintColor: Colors.transparent,
       barrierColor: dark ? Colors.black54 : FamUi.scrim,
