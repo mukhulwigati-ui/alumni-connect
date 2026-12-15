@@ -30,7 +30,12 @@ async function rpc(env, name, parameters, signal) {
     redirect: 'error',
     signal,
   });
-  if (!response.ok) throw new Error('public lookup unavailable');
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null);
+    const code = typeof detail?.code === 'string' && /^(?:PGRST[0-9]{3}|[0-9A-Z]{5})$/.test(detail.code) ? detail.code : 'unknown';
+    console.warn('public_rpc_failed', name, response.status, code);
+    throw new Error('public lookup unavailable');
+  }
   return response.json();
 }
 
