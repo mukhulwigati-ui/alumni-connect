@@ -90,7 +90,13 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   assert.equal(photoReads, 1);
 
   visible = false;
-  assert.equal((await numericRequest()).status, 404);
+  const privateStatusPage = await numericRequest();
+  assert.equal(privateStatusPage.status, 404);
+  assert.match(privateStatusPage.headers.get('X-Robots-Tag'), /noindex/);
+  const privateStatusHtml = await privateStatusPage.text();
+  assert.ok(privateStatusHtml.includes(`?status=${status}`));
+  assert.ok(privateStatusHtml.includes(`?status=${status}&amp;join=1`));
+  assert.doesNotMatch(privateStatusHtml, /og:title|og:image|Jadwal temu alumni|hidden@example\.org/);
   for (const key of [id, privateId]) {
     const response = await request('/post/' + key);
     assert.equal(response.status, 404);
