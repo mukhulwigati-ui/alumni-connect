@@ -1730,6 +1730,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? null : '${replies.length}', 'Balas komentar', busy ? null : () => writeComment(p, parent: id)),
           if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
+          if (!legacyBackend && uid != db.auth.currentUser?.id && c['body'] != '[Komentar dihapus oleh pengelola]')
+            actionIcon(Icons.flag_outlined, null, 'Laporkan komentar', busy ? null : () => reportComment(id)),
         ]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))])))),
@@ -1911,6 +1913,33 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (sid == null) return;
     await openCommunityPage('Profil', (_) => MemberPreferencesPage(sid: sid));
     if (mounted) await run(load);
+  }
+
+  Future<void> reportComment(String cid) async {
+    final viewer = db.auth.currentUser?.id;
+    final sid = school;
+    if (viewer == null || sid == null) return;
+    String reason = '';
+    final result = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, update) => AlertDialog(
+        title: const Text('Laporkan komentar'),
+        content: TextField(maxLength: 500, maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Alasan laporan', helperText: 'Minimal 8 karakter'),
+          onChanged: (value) => update(() => reason = value.trim())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: reason.length < 8 ? null : () => Navigator.pop(ctx, true), child: const Text('Kirim')),
+        ],
+      )));
+    if (result != true || !mounted || db.auth.currentUser?.id != viewer || school != sid) return;
+    try {
+      await db.rpc('fam_report_comment', params: {'cid': cid, 'why': reason});
+      if (mounted && db.auth.currentUser?.id == viewer) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan komentar dikirim.')));
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == viewer) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan tidak dapat dikirim. Coba lagi.')));
+    }
   }
 
   Future<void> reportPost(Map<String,dynamic> p) async {
@@ -4092,36 +4121,87 @@ class FamReportsPage extends StatefulWidget {
   State<FamReportsPage> createState()=>_FamReportsPageState();
 }
 class _FamReportsPageState extends State<FamReportsPage> {
-  List<Map<String,dynamic>> rows=[];
-  bool busy=false;
-  String error='';
+  List<Map<String,dynamic>> rows = [];
+  bool busy = false, comments = false;
+  String error = '';
   @override
-  void initState(){super.initState(); refresh();}
+  void initState() { super.initState(); refresh(); }
+
   Future<void> refresh() async {
-    setState(()=>busy=true);
+    final viewer = db.auth.currentUser?.id;
+    if (viewer == null) return;
+    setState(() { busy = true; error = ''; rows = []; });
     try {
-      final result=await db.rpc('fam_reports_pending',params:{'sid':widget.sid});
-      if(mounted) setState((){rows=(result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();error='';});
-    } catch(_){if(mounted)setState(()=>error='Gagal memuat laporan.');}
-    finally{if(mounted)setState(()=>busy=false);}
+      final result = await db.rpc(comments ? 'fam_pending_comment_reports' : 'fam_reports_pending', params: {'sid': widget.sid});
+      if (mounted && db.auth.currentUser?.id == viewer) setState(() {
+        rows = (result as List).map((v) => Map<String,dynamic>.from(v as Map)).toList();
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'Gagal memuat laporan. Coba muat ulang.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
-  Future<void> resolve(Map<String,dynamic> row,bool remove) async {
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(remove?'Hapus postingan?':'Tutup laporan?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Konfirmasi'))]));
-    if(ok!=true||!mounted||busy)return;
-    setState(()=>busy=true);
-    try{
-      if(remove){await db.rpc('fam_remove_reported_post',params:{'sid':widget.sid,'rid':row['id']});}
-      else{await db.rpc('fam_resolve_report',params:{'sid':widget.sid,'rid':row['id']});}
-      if(mounted)await refresh();
-    }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
+
+  Future<void> resolve(Map<String,dynamic> row, bool remove) async {
+    final viewer = db.auth.currentUser?.id;
+    final isComment = comments;
+    if (viewer == null || busy) return;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(remove ? (isComment ? 'Hapus isi komentar?' : 'Hapus postingan?') : 'Tutup laporan?'),
+      content: Text(remove && isComment ? 'Isi komentar akan diganti, tetapi rangkaian balasan tetap tersedia.' : 'Tindakan ini akan dicatat oleh sistem moderasi.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Konfirmasi')),
+      ],
+    ));
+    if (ok != true || !mounted || busy || comments != isComment || db.auth.currentUser?.id != viewer) return;
+    setState(() => busy = true);
+    try {
+      if (isComment) {
+        await db.rpc('fam_act_comment_report', params: {'sid': widget.sid, 'rid': row['id'], 'decision': remove ? 'remove' : 'resolve'});
+      } else {
+        await db.rpc(remove ? 'fam_remove_reported_post' : 'fam_resolve_report', params: {'sid': widget.sid, 'rid': row['id']});
+      }
+      if (mounted && db.auth.currentUser?.id == viewer) await refresh();
+    } catch (_) {
+      if (mounted) setState(() { busy = false; error = 'Tindakan gagal. Coba lagi.'; });
+    } finally {
+      if (mounted && busy) setState(() => busy = false);
+    }
   }
+
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(primary: true,padding:const EdgeInsets.all(16),children:[
-    if(busy)const LinearProgressIndicator(),
-    if(error.isNotEmpty)Text(error),
-    if(!busy&&error.isEmpty&&rows.isEmpty)const Text('Tidak ada laporan terbuka.'),
-    for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(row['body'].toString()),Text('Alasan: ${row['reason']}'),Wrap(spacing:8,children:[TextButton(onPressed:busy?null:()=>resolve(row,false),child:const Text('Tutup laporan')),OutlinedButton(onPressed:busy?null:()=>resolve(row,true),child:const Text('Hapus postingan'))])]))),
-  ]));
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Laporan konten'), actions: [
+      IconButton(tooltip: 'Muat ulang', onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
+    ]),
+    body: ListView(primary: true, padding: const EdgeInsets.all(16), children: [
+      Wrap(spacing: 8, children: [
+        for (final (value, label) in [(false, 'Postingan'), (true, 'Komentar')])
+          ChoiceChip(label: Text(label), selected: comments == value, onSelected: busy ? null : (_) {
+            if (comments == value) return;
+            setState(() => comments = value);
+            refresh();
+          }),
+      ]),
+      const SizedBox(height: 12),
+      if (busy) const LinearProgressIndicator(),
+      if (error.isNotEmpty) Text(error),
+      if (!busy && error.isEmpty && rows.isEmpty) const Text('Tidak ada laporan terbuka.'),
+      for (final row in rows) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(row['body'].toString()),
+          const SizedBox(height: 8),
+          Text('Alasan: ${row['reason']}'),
+          Wrap(spacing: 8, children: [
+            TextButton(onPressed: busy ? null : () => resolve(row, false), child: const Text('Tutup laporan')),
+            OutlinedButton(onPressed: busy ? null : () => resolve(row, true), child: Text(comments ? 'Hapus isi komentar' : 'Hapus postingan')),
+          ]),
+        ],
+      ))),
+    ]),
+  );
 }
 
 class _DesktopScrollFrame extends StatefulWidget {
