@@ -613,8 +613,14 @@ void main() {
     await navigate('Admin Center');
     expectThreeColumns();
     expect(inContent('Alumni terverifikasi'), findsOneWidget);
-    await tester.ensureVisible(inContent('Moderasi dan laporan'));
-    await tester.tap(inContent('Moderasi dan laporan'));
+    final moderationMenu = inContent('Moderasi dan laporan');
+    final managementScroll = find.descendant(of: content, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(moderationMenu, 200, scrollable: managementScroll);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(moderationMenu);
+    await tester.pumpAndSettle();
+    expect(moderationMenu.hitTestable(), findsOneWidget);
+    await tester.tap(moderationMenu);
     await tester.pumpAndSettle();
     expectThreeColumns();
     expect(inContent('Tidak ada laporan terbuka.'), findsOneWidget);
