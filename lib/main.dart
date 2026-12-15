@@ -1,4 +1,6 @@
 import 'fam_theme.dart';
+import 'fam_egress.dart';
+import 'package:http/http.dart' as http;
 import 'push.dart';
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,8 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://wkcqdolvkggokbpiyelc.supabase.co');
   await Supabase.initialize(
-    url: const String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://wkcqdolvkggokbpiyelc.supabase.co'),
+    url: supabaseUrl,
+    httpClient: FamEgressHttpClient(http.Client(), Uri.parse(supabaseUrl), famEgressMeter),
     anonKey: const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY',
       defaultValue: 'sb_publishable_FK6YYlRkh-B6uuOHnEGgLA_fjpKLbjs'),
   );

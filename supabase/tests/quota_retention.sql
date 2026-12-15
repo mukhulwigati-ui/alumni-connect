@@ -38,6 +38,56 @@ end;
 $$;
 reset role;
 
+-- App response observations are advisory, private, and rate-limited.
+savepoint app_egress;
+select pg_temp.expect(not has_function_privilege('anon','public.fam_report_app_egress(uuid,bigint,bigint,bigint)','execute')
+  and not has_table_privilege('authenticated','fam_private.app_egress_daily','select')
+  and not has_table_privilege('authenticated','fam_private.app_egress_reporters','select'),
+  'raw bandwidth telemetry and reporter state are private');
+set role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
+select pg_temp.expect(public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',1024,256,128),
+  'approved member can report a valid aggregate');
+select pg_temp.expect(not public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',1024,256,128),
+  'repeated reports do not inflate aggregate');
+do $$
+begin
+  perform public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',-1,0,0);
+  raise exception 'negative report accepted';
+exception when invalid_parameter_value then null;
+end;
+$$;
+do $$
+begin
+  perform public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',256000000,256000000,0);
+  raise exception 'oversize report accepted';
+exception when invalid_parameter_value then null;
+end;
+$$;
+do $$
+begin
+  perform fam_private.read_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1');
+  raise exception 'ordinary member can read aggregate';
+exception when insufficient_privilege then null;
+end;
+$$;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000004',false);
+do $$
+begin
+  perform public.fam_report_app_egress('7612b62c-9db4-46a8-8fb2-77be080e25d1',1,0,0);
+  raise exception 'pending member could write telemetry';
+exception when insufficient_privilege then null;
+end;
+$$;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
+select pg_temp.expect((public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'app_egress')
+  @> '{"uncached_bytes":1024,"cached_bytes":256,"unclassified_bytes":128,"reports":1}'::jsonb,
+  'admin can read correct aggregate');
+select pg_temp.expect(public.fam_quota_mode() = 1,
+  'app estimate does not lower unmeasured official egress protection');
+reset role;
+rollback to savepoint app_egress;
+
 update fam_private.quota_metrics set observed_at = now() - interval '1 hour' where metric = 'database_bytes';
 set role authenticated;
 select pg_temp.expect(public.fam_quota_mode() = 4 and (select count(*) from public.posts) = 0,
