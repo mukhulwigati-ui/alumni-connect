@@ -627,7 +627,13 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expectThreeColumns();
+    expect(inContent('Pusat Pengelolaan FAM'), findsOneWidget);
+    final returnedScroll = find.descendant(of: content, matching: find.byType(Scrollable)).first;
+    // The dashboard retains its scroll position when returning from reports.
+    tester.state<ScrollableState>(returnedScroll).position.jumpTo(0);
+    await tester.pumpAndSettle();
     expect(inContent('Ringkasan komunitas'), findsOneWidget);
+    expect(inContent('Alumni terverifikasi'), findsOneWidget);
     await navigate('Beranda');
     expectThreeColumns();
     expect(find.text('Ringkasan komunitas'), findsNothing);
