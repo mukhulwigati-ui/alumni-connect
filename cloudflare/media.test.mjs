@@ -114,6 +114,10 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   const preflight = await request(post, { method: 'OPTIONS', origin: 'https://example.test' });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://example.test');
+  const officialPreflight = await request(post, { method: 'OPTIONS', origin: 'https://famedia.web.id' });
+  assert.equal(officialPreflight.status, 204);
+  assert.equal(officialPreflight.headers.get('access-control-allow-origin'), 'https://famedia.web.id');
+  assert.equal((await request(post, { method: 'OPTIONS', origin: 'https://famedia.web.id.example.test' })).status, 403);
   assert.equal((await request(post, { token: owner, origin: 'https://unknown.test' })).status, 403);
   assert.equal((await request(post, { token: owner, method: 'DELETE' })).status, 405);
   assert.equal((await request(post, { token: owner })).status, 404);

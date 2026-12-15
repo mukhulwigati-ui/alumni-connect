@@ -279,8 +279,8 @@ export async function handleMedia(request, env) {
   }
   if (path !== '/media/health' && !path.startsWith('/media/photos/')) return null;
   const origin = request.headers.get('Origin');
-  const origins = (env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim());
-  if (origin && !origins.includes(origin)) return error(403, 'origin_denied');
+  const origins = new Set(['https://famedia.web.id', ...(env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean)]);
+  if (origin && !origins.has(origin)) return error(403, 'origin_denied');
   const headers = { 'Cache-Control': 'no-store', Vary: 'Origin' };
   if (origin) headers['Access-Control-Allow-Origin'] = origin;
   let response;

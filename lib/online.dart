@@ -460,7 +460,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool sharingAvailable = true;
   bool feedPublic = false;
   String get activePostFields => legacyBackend ? legacyPostFields :
-      (sharingAvailable ? 'is_public,$postFields' : postFields);
+      (sharingAvailable ? 'is_public,status_id,$postFields' : postFields);
   bool smartTimeline = true;
   String? activeTimelineTopic;
   final Set<String> pinnedTimelineTopics = {};
@@ -579,7 +579,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool feedError = false;
   Future<List<Map<String,dynamic>>> feedPage(String id, {Map<String,dynamic>? cursor, bool? legacy, bool? sharing}) async {
     final fields = (legacy ?? legacyBackend) ? legacyPostFields :
-        ((sharing ?? sharingAvailable) ? 'is_public,$postFields' : postFields);
+        ((sharing ?? sharingAvailable) ? 'is_public,status_id,$postFields' : postFields);
     var q = db.from('posts').select(fields).eq('school_id', id);
     if (cursor != null) {
       final time = cursor['created_at'];
@@ -860,27 +860,54 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   static const officialSite = 'https://famedia.web.id';
   static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
+  Uri sharePostUri(Map<String, dynamic> post) {
+    final id = post['id'].toString();
+    if (post['is_public'] != true) return Uri.parse('$officialSite/?post=$id');
+    final handle = feedHandles[post['author_id']?.toString()] ?? '';
+    final status = post['status_id']?.toString() ?? '';
+    if (RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle) &&
+        RegExp(r'^[0-9]{1,19}$').hasMatch(status)) {
+      return Uri.parse('$officialSite/$handle/status/$status');
+    }
+    // Older schemas or temporarily unavailable author metadata retain a working legacy link.
+    return Uri.parse('$publicShareSite/post/$id');
+  }
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
+  String? pendingStatusId;
+  bool resolvingStatusLink = false;
 
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null || uri.scheme != 'https' ||
         !const ['famedia.web.id', 'www.famedia.web.id', 'fam-media-api.mukhulwigati.workers.dev'].contains(uri.host)) return;
-    final String? id = uri.pathSegments.length == 2 && uri.pathSegments.first == 'post'
+    if (uri.pathSegments.length == 3 && uri.pathSegments[1] == 'status' &&
+        RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(uri.pathSegments.first) &&
+        RegExp(r'^[0-9]{1,19}$').hasMatch(uri.pathSegments.last)) {
+      pendingLinkedPost = null;
+      pendingStatusId = uri.pathSegments.last;
+      tryOpenLinkedPost();
+      return;
+    }
+    final String? id = (uri.pathSegments.length == 2 || uri.pathSegments.length == 3) && uri.pathSegments.first == 'post'
         ? uri.pathSegments.last
         : (uri.path.isEmpty || uri.path == '/' ? uri.queryParameters['post'] : null);
     if (id == null) return;
     if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
+    pendingStatusId = null;
     pendingLinkedPost = id.toLowerCase();
     tryOpenLinkedPost();
   }
 
   void tryOpenLinkedPost() {
     final uid = db.auth.currentUser?.id;
-    if (!mounted || pendingLinkedPost == null || busy || uid == null ||
+    if (!mounted || (pendingLinkedPost == null && pendingStatusId == null) || busy || uid == null ||
         loadedUser != uid || school == null || quotaMode >= 4 ||
         !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    if (pendingStatusId != null) {
+      if (!resolvingStatusLink) unawaited(resolveStatusLink(uid));
+      return;
+    }
     final id = pendingLinkedPost!;
     pendingLinkedPost = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -891,6 +918,23 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> resolveStatusLink(String uid) async {
+    final status = pendingStatusId;
+    if (status == null || resolvingStatusLink) return;
+    resolvingStatusLink = true;
+    try {
+      final row = await db.from('posts').select('id').eq('status_id', status).maybeSingle();
+      if (!mounted || db.auth.currentUser?.id != uid || pendingStatusId != status) return;
+      pendingStatusId = null;
+      pendingLinkedPost = row?['id']?.toString();
+    } on PostgrestException {
+      if (mounted && db.auth.currentUser?.id == uid && pendingStatusId == status) pendingStatusId = null;
+    } finally {
+      resolvingStatusLink = false;
+      if (mounted && db.auth.currentUser?.id == uid && pendingStatusId == null) tryOpenLinkedPost();
+    }
   }
 
   Future<void> initializePostLinks() async {
@@ -1087,7 +1131,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         try {
           [d, p] = await pages(false);
         } on PostgrestException catch (error) {
-          if (error.code != '42703' || !error.message.contains('is_public')) rethrow;
+          if (error.code != '42703' || !(error.message.contains('is_public') || error.message.contains('status_id'))) rethrow;
           canShare = false;
           [d, p] = await pages(false);
         }
@@ -1598,14 +1642,13 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   bool canChangeVisibility(Map<String, dynamic> row) =>
       sharingAvailable && !legacyBackend && row['author_id'] == db.auth.currentUser?.id &&
-      row['is_repost'] != true && row['original_post_id'] == null &&
-      !row['body'].toString().startsWith(promotionPrefix);
+      row['is_repost'] != true && row['original_post_id'] == null;
 
-  Future<bool> confirmPublicSharing() async => await showDialog<bool>(
+  Future<bool> confirmPublicSharing({bool promotion = false}) async => await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Jadikan postingan publik?'),
-      content: const Text('Siapa saja dapat melihat isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
+      content: Text(promotion ? 'Siapa saja, termasuk bukan anggota FAM, dapat melihat username, produk, harga, foto, dan nomor WhatsApp usaha. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Saya memiliki izin untuk mempublikasikan kontak usaha ini.' : 'Siapa saja dapat melihat username, isi dan foto postingan. Mesin pencari dan layanan berbagi dapat menyimpan salinannya. Pastikan Anda memiliki izin atas informasi dan foto yang dibagikan.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Jadikan publik')),
@@ -1614,26 +1657,54 @@ class _OnlineHomeState extends State<OnlineHome> {
   ) == true;
 
   Widget visibilityPicker(bool isPublic, Future<void> Function(bool)? onChanged) =>
-      InputDecorator(
-        decoration: const InputDecoration(labelText: 'Visibilitas'),
-        child: DropdownButtonHideUnderline(child: DropdownButton<bool>(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<bool>(
           key: const ValueKey('post-visibility'),
-          value: isPublic,
-          isExpanded: true,
-          isDense: true,
-          items: const [
-            DropdownMenuItem(value: false, child: Text('Khusus Anggota FAM')),
-            DropdownMenuItem(value: true, child: Text('Publik')),
+          enabled: onChanged != null,
+          tooltip: 'Visibilitas postingan',
+          initialValue: isPublic,
+          constraints: const BoxConstraints(minWidth: 190, maxWidth: 240),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (value) {
+            if (value != isPublic && onChanged != null) unawaited(onChanged(value));
+          },
+          itemBuilder: (context) => [
+            for (final value in [false, true])
+              PopupMenuItem<bool>(
+                value: value,
+                height: 40,
+                child: Row(children: [
+                  Icon(value ? Icons.public : Icons.lock_outline, size: 17),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(value ? 'Publik' : 'Khusus Anggota FAM',
+                    style: const TextStyle(fontSize: 13))),
+                  if (value == isPublic) Icon(Icons.check, size: 16, color: colors.primary),
+                ]),
+              ),
           ],
-          onChanged: onChanged == null ? null : (value) => unawaited(onChanged(value == true)),
-        )),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.outlineVariant),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(isPublic ? Icons.public : Icons.lock_outline, size: 15, color: colors.primary),
+              const SizedBox(width: 6),
+              Text(isPublic ? 'Publik' : 'Khusus Anggota FAM',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colors.primary)),
+              Icon(Icons.keyboard_arrow_down, size: 17, color: colors.primary),
+            ]),
+          ),
+        ),
       );
 
   Future<void> changePostVisibility(Map<String, dynamic> row) async {
     final uid = db.auth.currentUser?.id;
     if (!canChangeVisibility(row)) return;
     final publish = row['is_public'] != true;
-    if (publish && !await confirmPublicSharing()) return;
+    if (publish && !await confirmPublicSharing(promotion: row['body'].toString().startsWith(promotionPrefix))) return;
     if (!mounted || db.auth.currentUser?.id != uid) return;
     await run(() async {
       final id = row['id'];
@@ -1982,7 +2053,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         actionIcon(savedIds.contains(id) ? Icons.bookmark : Icons.bookmark_border, null, 'Simpan postingan', busy ? null : () => run(() => toggleSaved(p)), active: savedIds.contains(id)),
         FamShareButton(
           isPublic: p['is_public'] == true,
-          link: Uri.parse(p['is_public'] == true ? '$publicShareSite/post/$id' : '$officialSite/?post=$id'),
+          link: sharePostUri(p),
         ),
       ]),
     ])),])),
@@ -2435,7 +2506,7 @@ update(() { sending = true; error = null; });
                                 }
                                 final attachment = photo;
                                 if (attachment != null) await uploadPostPhoto(savedPostId!, uid, attachment);
-                                if (publish && !promotion) {
+                                if (publish) {
                                   await db.from('posts').update({'is_public': true}).eq('id', savedPostId!).select('id').single();
                                 }
                                 if (ctx.mounted) Navigator.pop(ctx, true);
@@ -2479,16 +2550,16 @@ update(() { sending = true; error = null; });
                           disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
-                    if (!promotion && sharingAvailable && !legacyBackend)
+                    if (sharingAvailable && !legacyBackend)
                       visibilityPicker(publish, !editing ? null : (value) async {
-                        if (value && !await confirmPublicSharing()) return;
-                        if (ctx.mounted) update(() => publish = value);
+                        if (value && !await confirmPublicSharing(promotion: promotion)) return;
+                        if (ctx.mounted) update(() { publish = value; if (promotion) consent = false; });
                       }),
                     if (promotion) ...[
                       TextField(controller: product, enabled: editing, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama produk / jasa')),
                       TextField(controller: price, enabled: editing, maxLength: 40, decoration: const InputDecoration(labelText: 'Harga (contoh Rp75.000)')),
                       TextField(controller: whatsapp, enabled: editing, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp (08… atau +62…)')),
-                      CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: editing ? (v) => update(() => consent = v == true) : null, title: const Text('Saya setuju nomor WhatsApp ini dipublikasikan kepada alumni.')),
+                      CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: editing ? (v) => update(() => consent = v == true) : null, title: Text(publish ? 'Saya mengizinkan nomor WhatsApp usaha ini ditampilkan kepada masyarakat umum, termasuk mesin pencari.' : 'Saya setuju nomor WhatsApp usaha ini ditampilkan kepada anggota FAM.')),
                     ],
                     if (photo != null) ...[
                       const SizedBox(height: 8),
@@ -2582,7 +2653,7 @@ update(() { sending = true; error = null; });
       await route.completed;
       if (queuedText != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         returnToCommunityTab(0);
-        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours, publish && !promotion));
+        unawaited(publishPopupText(uid, sid, queuedText!, queuedOptions, queuedHours, publish));
       }
       if (savedPostId != null && mounted && db.auth.currentUser?.id == uid && school == sid) {
         if (fromFeed) {

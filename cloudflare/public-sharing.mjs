@@ -5,7 +5,8 @@ const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const brand = 'FAMEDIA';
 const logo = appSite + '/images/fam_logo_social_v2.png';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const postPath = new RegExp(`^/post/(${uuid})/?$`, 'i');
+const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
+const statusPath = /^\/([a-z0-9_]{3,30})\/status\/([0-9]{1,19})\/?$/;
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
@@ -42,7 +43,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
       'X-Robots-Tag': robots,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       ...extra,
     },
   });
@@ -93,11 +94,21 @@ function short(value, length) {
   return characters.length <= length ? value : characters.slice(0, length - 1).join('') + '…';
 }
 
+function canonicalPost(post, id) {
+  const handle = post.mention_handle;
+  const status = post.status_id;
+  if (typeof handle === 'string' && /^[a-z0-9_]{3,30}$/.test(handle) &&
+      typeof status === 'string' && /^[0-9]{1,19}$/.test(status)) {
+    return appSite + '/' + handle + '/status/' + status;
+  }
+  return site + '/post/' + id;
+}
+
 function publicPage(request, id, post) {
   const body = post.body.trim();
   const title = short(body.split('\n', 1)[0].trim() || 'Postingan alumni', 85);
   const description = short(body.replace(/\s+/g, ' '), 180);
-  const canonical = site + '/post/' + id;
+  const canonical = canonicalPost(post, id);
   const image = post.photo_attached ? site + '/share-media/' + id : logo;
   const date = new Date(post.created_at);
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
@@ -155,7 +166,9 @@ async function serveImage(request, env, id, signal) {
 
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
-  if (url.origin !== site) return null;
+  if (url.origin !== site && url.origin !== appSite) return null;
+  // Main domain only intercepts public sharing paths; other requests stay with Pages.
+  if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;
   if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
     const fingerprint = String(env.FAM_ANDROID_CERT_SHA256 ?? '').replaceAll(':', '').toUpperCase();
     if (!/^[A-F0-9]{64}$/.test(fingerprint)) return reply(request, 503, null, 'text/plain; charset=utf-8');
@@ -169,12 +182,13 @@ export async function handlePublicSharing(request, env) {
   }
   if (url.pathname === '/robots.txt' && env.FAM_PUBLIC_SHARING === 'true') {
     if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
-    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${site}/sitemap.xml\n`, 'text/plain; charset=utf-8');
+    return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${appSite}/sitemap.xml\n`, 'text/plain; charset=utf-8');
   }
   const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
+  const statusMatch = statusPath.exec(url.pathname);
   const imageId = imagePath.exec(url.pathname)?.[1]?.toLowerCase();
   const sitemap = url.pathname === '/sitemap.xml';
-  if (!postId && !imageId && !sitemap) {
+  if (!postId && !statusMatch && !imageId && !sitemap) {
     if (url.pathname.startsWith('/post/')) return unavailable(request);
     if (url.pathname.startsWith('/share-media/')) return reply(request, 404, null, 'text/plain; charset=utf-8');
     return null;
@@ -183,27 +197,35 @@ export async function handlePublicSharing(request, env) {
     return reply(request, 405, null, 'text/plain; charset=utf-8', privateRobots, { Allow: 'GET, HEAD' });
   }
   if (env.FAM_PUBLIC_SHARING !== 'true') {
-    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
   const signal = AbortSignal.timeout(5000);
   try {
     if (imageId) return await serveImage(request, env, imageId, signal);
     if (sitemap) {
-      const rows = await rpc(env, 'fam_public_sitemap', {}, signal);
+      const rows = await rpc(env, 'fam_public_status_sitemap', {}, signal);
       const links = rows.filter((row) => typeof row.id === 'string' && postPath.test('/post/' + row.id))
-        .map((row) => `<url><loc>${site}/post/${row.id}</loc></url>`).join('');
+        .map((row) => canonicalPost(row, row.id))
+        .filter((link) => link.startsWith(appSite + '/'))
+        .map((link) => `<url><loc>${escape(link)}</loc></url>`).join('');
       return reply(request, 200, '<?xml version="1.0" encoding="UTF-8"?>' +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${links}</urlset>`,
         'application/xml; charset=utf-8', 'noindex');
     }
-    const rows = await rpc(env, 'fam_public_post', { post_id: postId }, signal);
+    const rows = statusMatch
+      ? await rpc(env, 'fam_public_status', { requested_status: statusMatch[2] }, signal)
+      : await rpc(env, 'fam_public_post', { post_id: postId }, signal);
     const post = rows[0];
-    if (!post || post.id !== postId || typeof post.body !== 'string') return unavailable(request, postId);
-    if (url.origin !== site || url.pathname !== '/post/' + postId) {
-      return reply(request, 308, null, 'text/plain; charset=utf-8', 'index, follow', { Location: site + '/post/' + postId });
+    if (!post || typeof post.id !== 'string' || !postPath.test('/post/' + post.id) ||
+        typeof post.body !== 'string' || (postId && post.id !== postId) ||
+        (statusMatch && post.status_id !== statusMatch[2])) return unavailable(request, postId);
+    if (statusMatch && canonicalPost(post, post.id) !== appSite + '/' + statusMatch[1] + '/status/' + statusMatch[2]) {
+      const canonical = canonicalPost(post, post.id);
+      if (!canonical.startsWith(appSite + '/')) return unavailable(request, postId);
+      return reply(request, 302, null, 'text/plain; charset=utf-8', 'noindex', { Location: canonical });
     }
-    return publicPage(request, postId, post);
+    return publicPage(request, post.id, post);
   } catch {
-    return postId ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }

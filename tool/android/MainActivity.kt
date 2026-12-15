@@ -23,7 +23,8 @@ class MainActivity : FlutterActivity() {
     private fun postLink(intent: Intent?): String? {
         val uri = intent?.data ?: return null
         return if (uri.scheme == "https" && uri.host in famLinkHosts &&
-            uri.path?.startsWith("/post/") == true) uri.toString() else null
+            (uri.path?.startsWith("/post/") == true ||
+                uri.path?.matches(Regex("/[a-z0-9_]{3,30}/status/[0-9]{1,19}/?")) == true)) uri.toString() else null
     }
 
     override fun onNewIntent(intent: Intent) {

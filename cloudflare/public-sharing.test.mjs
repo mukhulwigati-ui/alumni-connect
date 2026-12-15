@@ -5,6 +5,9 @@ import { withPhotoMedia } from './media-worker.mjs';
 const id = '30000000-0000-0000-0000-000000000001';
 const privateId = '30000000-0000-0000-0000-000000000002';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
+const appSite = 'https://famedia.web.id';
+const status = '1000000001';
+const handle = 'alumni_test';
 const worker = withPhotoMedia({ fetch: () => new Response('legacy') });
 
 test('public previews expose only the sanitized story, photo and metadata', async (t) => {
@@ -18,12 +21,12 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.equal(options.headers.apikey, 'publishable-key');
     assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.redirect, 'error');
-    if (target.pathname.endsWith('/fam_public_sitemap')) {
-      return Response.json(visible ? [{ id }] : []);
+    if (target.pathname.endsWith('/fam_public_status_sitemap')) {
+      return Response.json(visible ? [{ id, status_id: status, mention_handle: handle }] : []);
     }
-    if (target.pathname.endsWith('/fam_public_post')) {
-      return Response.json(visible && parameters.post_id === id ? [{
-        id, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
+    if (target.pathname.endsWith('/fam_public_post') || target.pathname.endsWith('/fam_public_status')) {
+      return Response.json(visible && (parameters.post_id === id || parameters.requested_status === status) ? [{
+        id, status_id: status, mention_handle: handle, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
         created_at: '2026-12-14T10:00:00Z', photo_attached: true,
         private_member_email: 'hidden@example.org', comments: 'inbox content',
       }] : []);
@@ -56,13 +59,23 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /property="og:title"/);
     assert.match(html, /property="og:description"/);
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
-    assert.ok(html.includes(`rel="canonical" href="${site}/post/${id}"`));
+    assert.ok(html.includes(`rel="canonical" href="${appSite}/${handle}/status/${status}"`));
     assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
     assert.ok(html.includes(`?post=${id}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
     assert.ok(html.includes('\\u003cscript>'));
     assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
   }
+  const numericRequest = (username = handle) => worker.fetch(new Request(appSite + '/' + username + '/status/' + status), env);
+  const numericPage = await numericRequest();
+  assert.equal(numericPage.status, 200);
+  assert.ok((await numericPage.text()).includes(appSite + '/' + handle + '/status/' + status));
+  const changedHandle = await numericRequest('old_handle');
+  assert.equal(changedHandle.status, 302);
+  assert.equal(changedHandle.headers.get('Location'), appSite + '/' + handle + '/status/' + status);
+  const slugPage = await request('/post/acara-script-alert-1-script/' + id);
+  assert.equal(slugPage.status, 200);
+  assert.match(await slugPage.text(), /property="og:image"/);
   const association = await (await request('/.well-known/assetlinks.json')).json();
   assert.equal(association[0].target.package_name, 'id.alumniconnect.alumni_connect');
   assert.equal(association[0].target.sha256_cert_fingerprints[0], Array(32).fill('AB').join(':'));
@@ -70,13 +83,14 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   const sitemap = await request('/sitemap.xml');
   assert.equal(sitemap.status, 200);
   assert.match(sitemap.headers.get('Content-Type'), /application\/xml/);
-  assert.ok((await sitemap.text()).includes(`<loc>${site}/post/${id}</loc>`));
+  assert.ok((await sitemap.text()).includes(`<loc>${appSite}/${handle}/status/${status}</loc>`));
   const image = await request('/share-media/' + id);
   assert.equal(image.status, 200);
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), bytes);
   assert.equal(photoReads, 1);
 
   visible = false;
+  assert.equal((await numericRequest()).status, 404);
   for (const key of [id, privateId]) {
     const response = await request('/post/' + key);
     assert.equal(response.status, 404);
@@ -100,4 +114,23 @@ test('disabled or unavailable backend cannot expose an opted-in story', async (t
   const response = await worker.fetch(req(), { ...env, FAM_PUBLIC_SHARING: 'true' });
   assert.equal(response.status, 503);
   assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
+});
+
+
+test('main domain forwards ordinary website requests to Pages without using RPC or FCM', async (t) => {
+  const paths = ['/', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png', '/.well-known/assetlinks.json'];
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (request) => {
+    assert.ok(request instanceof Request);
+    assert.equal(new URL(request.url).origin, appSite);
+    seen.push(new URL(request.url).pathname + new URL(request.url).search);
+    return new Response('Pages origin', { status: 200 });
+  });
+  const env = { FAM_PUBLIC_SHARING: 'true' };
+  for (const path of paths) {
+    const response = await worker.fetch(new Request(appSite + path), env);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'Pages origin');
+  }
+  assert.deepEqual(seen, paths);
 });
