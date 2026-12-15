@@ -492,20 +492,20 @@ class FamProfileRoleBadge extends StatelessWidget {
       label: 'Jabatan: $label',
       excludeSemantics: true,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 11, vertical: compact ? 3 : 6),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 2 : 3),
         decoration: BoxDecoration(
           gradient: LinearGradient(colors: [start, end], begin: Alignment.topLeft, end: Alignment.bottomRight),
           border: Border.all(color: edge, width: 0.8),
-          borderRadius: BorderRadius.circular(compact ? 5 : 8),
+          borderRadius: BorderRadius.circular(compact ? 4 : 5),
           boxShadow: elevated && !compact ? [
-            BoxShadow(color: edge.withOpacity(0.16), blurRadius: 8, offset: const Offset(0, 2)),
+            BoxShadow(color: edge.withOpacity(0.16), blurRadius: 4, offset: const Offset(0, 1)),
           ] : null,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: compact ? 12 : 17, color: foreground),
-          SizedBox(width: compact ? 4 : 6),
+          Icon(icon, size: compact ? 10 : 12, color: foreground),
+          SizedBox(width: compact ? 3 : 4),
           Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700,
-            fontSize: compact ? 11 : 13, letterSpacing: 0.2))),
+            fontSize: compact ? 10 : 11, letterSpacing: 0.2))),
         ]),
       ),
     );
