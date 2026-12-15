@@ -21,7 +21,7 @@ alter table fam_private.quota_media_override_audit enable row level security;
 revoke all on fam_private.quota_media_override, fam_private.quota_media_override_audit
 from public, anon, authenticated;
 
-create function fam_private.set_media_quota_override(sid uuid, requested_mode integer, reason text)
+create or replace function fam_private.set_media_quota_override(sid uuid, requested_mode integer, reason text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   caller uuid := auth.uid();
