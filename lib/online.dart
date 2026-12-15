@@ -1,6 +1,7 @@
 import 'fam_theme.dart';
 import 'fam_management_center.dart';
 import 'fam_egress.dart';
+import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
@@ -4097,6 +4098,33 @@ class _FamAdminPageState extends State<FamAdminPage> {
     );
   }
 
+  Widget cleanupHealthPanel(Map<String, dynamic> health) {
+    final mode = health['mode'];
+    final candidates = health['candidates'] as num?;
+    final queued = health['queued'] as num?;
+    final verified = DateTime.tryParse('${health['verified_preview_at']}')?.toLocal();
+    final lastBatch = DateTime.tryParse('${health['last_batch_at']}')?.toLocal();
+    final armed = health['auto_enable_after_preview'] == true;
+    final status = switch (mode) {
+      'live' => 'Aktif',
+      'dry-run' when armed => 'Menunggu verifikasi dry-run',
+      'dry-run' => 'Dry-run',
+      'off' => 'Nonaktif',
+      _ => 'Belum tersedia',
+    };
+    return Padding(padding: const EdgeInsets.only(top: 14, bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Retensi foto R2', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(status),
+        if (candidates != null && queued != null)
+          Text('${candidates.toInt()} kandidat · ${queued.toInt()} dalam antrean'),
+        if (mode == 'dry-run' && candidates == 0)
+          const Text('Belum ada postingan yang memenuhi syarat retensi. Tidak ada penghapusan.'),
+        if (verified != null) Text('Dry-run terverifikasi: ${verified.toString().substring(0, 16)}'),
+        if (lastBatch != null) Text('Batch terakhir: ${lastBatch.toString().substring(0, 16)} · ${health['last_outcome'] ?? 'Menunggu hasil'}'),
+      ]));
+  }
+
   Widget quotaPanel() {
     final metrics = quotaStats['metrics'] as List?;
     final mode = (quotaStats['mode'] as num?)?.toInt();
@@ -4129,6 +4157,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
           ],
           if (quotaStats['app_egress'] case final Map<String, dynamic> egress)
             appEgressPanel(egress),
+          if (quotaStats['cleanup_health'] case final Map<String, dynamic> health)
+            cleanupHealthPanel(health),
           if (metrics == null)
             const Text('Rincian kuota belum tersedia.')
           else
@@ -4156,6 +4186,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
     final reset = DateTime.tryParse('${item['reset_at']}');
     final checked = DateTime.tryParse('${item['checked_at']}')?.toLocal();
     final ratio = used != null && limit != null ? used / limit : null;
+    final forecast = FamQuotaForecast.fromMetric(item, DateTime.now());
     final label = switch (id) {
       'database_bytes' => 'Database Supabase',
       'storage_bytes' => 'Storage Supabase',
@@ -4207,6 +4238,14 @@ class _FamAdminPageState extends State<FamAdminPage> {
           else if (item['cadence'] == 'capacity') 'Kapasitas tersimpan'
           else 'Waktu reset belum tersedia',
         ].join(' · ')),
+        if (forecast != null) ...[
+          Text('Prediksi akhir siklus: ${amount(forecast.projected.round())} · ${(forecast.ratio * 100).toStringAsFixed(1)}% dari batas'),
+          if (forecast.exhaustion case final DateTime exhaustion)
+            Text('Perkiraan mencapai batas: ${date(exhaustion.toLocal())}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (forecast.ratio >= .75)
+            const Text('Peringatan dini: laju terukur berpotensi mendekati batas. Tinjau penggunaan.'),
+          const Text('Prakiraan linear, bukan tagihan atau jaminan.'),
+        ],
         if ((mode ?? 0) >= 3)
           const Text('Mendekati batas operasional. Periksa potensi biaya di dashboard penyedia.'),
       ]),

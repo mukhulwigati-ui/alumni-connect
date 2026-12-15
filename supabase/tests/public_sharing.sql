@@ -6,6 +6,13 @@ begin
   raise notice 'PASS: %', label;
 end;
 $$;
+update public.memberships set mention_handle='fixtureaudit' where
+ school_id='7612b62c-9db4-46a8-8fb2-77be080e25d1' and user_id='20000000-0000-0000-0000-000000000001';
+select set_config('test.status',(select status_id::text from public.posts where id='30000000-0000-0000-0000-000000000001'),true);
+select pg_temp.verify(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.prosecdef and p.proname in
+  ('fam_public_post','fam_public_sitemap','fam_public_status','fam_public_status_sitemap','fam_reserve_public_photo')),
+  'exposed Smart Sharing RPCs use invoker rights');
 select fam_private.save_quota_metric('database_bytes', 1, now(), now() + interval '1 day', 'provider');
 select fam_private.save_quota_metric('worker_requests', 1, now(), now() + interval '1 day', 'provider');
 select fam_private.save_quota_metric('r2_storage_bytes', 1, now(), null, 'provider');
@@ -23,6 +30,7 @@ select pg_temp.verify(not has_table_privilege('anon', 'public.posts', 'SELECT')
 set local role anon;
 select pg_temp.verify(not exists(select 1 from public.fam_public_sitemap()),
   'legacy posts are private by default');
+select pg_temp.verify(not exists(select 1 from public.fam_public_status(current_setting('test.status'))), 'numeric lookup respects default privacy');
 reset role;
 
 set local role authenticated;
@@ -39,6 +47,10 @@ select pg_temp.verify((select to_jsonb(p) ?& array['id','body','created_at','pho
   and not to_jsonb(p) ?| array['author_id','school_id','membership','comments','poll_options']
   from public.fam_public_post('30000000-0000-0000-0000-000000000001') p), 'public RPC only returns the permitted fields');
 select pg_temp.verify((select count(*) from public.fam_public_sitemap())=1, 'sitemap contains only the opted-in post');
+select pg_temp.verify((select mention_handle from public.fam_public_status(current_setting('test.status')))='fixtureaudit',
+  'numeric lookup retains public route and handle');
+select pg_temp.verify((select count(*) from public.fam_public_status_sitemap())=1, 'numeric sitemap contains only opted-in post');
+select pg_temp.verify(not exists(select 1 from public.fam_public_status('9223372036854775808')), 'overflow-safe numeric lookup');
 select pg_temp.verify(not public.fam_reserve_public_photo('30000000-0000-0000-0000-000000000001',
   extract(epoch from now())::bigint, repeat('0',64)), 'anonymous cannot reserve media without a Worker signature');
 reset role;
@@ -59,6 +71,7 @@ set local role anon;
 select pg_temp.verify(not exists(select 1 from public.fam_public_sitemap()), 'revoking membership removes posts from sitemap');
 select pg_temp.verify(not exists(select 1 from public.fam_public_post('30000000-0000-0000-0000-000000000001')),
   'revoked membership closes the public detail projection');
+select pg_temp.verify(not exists(select 1 from public.fam_public_status(current_setting('test.status'))), 'revoked member cannot be found by numeric status');
 reset role;
 with stamp as (select floor(extract(epoch from now()))::bigint n)
 select pg_temp.verify(not public.fam_reserve_public_photo('30000000-0000-0000-0000-000000000001',
