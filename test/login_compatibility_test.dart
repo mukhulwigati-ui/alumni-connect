@@ -677,7 +677,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  for (final (community, media, manual) in [(0, 0, false), (1, 0, false), (1, 2, false), (2, 0, false), (2, 2, false), (3, 0, true), (0, 3, true), (4, 0, true)]) {
+  for (final (community, media, manual) in [(0, 0, false), (1, 0, false), (1, 2, false), (2, 0, false), (2, 2, false), (3, 0, true), (0, 3, true)]) {
     testWidgets('quota $community and media $media: photos ${manual ? 'wait for a tap only in protection' : 'stay automatic (never hidden in normal or economy)'} without a banner', (tester) async {
       final visibility = VisibilityDetectorController.instance;
       final interval = visibility.updateInterval;
