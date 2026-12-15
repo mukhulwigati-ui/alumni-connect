@@ -2317,12 +2317,18 @@ class _OnlineHomeState extends State<OnlineHome> {
       if ((showThread ? DateTime.tryParse(p['created_at'].toString()) : null) case final DateTime postedAt)
         Builder(builder: (context) {
           final date = postedAt.toLocal();
-          final localizations = MaterialLocalizations.of(context);
-          final time = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true);
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+          String two(int n) => n.toString().padLeft(2, '0');
+          final views = ((viewCounts[id] ?? p['view_count'] ?? 0) as num).toInt().toString()
+              .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+          final muted = TextStyle(color: colors.onSurfaceVariant, fontSize: 14);
           return Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text('$time · ${localizations.formatMediumDate(date)} · ${viewCounts[id] ?? p['view_count'] ?? 0} Tayangan',
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
+            padding: const EdgeInsets.only(top: 12),
+            child: Text.rich(TextSpan(style: muted, children: [
+              TextSpan(text: '${two(date.hour)}.${two(date.minute)} · ${date.day} ${months[date.month - 1]} ${date.year} · '),
+              TextSpan(text: views, style: TextStyle(color: colors.onSurface, fontWeight: FontWeight.w700)),
+              const TextSpan(text: ' Tayangan'),
+            ])),
           );
         }),
       if (showThread) Divider(height: 16, thickness: .6, color: colors.outlineVariant),
