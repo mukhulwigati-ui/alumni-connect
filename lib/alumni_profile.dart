@@ -501,12 +501,29 @@ class FamProfileRoleBadge extends StatelessWidget {
             BoxShadow(color: edge.withValues(alpha: 0.16), blurRadius: 4, offset: const Offset(0, 1)),
           ] : null,
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: compact ? 10 : 12, color: foreground),
-          SizedBox(width: compact ? 3 : 4),
-          Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700,
-            fontSize: compact ? 10 : 11, letterSpacing: 0.2))),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (!compact) ...[
+              Icon(icon, size: 12, color: foreground),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: foreground,
+                  fontWeight: FontWeight.w700,
+                  fontSize: compact ? 10 : 11,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
