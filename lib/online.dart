@@ -1917,7 +1917,8 @@ class _OnlineHomeState extends State<OnlineHome> {
       children: [
         profileLink(original['author_id'] as String, feedNames[original['author_id']] ?? 'Alumni',
           Text(feedNames[original['author_id']] ?? 'Alumni', style: const TextStyle(fontWeight: FontWeight.w700))),
-        mentionText(original['body'].toString()),
+        if (youtubeCaption(original['body'].toString()).isNotEmpty)
+          mentionText(youtubeCaption(original['body'].toString())),
         if (youtubeVideoId(original['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: effectiveDataSaver),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
@@ -2034,7 +2035,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         profileLink(uid, label, Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant))),
       const SizedBox(height:4),
       if (p['is_repost'] == true) Text('Memposting ulang', style: TextStyle(color: colors.onSurfaceVariant)),
-      if (p['is_repost'] != true) SizedBox(width: double.infinity, child: mentionText(p['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4))),
+      if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty) SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()), style: const TextStyle(fontSize: 15, height: 1.4))),
       if (p['is_repost'] != true)
         if (youtubeVideoId(p['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: effectiveDataSaver),
@@ -2565,6 +2566,7 @@ update(() { sending = true; error = null; });
                           border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                           disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
                     ]),
+                    FamYoutubeDraftPreview(controller: draft, manual: effectiveDataSaver),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
                     if (sharingAvailable && !legacyBackend)
                       visibilityPicker(publish, !editing ? null : (value) async {
@@ -3119,6 +3121,7 @@ update(() { sending = true; error = null; });
                         if (value && !await confirmPublicSharing()) return;
                         if (mounted && db.auth.currentUser?.id == user.id) setState(() => feedPublic = value);
                       }),
+                    FamYoutubeDraftPreview(controller: post, manual: effectiveDataSaver),
                     if (pollOptions != null)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
