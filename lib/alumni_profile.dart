@@ -257,7 +257,7 @@ class AlumniProfileHeader extends StatelessWidget {
                     Text(profile['bio'].toString()),
                     const SizedBox(height: 10),
                   ],
-                  Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
+                  FamProfileRoleBadge(role: profile['verified_management_role']),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(email!),
@@ -470,4 +470,29 @@ class _DefaultProfileBanner extends StatelessWidget {
     errorBuilder: (context, error, stack) =>
       const ColoredBox(color: Color(0xFF124C39)),
   );
+}
+
+class FamProfileRoleBadge extends StatelessWidget {
+  const FamProfileRoleBadge({super.key, this.role});
+  final Object? role;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, background, foreground, icon) = switch (role) {
+      'super_admin' => ('Super Admin', const Color(0xFFFFEDBE), const Color(0xFF654700), Icons.verified_user_outlined),
+      'admin' => ('Admin FAM', const Color(0xFFDAEFE2), const Color(0xFF164D30), Icons.admin_panel_settings_outlined),
+      'moderator' => ('Moderator', const Color(0xFFDDECFB), const Color(0xFF174D82), Icons.shield_outlined),
+      _ => ('Anggota FAM', Theme.of(context).colorScheme.secondaryContainer,
+        Theme.of(context).colorScheme.onSecondaryContainer, Icons.person_outline),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(6)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 16, color: foreground),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700, fontSize: 13))),
+      ]),
+    );
+  }
 }
