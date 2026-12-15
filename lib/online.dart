@@ -203,8 +203,18 @@ class _OnlineHomeState extends State<OnlineHome> {
         final profile = await db.from('memberships').select(fields)
             .eq('school_id', sid).eq('user_id', target).eq('status', 'approved').maybeSingle();
         if (profile == null || !mounted || db.auth.currentUser?.id != viewer) return null;
+        final verifiedProfile = Map<String,dynamic>.from(profile);
+        try {
+          final result = await db.rpc('fam_profile_management_badge', params: {'sid': sid, 'target_id': target});
+          if (FamManagementRole.fromServer(result) != null) {
+            verifiedProfile['verified_management_role'] = result;
+          }
+        } catch (_) {
+          // Badge unavailable: never display an unverified elevated role.
+        }
+        if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return null;
         await loadAvatars([target]);
-        return mounted && db.auth.currentUser?.id == viewer ? profile : null;
+        return mounted && db.auth.currentUser?.id == viewer && school == sid ? verifiedProfile : null;
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       banner: profileBanner(target, viewer),
@@ -3349,7 +3359,15 @@ update(() { sending = true; error = null; });
               ],
               if (approved && tab == 2) ...[
                 AlumniProfileHeader(
-                  profile: membership!,
+                  profile: {
+                    ...membership!,
+                    'verified_management_role': switch (managementRole) {
+                      FamManagementRole.superAdmin => 'super_admin',
+                      FamManagementRole.admin => 'admin',
+                      FamManagementRole.moderator => 'moderator',
+                      null => null,
+                    },
+                  },
                   avatar: avatar(membership['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id),
                   email: user.email,
                   editable: true,
