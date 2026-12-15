@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import 'fam_youtube_player_stub.dart'
     if (dart.library.html) 'fam_youtube_player_web.dart';
 
@@ -25,6 +26,47 @@ String? youtubeVideoId(String text) {
   return null;
 }
 
+String youtubeCaption(String text) => text.replaceAllMapped(
+  RegExp(r'https://[^\s<>"\x27]+', caseSensitive: false),
+  (match) => youtubeVideoId(match.group(0)!) != null ? '' : match.group(0)!,
+).trim();
+
+class FamYoutubeDraftPreview extends StatelessWidget {
+  const FamYoutubeDraftPreview({super.key, required this.controller, this.manual = false});
+  final TextEditingController controller;
+  final bool manual;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: controller,
+    builder: (context, value, _) {
+      final id = youtubeVideoId(value.text);
+      if (id == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          if (!manual)
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(
+              'https://i.ytimg.com/vi/$id/hqdefault.jpg', width: 104, height: 64, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const SizedBox(width: 104, height: 64, child: Icon(Icons.video_library_outlined)),
+            ))
+          else const SizedBox(width: 64, height: 48, child: Icon(Icons.video_library_outlined)),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Video YouTube akan disematkan', style: TextStyle(fontSize: 12))),
+          IconButton(
+            tooltip: 'Hapus tautan video',
+            onPressed: () {
+              final caption = youtubeCaption(controller.text);
+              controller.value = TextEditingValue(text: caption, selection: TextSelection.collapsed(offset: caption.length));
+            },
+            icon: const Icon(Icons.close, size: 18),
+          ),
+        ]),
+      );
+    },
+  );
+}
+
 class FamYoutubeAttachment extends StatefulWidget {
   const FamYoutubeAttachment({super.key, required this.videoId, this.manual = false});
   final String videoId;
@@ -36,11 +78,27 @@ class FamYoutubeAttachment extends StatefulWidget {
 
 class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
   bool active = false;
+  static _FamYoutubeAttachmentState? playing;
+  final Object visibilityKey = Object();
+
+  void stop() {
+    if (identical(playing, this)) playing = null;
+    if (mounted && active) setState(() => active = false);
+  }
+
+  @override
+  void dispose() {
+    if (identical(playing, this)) playing = null;
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant FamYoutubeAttachment oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoId != widget.videoId || (!oldWidget.manual && widget.manual)) active = false;
+    if (oldWidget.videoId != widget.videoId || (!oldWidget.manual && widget.manual)) {
+      if (identical(playing, this)) playing = null;
+      active = false;
+    }
   }
 
   Future<void> openYoutube() async {
@@ -58,7 +116,10 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Padding(
+    return VisibilityDetector(
+      key: ObjectKey(visibilityKey),
+      onVisibilityChanged: (info) { if (info.visibleFraction == 0) stop(); },
+      child: Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ClipRRect(
@@ -72,6 +133,8 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
                     child: InkWell(
                       onTap: () {
                         if (inlineYoutubeAvailable) {
+                          if (!identical(playing, this)) playing?.stop();
+                          playing = this;
                           setState(() => active = true);
                         } else {
                           openYoutube();
@@ -100,10 +163,10 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
           ),
         ),
         Wrap(spacing: 8, children: [
-          TextButton.icon(onPressed: openYoutube, icon: const Icon(Icons.open_in_new, size: 14), label: const Text('Buka di YouTube')),
-          if (active) TextButton(onPressed: () => setState(() => active = false), child: const Text('Tutup video')),
+          TextButton.icon(onPressed: openYoutube, style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 11), minimumSize: const Size(0, 28), padding: const EdgeInsets.symmetric(horizontal: 8)), icon: const Icon(Icons.open_in_new, size: 12), label: const Text('Buka di YouTube')),
+          if (active) TextButton(onPressed: stop, style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 11), minimumSize: const Size(0, 28), padding: const EdgeInsets.symmetric(horizontal: 8)), child: const Text('Tutup video')),
         ]),
       ]),
-    );
+    ));
   }
 }
