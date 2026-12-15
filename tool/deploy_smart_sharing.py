@@ -120,6 +120,13 @@ def preserve_subdomain(path, original):
         print("Restored existing workers.dev routing configuration.", flush=True)
 
 
+def smoke_opener():
+    # Match the already successful production curl preflight's HTTP identity.
+    opener = build_opener(NoRedirect())
+    opener.addheaders = [("User-Agent", "curl/8.0.1"), ("Accept", "*/*")]
+    return opener
+
+
 def check_endpoint(opener, url, status, marker):
     try:
         response = opener.open(f"{url}?check={time.time_ns()}", timeout=8)
@@ -142,7 +149,7 @@ def smoke():
         ("Android association", ORIGIN + "/.well-known/assetlinks.json", 200, b"id.alumniconnect.alumni_connect"),
         ("private post", ORIGIN + "/post/00000000-0000-0000-0000-000000000000", 404, b"noindex"),
     )
-    opener = build_opener(NoRedirect())
+    opener = smoke_opener()
     failed = []
     for name, url, status, marker in checks:
         try:
@@ -181,7 +188,7 @@ def main():
     if old_subdomain.get("enabled") is not True or not isinstance(old_subdomain.get("previews_enabled"), bool):
         raise RuntimeError("Existing workers.dev route is disabled or cannot be verified; inspect Cloudflare routing before deployment")
     # Use the same HTTP client before and after upload to identify pre-existing denial.
-    with build_opener(NoRedirect()).open(MEDIA_HEALTH, timeout=8) as response:
+    with smoke_opener().open(MEDIA_HEALTH, timeout=8) as response:
         health = json.load(response)
     if health.get("quota_guard") != 2 or health.get("upload_enabled") is not True:
         raise RuntimeError("Existing Worker health failed before upload")
