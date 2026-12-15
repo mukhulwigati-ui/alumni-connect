@@ -349,6 +349,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
     await openCommunityPage(role.title, (_) => FamManagementCenter(
       role: role,
+      loadSummary: () async {
+        if (db.auth.currentUser?.id != uid || school != sid) throw StateError('Session changed');
+        final result = await db.rpc('fam_management_summary', params: {'sid': sid});
+        if (db.auth.currentUser?.id != uid || school != sid) throw StateError('Session changed');
+        return Map<String,dynamic>.from(result as Map);
+      },
       openAdministration: canAdmin ? () => openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
         sid: sid,
         openReports: reports,
