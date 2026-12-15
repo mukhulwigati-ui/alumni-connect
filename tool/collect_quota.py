@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import re
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -63,11 +65,25 @@ def request(url, *, token=None, body=None, headers=None):
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    with http.open(Request(url, data=data, headers=headers), timeout=20) as response:
-        raw = response.read(4_000_001)
-        if len(raw) > 4_000_000:
-            raise ValueError("Provider response exceeded the response limit")
-        return json.loads(raw) if raw else None
+    # Retry transient provider failures only. Never retry signed ingest POSTs:
+    # an ambiguous response could otherwise repeat a successful write.
+    retryable = not url.endswith("/rest/v1/rpc/fam_ingest_quota")
+    for attempt in range(3 if retryable else 1):
+        try:
+            with http.open(Request(url, data=data, headers=headers), timeout=20) as response:
+                raw = response.read(4_000_001)
+                if len(raw) > 4_000_000:
+                    raise ValueError("Provider response exceeded the response limit")
+                return json.loads(raw) if raw else None
+        except HTTPError as error:
+            if not retryable or attempt == 2 or error.code not in (408, 429, 500, 502, 503, 504):
+                raise
+            error.close()
+        except (URLError, TimeoutError):
+            if not retryable or attempt == 2:
+                raise
+        print("Transient observation request failure; retrying.", flush=True)
+        time.sleep(2 ** (attempt + 1))
 
 
 def count(value):
