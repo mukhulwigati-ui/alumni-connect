@@ -27,7 +27,9 @@ async function rpc(env, name, parameters, signal) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(parameters),
-    redirect: 'error',
+    // Older Workers compatibility dates reject redirect:'error' before sending fetch.
+    // Manual redirect handling never follows a redirect; !response.ok rejects all 3xx.
+    redirect: 'manual',
     signal,
   });
   if (!response.ok) {
