@@ -110,11 +110,27 @@ class PostPhotoClient {
       _photoUri(id),
       headers: {'Authorization': 'Bearer $token'},
     ).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200 || !isSupportedPhoto(response.bodyBytes)) {
-      throw const FormatException('Foto tidak tersedia');
+    if (response.statusCode != 200) {
+      throw PostPhotoReadException(response.statusCode);
+    }
+    if (!isSupportedPhoto(response.bodyBytes)) {
+      throw const FormatException('Format atau ukuran foto tidak didukung');
     }
     return response.bodyBytes;
   }
+}
+
+class PostPhotoReadException implements Exception {
+  const PostPhotoReadException(this.status);
+  final int status;
+  String get message => switch (status) {
+    401 => 'Sesi tidak valid. Masuk kembali.',
+    403 => 'Akses foto ditolak.',
+    404 => 'Foto tidak tersedia.',
+    429 => 'Permintaan foto terlalu banyak. Coba nanti.',
+    503 => 'Layanan foto dibatasi atau tidak tersedia. Coba nanti.',
+    _ => 'Foto gagal dimuat (HTTP $status). Coba lagi.',
+  };
 }
 
 class PostPhotoDraft {
@@ -187,7 +203,9 @@ class _PostPhotoState extends State<PostPhoto> {
         return TextButton.icon(
           onPressed: () => setState(() => photo = load()),
           icon: const Icon(Icons.refresh),
-          label: const Text('Foto gagal dimuat. Coba lagi'),
+          label: Text(snapshot.error is PostPhotoReadException
+              ? (snapshot.error as PostPhotoReadException).message
+              : 'Foto gagal dimuat. Coba lagi'),
         );
       }
       if (!snapshot.hasData) {
