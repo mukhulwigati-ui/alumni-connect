@@ -857,7 +857,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final targetContext = commentTarget.currentContext;
         if (targetContext != null && targetContext.mounted) {
-          unawaited(Scrollable.ensureVisible(targetContext, alignment: .15));
+          unawaited(Scrollable.ensureVisible(
+            targetContext,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ));
         }
       });
     }
