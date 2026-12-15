@@ -115,7 +115,11 @@ def check_endpoint(opener, url, status, marker):
     with response:
         # Cloudflare can prepend a managed robots policy before the origin's
         # sitemap directive. Permit a bounded read large enough for both.
-        return response.status == status and marker in response.read(16 * 1024)
+        body = response.read(16 * 1024)
+        matched = response.status == status and marker in body
+        if not matched:
+            print(f"Smoke {url}: HTTP {response.status}, expected {status}, marker present={marker in body}", flush=True)
+        return matched
 
 
 def smoke():
@@ -131,14 +135,16 @@ def smoke():
         try:
             if not check_endpoint(opener, url, status, marker):
                 failed.append(name)
-        except OSError:
+        except OSError as error:
+            print(f"Smoke {name}: {type(error).__name__}", flush=True)
             failed.append(name)
     try:
         with opener.open(MEDIA_HEALTH, timeout=8) as response:
             health = json.load(response)
         if health.get("quota_guard") != 2 or health.get("upload_enabled") is not True:
             failed.append("private media")
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        print(f"Smoke private media: {type(error).__name__}, HTTP {getattr(error, 'code', 'n/a')}", flush=True)
         failed.append("private media")
     if failed:
         print("Worker smoke checks pending: " + ", ".join(failed), flush=True)
@@ -162,7 +168,7 @@ def main():
     if not args.apply:
         return
     new_modules = dict(old_modules)
-    for module in ("media-worker.mjs", NEW_MODULE):
+    for module in ("media-worker.mjs", "media.mjs", NEW_MODULE):
         new_modules[module] = (Path("cloudflare") / module).read_bytes()
     new_settings = {**old_settings, "bindings": [
         *[item for item in old_settings["bindings"] if item["name"] not in
