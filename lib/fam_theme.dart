@@ -67,6 +67,15 @@ ThemeData famTheme({Brightness brightness = Brightness.light}) {
       shape: RoundedRectangleBorder(borderRadius: FamUi.panelRadius, side: panelSide),
       textStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: colors.onSurface),
     ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      width: 340,
+      elevation: 3,
+      backgroundColor: dark ? const Color(0xFF284337) : const Color(0xFF183F33),
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      insetPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    ),
     dialogTheme: DialogThemeData(
       constraints: const BoxConstraints(maxWidth: 480),
       backgroundColor: colors.surface,
