@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'fam_management_center.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -108,12 +109,27 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> rankedFeedPosts = [];
   String? loadedUser;
   bool isAdmin = false;
+  FamManagementRole? managementRole;
   Future<void> checkAdmin(String? sid, String uid) async {
-    bool allowed = false;
+    FamManagementRole? role;
     if (sid != null) {
-      try { allowed = await db.rpc('fam_is_admin',params:{'sid':sid}) == true; } catch (_) {}
+      try {
+        role = FamManagementRole.fromServer(await db.rpc('fam_management_role', params: {'sid': sid}));
+      } on PostgrestException catch (e) {
+        // Compatibility only while the new RPC has not been deployed.
+        if (e.code == 'PGRST202') {
+          try {
+            if (await db.rpc('fam_is_admin', params: {'sid': sid}) == true) role = FamManagementRole.admin;
+          } catch (_) {}
+        }
+      } catch (_) {}
     }
-    if (mounted && db.auth.currentUser?.id == uid && school == sid) setState(() => isAdmin = allowed);
+    if (mounted && db.auth.currentUser?.id == uid && school == sid) {
+      setState(() {
+        managementRole = role;
+        isAdmin = role == FamManagementRole.admin || role == FamManagementRole.superAdmin;
+      });
+    }
   }
 
   static const desktopBreakpoint = 1050.0;
@@ -322,13 +338,25 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> openAdmin() async {
     final sid = school;
-    if (!isAdmin || sid == null) return;
-    await openCommunityPage('Admin FAM', (_) => FamAdminPage(
-      sid: sid,
-      openReports: () => openCommunityPage('Admin FAM', (_) => FamReportsPage(sid: sid)),
-      openAnnouncements: () => openBulletin(),
-      openAgenda: () => openBulletin(agenda: true),
-      openDirectory: () async { returnToCommunityTab(1); },
+    final uid = db.auth.currentUser?.id;
+    if (sid == null || uid == null) return;
+    await checkAdmin(sid, uid);
+    if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
+    final role = managementRole;
+    if (role == null) return;
+    final canAdmin = role != FamManagementRole.moderator;
+    Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
+    await openCommunityPage(role.title, (_) => FamManagementCenter(
+      role: role,
+      openAdministration: canAdmin ? () => openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
+        sid: sid,
+        openReports: reports,
+        openAnnouncements: () => openBulletin(),
+        openAgenda: () => openBulletin(agenda: true),
+        openDirectory: () async { returnToCommunityTab(1); },
+      )) : null,
+      // Moderator report actions are not wired until separate server permissions exist.
+      openReports: canAdmin ? reports : null,
     ));
     if (mounted) await run(load);
   }
@@ -1104,6 +1132,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     school = null;
     loadedUser = null;
     isAdmin = false;
+    managementRole = null;
     tab = 0;
     password.clear();
     showPassword = false;
@@ -1150,7 +1179,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     }
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
+    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; managementRole = null; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
       if (!sharingAvailable) feedPublic = false;
       showPassword = false; password.clear(); });
     if (approved) await restoreTimelineTopics(uid);
@@ -2777,7 +2806,7 @@ update(() { sending = true; error = null; });
                           const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman FAM')),
                           const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
                         ],
-                        if (isAdmin) const PopupMenuItem(value: 'admin', child: Text('Admin FAM')),
+                        if (managementRole != null) PopupMenuItem(value: 'admin', child: Text(managementRole!.title)),
                       ],
                       child: const ListTile(
                         contentPadding: EdgeInsets.symmetric(horizontal: 12),
@@ -3075,7 +3104,7 @@ update(() { sending = true; error = null; });
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
-              if (approved && isAdmin) const PopupMenuItem(value: 'admin', child: ListTile(leading: Icon(Icons.admin_panel_settings_outlined), title: Text('Admin FAM'))),
+              if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
               const PopupMenuDivider(),
               PopupMenuItem(value: 'logout', enabled: !busy, child: const ListTile(leading: Icon(Icons.logout), title: Text('Keluar'))),
             ],
