@@ -107,6 +107,41 @@ def upload(path, source, config, directory):
         raise RuntimeError("Worker upload was rejected")
 
 
+def verify_public_rpc(settings):
+    """Check the actual live public binding through the Data API before upload."""
+    bindings = {item["name"]: item for item in settings["bindings"]}
+    url = bindings.get("SUPABASE_URL", {}).get("text", "").rstrip("/")
+    key = bindings.get("SUPABASE_PUBLISHABLE_KEY", {}).get("text", "")
+    if url != "https://wkcqdolvkggokbpiyelc.supabase.co":
+        raise RuntimeError("Production Supabase URL binding is not the expected project")
+    if not key:
+        print("Public API key binding is not readable; live RPC probe deferred to Worker smoke checks.", flush=True)
+        return
+    # Never print credentials, returned posts, or backend error messages.
+    for name, payload in (
+        ("fam_public_status_sitemap", {}),
+        ("fam_public_post", {"post_id": "00000000-0000-0000-0000-000000000000"}),
+    ):
+        request = Request(url + "/rest/v1/rpc/" + name,
+                          data=json.dumps(payload).encode(), method="POST",
+                          headers={"apikey": key, "Content-Type": "application/json"})
+        try:
+            with smoke_opener().open(request, timeout=15) as response:
+                rows = json.load(response)
+        except HTTPError as error:
+            try:
+                detail = json.loads(error.read(4096))
+                code = str(detail.get("code", "unknown"))
+            except (ValueError, AttributeError):
+                code = "unknown"
+            if not re.fullmatch(r"PGRST[0-9]{3}|[A-Z0-9]{5}", code):
+                code = "unknown"
+            raise RuntimeError(f"Production RPC {name}: HTTP {error.code}, code {code}") from None
+        if not isinstance(rows, list) or (name == "fam_public_post" and rows):
+            raise RuntimeError(f"Unexpected production RPC result: {name}")
+        print(f"Production RPC {name}: verified", flush=True)
+
+
 def preserve_subdomain(path, original):
     """Restore only the pre-existing workers.dev routing settings."""
     current = cloud("GET", path + "/subdomain")
@@ -183,7 +218,8 @@ def main():
     if not re.fullmatch(r"[A-F0-9]{64}", fingerprint):
         raise ValueError("Distribution certificate fingerprint required")
     old_modules = parse_modules(*cloud("GET", path))
-    old_settings = metadata(cloud("GET", path + "/settings"))
+    live_settings = cloud("GET", path + "/settings")
+    old_settings = metadata(live_settings)
     old_subdomain = cloud("GET", path + "/subdomain")
     if old_subdomain.get("enabled") is not True or not isinstance(old_subdomain.get("previews_enabled"), bool):
         raise RuntimeError("Existing workers.dev route is disabled or cannot be verified; inspect Cloudflare routing before deployment")
@@ -195,6 +231,7 @@ def main():
     print("Existing Worker modules, FCM/R2 bindings and signing fingerprint verified.", flush=True)
     if not args.apply:
         return
+    verify_public_rpc(live_settings)
     new_modules = dict(old_modules)
     for module in ("media-worker.mjs", "media.mjs", NEW_MODULE):
         new_modules[module] = (Path("cloudflare") / module).read_bytes()
