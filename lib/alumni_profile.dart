@@ -257,7 +257,7 @@ class AlumniProfileHeader extends StatelessWidget {
                     Text(profile['bio'].toString()),
                     const SizedBox(height: 10),
                   ],
-                  Text('Anggota FAM', style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
+                  FamProfileRoleBadge(role: profile['verified_management_role']),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(email!),
@@ -470,4 +470,44 @@ class _DefaultProfileBanner extends StatelessWidget {
     errorBuilder: (context, error, stack) =>
       const ColoredBox(color: Color(0xFF124C39)),
   );
+}
+
+class FamProfileRoleBadge extends StatelessWidget {
+  const FamProfileRoleBadge({super.key, this.role, this.compact = false});
+  final Object? role;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final (label, start, end, edge, foreground, icon) = switch (role) {
+      'super_admin' => ('Super Admin', const Color(0xFF362604), const Color(0xFF765016), const Color(0xFFDDBB64), const Color(0xFFFFE6A3), Icons.verified_user_outlined),
+      'admin' => ('Admin FAM', const Color(0xFF073F32), const Color(0xFF136B50), const Color(0xFF69CBA4), const Color(0xFFE0FFF1), Icons.admin_panel_settings_outlined),
+      'moderator' => ('Moderator', const Color(0xFF153353), const Color(0xFF245D92), const Color(0xFF8DC7F5), const Color(0xFFE7F4FF), Icons.shield_outlined),
+      _ => ('Anggota FAM', colors.secondaryContainer, colors.secondaryContainer, colors.outlineVariant, colors.onSecondaryContainer, Icons.person_outline),
+    };
+    final elevated = role == 'super_admin' || role == 'admin' || role == 'moderator';
+    if (compact && !elevated) return const SizedBox.shrink();
+    return Semantics(
+      label: 'Jabatan: $label',
+      excludeSemantics: true,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 2 : 3),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [start, end], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          border: Border.all(color: edge, width: 0.8),
+          borderRadius: BorderRadius.circular(compact ? 9 : 11),
+          boxShadow: elevated && !compact ? [
+            BoxShadow(color: edge.withValues(alpha: 0.16), blurRadius: 4, offset: const Offset(0, 1)),
+          ] : null,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: compact ? 10 : 12, color: foreground),
+          SizedBox(width: compact ? 3 : 4),
+          Flexible(child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w700,
+            fontSize: compact ? 10 : 11, letterSpacing: 0.2))),
+        ]),
+      ),
+    );
+  }
 }

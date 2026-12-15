@@ -172,6 +172,10 @@ void main() {
             return json(communityQuota);
           case '/rest/v1/rpc/fam_media_quota_mode':
             return json(mediaQuota);
+          case '/rest/v1/rpc/fam_management_role':
+            return modern ? json('admin') : http.Response('null', 200, headers: {'content-type': 'application/json'}, request: request);
+          case '/rest/v1/rpc/fam_management_summary':
+            return json({'approved': 2, 'pending': 0, 'posts_7d': 1, 'open_reports': 0, 'my_resolved_7d': 0});
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
           case '/rest/v1/rpc/fam_quota_dashboard':
@@ -494,10 +498,14 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('admin media override requires a reason and refreshes the media controls', (tester) async {
+  testWidgets('super admin media override requires a reason and refreshes the media controls', (tester) async {
     mediaOverride = null;
     addTearDown(() => mediaOverride = null);
     await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId)));
+    await tester.pumpAndSettle();
+    expect(find.text('Atur pembatasan media'), findsNothing);
+    expect(find.text('Hanya Super Admin yang dapat mengubah pembatasan media.'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId, canEditQuota: true)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Atur pembatasan media'));
     await tester.pumpAndSettle();
@@ -602,20 +610,33 @@ void main() {
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(1280, 900);
     await tester.pumpAndSettle();
-    await navigate('Admin FAM');
+    await navigate('Admin Center');
     expectThreeColumns();
     expect(inContent('Alumni terverifikasi'), findsOneWidget);
-    await tester.tap(inContent('Laporan konten'));
+    final moderationMenu = inContent('Moderasi dan laporan');
+    final managementScroll = find.descendant(of: content, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(moderationMenu, 200, scrollable: managementScroll);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(moderationMenu);
+    await tester.pumpAndSettle();
+    expect(moderationMenu.hitTestable(), findsOneWidget);
+    await tester.tap(moderationMenu);
     await tester.pumpAndSettle();
     expectThreeColumns();
     expect(inContent('Tidak ada laporan terbuka.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expectThreeColumns();
-    expect(inContent('Statistik komunitas'), findsOneWidget);
+    expect(inContent('Pusat Pengelolaan FAM'), findsOneWidget);
+    final returnedScroll = find.descendant(of: content, matching: find.byType(Scrollable)).first;
+    // The dashboard retains its scroll position when returning from reports.
+    tester.state<ScrollableState>(returnedScroll).position.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(inContent('Ringkasan komunitas'), findsOneWidget);
+    expect(inContent('Alumni terverifikasi'), findsOneWidget);
     await navigate('Beranda');
     expectThreeColumns();
-    expect(find.text('Statistik komunitas'), findsNothing);
+    expect(find.text('Ringkasan komunitas'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

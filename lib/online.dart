@@ -1,4 +1,6 @@
 import 'fam_theme.dart';
+import 'fam_management_center.dart';
+import 'fam_role_directory.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -76,7 +78,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final rows = await directoryPage(id, append ? directory.length : 0);
     if (!mounted || school != id || db.auth.currentUser?.id != uid) return;
     setState(() { directory = append ? [...directory, ...rows] : rows; moreDirectory = rows.length == pageSize; });
-    await loadAvatars(rows.map((v) => v['user_id'].toString()));
+    final ids = rows.map((v) => v['user_id'].toString()).toList();
+    await Future.wait<void>([loadAvatars(ids), loadFeedRoleBadges(ids, id, uid)]);
   }
   List<Map<String, dynamic>> directory = [];
   String? school;
@@ -108,12 +111,27 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> rankedFeedPosts = [];
   String? loadedUser;
   bool isAdmin = false;
+  FamManagementRole? managementRole;
   Future<void> checkAdmin(String? sid, String uid) async {
-    bool allowed = false;
+    FamManagementRole? role;
     if (sid != null) {
-      try { allowed = await db.rpc('fam_is_admin',params:{'sid':sid}) == true; } catch (_) {}
+      try {
+        role = FamManagementRole.fromServer(await db.rpc('fam_management_role', params: {'sid': sid}));
+      } on PostgrestException catch (e) {
+        // Compatibility only while the new RPC has not been deployed.
+        if (e.code == 'PGRST202') {
+          try {
+            if (await db.rpc('fam_is_admin', params: {'sid': sid}) == true) role = FamManagementRole.admin;
+          } catch (_) {}
+        }
+      } catch (_) {}
     }
-    if (mounted && db.auth.currentUser?.id == uid && school == sid) setState(() => isAdmin = allowed);
+    if (mounted && db.auth.currentUser?.id == uid && school == sid) {
+      setState(() {
+        managementRole = role;
+        isAdmin = role == FamManagementRole.admin || role == FamManagementRole.superAdmin;
+      });
+    }
   }
 
   static const desktopBreakpoint = 1050.0;
@@ -186,8 +204,18 @@ class _OnlineHomeState extends State<OnlineHome> {
         final profile = await db.from('memberships').select(fields)
             .eq('school_id', sid).eq('user_id', target).eq('status', 'approved').maybeSingle();
         if (profile == null || !mounted || db.auth.currentUser?.id != viewer) return null;
+        final verifiedProfile = Map<String,dynamic>.from(profile);
+        try {
+          final result = await db.rpc('fam_profile_management_badge', params: {'sid': sid, 'target_id': target});
+          if (FamManagementRole.fromServer(result) != null) {
+            verifiedProfile['verified_management_role'] = result;
+          }
+        } catch (_) {
+          // Badge unavailable: never display an unverified elevated role.
+        }
+        if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return null;
         await loadAvatars([target]);
-        return mounted && db.auth.currentUser?.id == viewer ? profile : null;
+        return mounted && db.auth.currentUser?.id == viewer && school == sid ? verifiedProfile : null;
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       banner: profileBanner(target, viewer),
@@ -322,13 +350,44 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Future<void> openAdmin() async {
     final sid = school;
-    if (!isAdmin || sid == null) return;
-    await openCommunityPage('Admin FAM', (_) => FamAdminPage(
-      sid: sid,
-      openReports: () => openCommunityPage('Admin FAM', (_) => FamReportsPage(sid: sid)),
-      openAnnouncements: () => openBulletin(),
-      openAgenda: () => openBulletin(agenda: true),
-      openDirectory: () async { returnToCommunityTab(1); },
+    final uid = db.auth.currentUser?.id;
+    if (sid == null || uid == null) return;
+    await checkAdmin(sid, uid);
+    if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
+    final role = managementRole;
+    if (role == null) return;
+    final canAdmin = role != FamManagementRole.moderator;
+    Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
+    await openCommunityPage(role.title, (_) => FamManagementCenter(
+      role: role,
+      loadSummary: () async {
+        if (db.auth.currentUser?.id != uid || school != sid) throw StateError('Session changed');
+        final result = await db.rpc('fam_management_summary', params: {'sid': sid});
+        if (db.auth.currentUser?.id != uid || school != sid) throw StateError('Session changed');
+        return Map<String,dynamic>.from(result as Map);
+      },
+      openAdministration: canAdmin ? () => openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
+        sid: sid,
+        canEditQuota: role == FamManagementRole.superAdmin,
+        openReports: reports,
+        openAnnouncements: () => openBulletin(),
+        openAgenda: () => openBulletin(agenda: true),
+        openDirectory: () async { returnToCommunityTab(1); },
+      )) : null,
+      openReports: reports,
+      openRoles: canAdmin ? () async {
+        await checkAdmin(sid, uid);
+        if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
+        final current = managementRole;
+        if (current != FamManagementRole.admin && current != FamManagementRole.superAdmin) return;
+        await openCommunityPage('Kelola jabatan', (_) => FamRoleDirectory(sid: sid, role: current!));
+      } : null,
+      openAudit: role == FamManagementRole.superAdmin ? () async {
+        await checkAdmin(sid, uid);
+        if (!mounted || school != sid || db.auth.currentUser?.id != uid ||
+            managementRole != FamManagementRole.superAdmin) return;
+        await openCommunityPage('Riwayat audit', (_) => FamRoleAudit(sid: sid));
+      } : null,
     ));
     if (mounted) await run(load);
   }
@@ -1073,6 +1132,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     moreComments.clear();
     commentCursors.clear();
     feedNames.clear();
+    feedRoleBadges.clear();
+    feedRoleChecked.clear();
+    feedRoleLoading.clear();
     feedHandles.clear();
     savedIds.clear();
     savedPosts = [];
@@ -1104,6 +1166,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     school = null;
     loadedUser = null;
     isAdmin = false;
+    managementRole = null;
     tab = 0;
     password.clear();
     showPassword = false;
@@ -1150,7 +1213,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     }
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
+    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; managementRole = null; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
       if (!sharingAvailable) feedPublic = false;
       showPassword = false; password.clear(); });
     if (approved) await restoreTimelineTopics(uid);
@@ -1184,6 +1247,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       quietly('initial-feed-interactions', () => loadInteractions(p)),
       if (!useLegacy) loadTrending(),
       loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
+      if (next != null) loadFeedRoleBadges(d.map((row) => row['user_id'] as String).toList(), next, uid),
     ]);
     if (mounted && db.auth.currentUser?.id == uid && identical(posts, p)) {
       setState(() => rankedFeedPosts = rankFamTimeline(p, feedMetrics, now: DateTime.now()));
@@ -1272,6 +1336,9 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Map<String, List<Map<String, dynamic>>> feedComments = {};
   final Map<String, Map<String, dynamic>> feedMetrics = {};
   final Map<String, String> feedNames = {};
+  final Map<String, String> feedRoleBadges = {};
+  final Map<String, DateTime> feedRoleChecked = {};
+  final Set<String> feedRoleLoading = {};
   final Map<String, String> feedHandles = {};
   final Set<String> expanded = {};
   final Set<String> expandedReplies = {};
@@ -1297,8 +1364,51 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (handle != null && handle.isNotEmpty) feedHandles[author] = handle;
       }
     });
-    await loadAvatars(authors);
+    await Future.wait<void>([loadAvatars(authors), loadFeedRoleBadges(authors, sid, uid)]);
   }
+
+  Future<void> loadFeedRoleBadges(List<String> authors, String sid, String viewer) async {
+    if (legacyBackend || !mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+    final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
+    final pending = authors.where((id) =>
+      (feedRoleChecked[id]?.isAfter(cutoff) != true) && !feedRoleLoading.contains(id)).toList();
+    if (pending.isEmpty) return;
+    feedRoleLoading.addAll(pending);
+    try {
+      for (var start = 0; start < pending.length; start += 100) {
+        if (!mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+        final batch = pending.skip(start).take(100).toList();
+        final response = await db.rpc('fam_feed_management_badges', params: {'sid': sid, 'target_ids': batch});
+        if (!mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+        final roles = <String,String>{};
+        for (final row in response as List) {
+          final id = row['user_id'].toString();
+          final role = row['management_role'];
+          if (batch.contains(id) && FamManagementRole.fromServer(role) != null) roles[id] = role as String;
+        }
+        setState(() {
+          for (final id in batch) {
+            feedRoleBadges.remove(id);
+            feedRoleChecked[id] = DateTime.now();
+          }
+          feedRoleBadges.addAll(roles);
+        });
+      }
+    } catch (_) {
+      if (mounted && school == sid && db.auth.currentUser?.id == viewer) {
+        setState(() {
+          for (final id in pending) {
+            feedRoleBadges.remove(id);
+            feedRoleChecked[id] = DateTime.now();
+          }
+        });
+      }
+    } finally {
+      if (school == sid && db.auth.currentUser?.id == viewer) feedRoleLoading.removeAll(pending);
+    }
+  }
+
+  Widget feedRoleBadge(String uid) => FamProfileRoleBadge(role: feedRoleBadges[uid], compact: true);
 
   Future<void> loadMetrics(List<Map<String, dynamic>> rows) async {
     final uid = db.auth.currentUser?.id;
@@ -1612,6 +1722,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
           profileLink(uid, label, Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid),
           if (feedHandles[uid] case final handle?) Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant)),
           Text('· ${relativeTime(c['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
         ]),
@@ -1619,6 +1730,8 @@ class _OnlineHomeState extends State<OnlineHome> {
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? null : '${replies.length}', 'Balas komentar', busy ? null : () => writeComment(p, parent: id)),
           if (commentViewCounts.containsKey(id)) actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
+          if (!legacyBackend && uid != db.auth.currentUser?.id && c['body'] != '[Komentar dihapus oleh pengelola]')
+            actionIcon(Icons.flag_outlined, null, 'Laporkan komentar', busy ? null : () => reportComment(id)),
         ]),
         if(replies.isNotEmpty) TextButton(onPressed:()=>updatePostDetail(()=>expandedReplies.contains(id)?expandedReplies.remove(id):expandedReplies.add(id)),child:Text(expandedReplies.contains(id)?'Sembunyikan balasan':'Lihat ${replies.length} balasan')),
       ]))])))),
@@ -1800,6 +1913,33 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (sid == null) return;
     await openCommunityPage('Profil', (_) => MemberPreferencesPage(sid: sid));
     if (mounted) await run(load);
+  }
+
+  Future<void> reportComment(String cid) async {
+    final viewer = db.auth.currentUser?.id;
+    final sid = school;
+    if (viewer == null || sid == null) return;
+    String reason = '';
+    final result = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, update) => AlertDialog(
+        title: const Text('Laporkan komentar'),
+        content: TextField(maxLength: 500, maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Alasan laporan', helperText: 'Minimal 8 karakter'),
+          onChanged: (value) => update(() => reason = value.trim())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: reason.length < 8 ? null : () => Navigator.pop(ctx, true), child: const Text('Kirim')),
+        ],
+      )));
+    if (result != true || !mounted || db.auth.currentUser?.id != viewer || school != sid) return;
+    try {
+      await db.rpc('fam_report_comment', params: {'cid': cid, 'why': reason});
+      if (mounted && db.auth.currentUser?.id == viewer) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan komentar dikirim.')));
+    } catch (_) {
+      if (mounted && db.auth.currentUser?.id == viewer) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan tidak dapat dikirim. Coba lagi.')));
+    }
   }
 
   Future<void> reportPost(Map<String,dynamic> p) async {
@@ -2010,7 +2150,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
     return Container(child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+      Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
@@ -2777,7 +2917,7 @@ update(() { sending = true; error = null; });
                           const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman FAM')),
                           const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
                         ],
-                        if (isAdmin) const PopupMenuItem(value: 'admin', child: Text('Admin FAM')),
+                        if (managementRole != null) PopupMenuItem(value: 'admin', child: Text(managementRole!.title)),
                       ],
                       child: const ListTile(
                         contentPadding: EdgeInsets.symmetric(horizontal: 12),
@@ -2878,7 +3018,10 @@ update(() { sending = true; error = null; });
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString(), radius: 18),
-                            title: Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            title: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              if (feedRoleBadges.containsKey(d['user_id'].toString())) feedRoleBadge(d['user_id'].toString()),
+                            ]),
                             subtitle: Text(d['city']?.toString() ?? 'Anggota FAM'),
                             onTap: () => openAlumniProfile(d['user_id'] as String),
                           ),
@@ -3075,7 +3218,7 @@ update(() { sending = true; error = null; });
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
-              if (approved && isAdmin) const PopupMenuItem(value: 'admin', child: ListTile(leading: Icon(Icons.admin_panel_settings_outlined), title: Text('Admin FAM'))),
+              if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
               const PopupMenuDivider(),
               PopupMenuItem(value: 'logout', enabled: !busy, child: const ListTile(leading: Icon(Icons.logout), title: Text('Keluar'))),
             ],
@@ -3263,7 +3406,10 @@ update(() { sending = true; error = null; });
                   ListTile(
                     onTap: () => openAlumniProfile(d['user_id'] as String),
                     leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()),
-                    title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    title: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              if (feedRoleBadges.containsKey(d['user_id'].toString())) feedRoleBadge(d['user_id'].toString()),
+                            ]),
                     trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
                       enabled: !busy,
                       onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
@@ -3301,7 +3447,15 @@ update(() { sending = true; error = null; });
               ],
               if (approved && tab == 2) ...[
                 AlumniProfileHeader(
-                  profile: membership!,
+                  profile: {
+                    ...membership!,
+                    'verified_management_role': switch (managementRole) {
+                      FamManagementRole.superAdmin => 'super_admin',
+                      FamManagementRole.admin => 'admin',
+                      FamManagementRole.moderator => 'moderator',
+                      null => null,
+                    },
+                  },
                   avatar: avatar(membership['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id),
                   email: user.email,
                   editable: true,
@@ -3625,10 +3779,11 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 
 class FamAdminPage extends StatefulWidget {
   const FamAdminPage({super.key, required this.sid, required this.openReports,
-    required this.openAnnouncements, required this.openAgenda, required this.openDirectory}) : quotaOnly = false;
-  const FamAdminPage.quotaOnly({super.key, required this.sid})
+    required this.openAnnouncements, required this.openAgenda, required this.openDirectory, this.canEditQuota = false}) : quotaOnly = false;
+  const FamAdminPage.quotaOnly({super.key, required this.sid, this.canEditQuota = false})
     : quotaOnly = true, openReports = null, openAnnouncements = null, openAgenda = null, openDirectory = null;
   final bool quotaOnly;
+  final bool canEditQuota;
   final String sid;
   final Future<void> Function()? openReports, openAnnouncements, openAgenda, openDirectory;
   @override
@@ -3647,6 +3802,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
   bool savingMediaOverride = false;
 
   Future<void> editMediaOverride(int current) async {
+    if (!widget.canEditQuota) return;
     var mode = current;
     var reason = '';
     final result = await showDialog<(int, String)>(
@@ -3732,7 +3888,8 @@ class _FamAdminPageState extends State<FamAdminPage> {
           if (quotaStats['media_override'] case final Map<String, dynamic> control) ...[
             if (control['expires_at'] case final String expiry)
               Text('Pembatasan media berakhir ${DateTime.parse(expiry).toLocal().toString().substring(0, 16)}'),
-            OutlinedButton(
+            if (!widget.canEditQuota) const Text('Hanya Super Admin yang dapat mengubah pembatasan media.'),
+            if (widget.canEditQuota) OutlinedButton(
               onPressed: savingMediaOverride ? null : () => editMediaOverride((control['mode'] as num).toInt()),
               child: const Text('Atur pembatasan media'),
             ),
@@ -3964,36 +4121,87 @@ class FamReportsPage extends StatefulWidget {
   State<FamReportsPage> createState()=>_FamReportsPageState();
 }
 class _FamReportsPageState extends State<FamReportsPage> {
-  List<Map<String,dynamic>> rows=[];
-  bool busy=false;
-  String error='';
+  List<Map<String,dynamic>> rows = [];
+  bool busy = false, comments = false;
+  String error = '';
   @override
-  void initState(){super.initState(); refresh();}
+  void initState() { super.initState(); refresh(); }
+
   Future<void> refresh() async {
-    setState(()=>busy=true);
+    final viewer = db.auth.currentUser?.id;
+    if (viewer == null) return;
+    setState(() { busy = true; error = ''; rows = []; });
     try {
-      final result=await db.rpc('fam_reports_pending',params:{'sid':widget.sid});
-      if(mounted) setState((){rows=(result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();error='';});
-    } catch(_){if(mounted)setState(()=>error='Gagal memuat laporan.');}
-    finally{if(mounted)setState(()=>busy=false);}
+      final result = await db.rpc(comments ? 'fam_pending_comment_reports' : 'fam_reports_pending', params: {'sid': widget.sid});
+      if (mounted && db.auth.currentUser?.id == viewer) setState(() {
+        rows = (result as List).map((v) => Map<String,dynamic>.from(v as Map)).toList();
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'Gagal memuat laporan. Coba muat ulang.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
-  Future<void> resolve(Map<String,dynamic> row,bool remove) async {
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(remove?'Hapus postingan?':'Tutup laporan?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Konfirmasi'))]));
-    if(ok!=true||!mounted||busy)return;
-    setState(()=>busy=true);
-    try{
-      if(remove){await db.rpc('fam_manage_post',params:{'pid':row['post_id'],'action':'delete'});}
-      else{await db.rpc('fam_resolve_report',params:{'sid':widget.sid,'rid':row['id']});}
-      if(mounted)await refresh();
-    }catch(_){if(mounted)setState((){busy=false;error='Tindakan gagal.';});}
+
+  Future<void> resolve(Map<String,dynamic> row, bool remove) async {
+    final viewer = db.auth.currentUser?.id;
+    final isComment = comments;
+    if (viewer == null || busy) return;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(remove ? (isComment ? 'Hapus isi komentar?' : 'Hapus postingan?') : 'Tutup laporan?'),
+      content: Text(remove && isComment ? 'Isi komentar akan diganti, tetapi rangkaian balasan tetap tersedia.' : 'Tindakan ini akan dicatat oleh sistem moderasi.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Konfirmasi')),
+      ],
+    ));
+    if (ok != true || !mounted || busy || comments != isComment || db.auth.currentUser?.id != viewer) return;
+    setState(() => busy = true);
+    try {
+      if (isComment) {
+        await db.rpc('fam_act_comment_report', params: {'sid': widget.sid, 'rid': row['id'], 'decision': remove ? 'remove' : 'resolve'});
+      } else {
+        await db.rpc(remove ? 'fam_remove_reported_post' : 'fam_resolve_report', params: {'sid': widget.sid, 'rid': row['id']});
+      }
+      if (mounted && db.auth.currentUser?.id == viewer) await refresh();
+    } catch (_) {
+      if (mounted) setState(() { busy = false; error = 'Tindakan gagal. Coba lagi.'; });
+    } finally {
+      if (mounted && busy) setState(() => busy = false);
+    }
   }
+
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Laporan konten'),actions:[IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh))]),body:ListView(primary: true,padding:const EdgeInsets.all(16),children:[
-    if(busy)const LinearProgressIndicator(),
-    if(error.isNotEmpty)Text(error),
-    if(!busy&&error.isEmpty&&rows.isEmpty)const Text('Tidak ada laporan terbuka.'),
-    for(final row in rows)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(row['body'].toString()),Text('Alasan: ${row['reason']}'),Wrap(spacing:8,children:[TextButton(onPressed:busy?null:()=>resolve(row,false),child:const Text('Tutup laporan')),OutlinedButton(onPressed:busy?null:()=>resolve(row,true),child:const Text('Hapus postingan'))])]))),
-  ]));
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Laporan konten'), actions: [
+      IconButton(tooltip: 'Muat ulang', onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh)),
+    ]),
+    body: ListView(primary: true, padding: const EdgeInsets.all(16), children: [
+      Wrap(spacing: 8, children: [
+        for (final (value, label) in [(false, 'Postingan'), (true, 'Komentar')])
+          ChoiceChip(label: Text(label), selected: comments == value, onSelected: busy ? null : (_) {
+            if (comments == value) return;
+            setState(() => comments = value);
+            refresh();
+          }),
+      ]),
+      const SizedBox(height: 12),
+      if (busy) const LinearProgressIndicator(),
+      if (error.isNotEmpty) Text(error),
+      if (!busy && error.isEmpty && rows.isEmpty) const Text('Tidak ada laporan terbuka.'),
+      for (final row in rows) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(row['body'].toString()),
+          const SizedBox(height: 8),
+          Text('Alasan: ${row['reason']}'),
+          Wrap(spacing: 8, children: [
+            TextButton(onPressed: busy ? null : () => resolve(row, false), child: const Text('Tutup laporan')),
+            OutlinedButton(onPressed: busy ? null : () => resolve(row, true), child: Text(comments ? 'Hapus isi komentar' : 'Hapus postingan')),
+          ]),
+        ],
+      ))),
+    ]),
+  );
 }
 
 class _DesktopScrollFrame extends StatefulWidget {
