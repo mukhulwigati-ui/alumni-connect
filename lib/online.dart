@@ -1130,6 +1130,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     moreComments.clear();
     commentCursors.clear();
     feedNames.clear();
+    feedRoleBadges.clear();
+    feedRoleChecked.clear();
+    feedRoleLoading.clear();
     feedHandles.clear();
     savedIds.clear();
     savedPosts = [];
@@ -1330,6 +1333,9 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Map<String, List<Map<String, dynamic>>> feedComments = {};
   final Map<String, Map<String, dynamic>> feedMetrics = {};
   final Map<String, String> feedNames = {};
+  final Map<String, String> feedRoleBadges = {};
+  final Map<String, DateTime> feedRoleChecked = {};
+  final Set<String> feedRoleLoading = {};
   final Map<String, String> feedHandles = {};
   final Set<String> expanded = {};
   final Set<String> expandedReplies = {};
@@ -1355,8 +1361,51 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (handle != null && handle.isNotEmpty) feedHandles[author] = handle;
       }
     });
-    await loadAvatars(authors);
+    await Future.wait<void>([loadAvatars(authors), loadFeedRoleBadges(authors, sid, uid)]);
   }
+
+  Future<void> loadFeedRoleBadges(List<String> authors, String sid, String viewer) async {
+    if (legacyBackend || !mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+    final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
+    final pending = authors.where((id) =>
+      (feedRoleChecked[id]?.isAfter(cutoff) != true) && !feedRoleLoading.contains(id)).toList();
+    if (pending.isEmpty) return;
+    feedRoleLoading.addAll(pending);
+    try {
+      for (var start = 0; start < pending.length; start += 100) {
+        if (!mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+        final batch = pending.skip(start).take(100).toList();
+        final response = await db.rpc('fam_feed_management_badges', params: {'sid': sid, 'target_ids': batch});
+        if (!mounted || school != sid || db.auth.currentUser?.id != viewer) return;
+        final roles = <String,String>{};
+        for (final row in response as List) {
+          final id = row['user_id'].toString();
+          final role = row['management_role'];
+          if (batch.contains(id) && FamManagementRole.fromServer(role) != null) roles[id] = role as String;
+        }
+        setState(() {
+          for (final id in batch) {
+            feedRoleBadges.remove(id);
+            feedRoleChecked[id] = DateTime.now();
+          }
+          feedRoleBadges.addAll(roles);
+        });
+      }
+    } catch (_) {
+      if (mounted && school == sid && db.auth.currentUser?.id == viewer) {
+        setState(() {
+          for (final id in pending) {
+            feedRoleBadges.remove(id);
+            feedRoleChecked[id] = DateTime.now();
+          }
+        });
+      }
+    } finally {
+      if (school == sid && db.auth.currentUser?.id == viewer) feedRoleLoading.removeAll(pending);
+    }
+  }
+
+  Widget feedRoleBadge(String uid) => FamProfileRoleBadge(role: feedRoleBadges[uid], compact: true);
 
   Future<void> loadMetrics(List<Map<String, dynamic>> rows) async {
     final uid = db.auth.currentUser?.id;
@@ -1670,6 +1719,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[profileLink(uid, label, avatar(label,radius:17,uid:uid)),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
           profileLink(uid, label, Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid),
           if (feedHandles[uid] case final handle?) Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant)),
           Text('· ${relativeTime(c['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
         ]),
@@ -2068,7 +2118,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
     return Container(child: Column(children:[Padding(padding: const EdgeInsets.fromLTRB(12,12,10,2), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children:[profileLink(uid, label, avatar(label,uid:uid,radius:21)), const SizedBox(width:10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[Flexible(child: profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15)))), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], const Spacer(), PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
+      Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
         switch (v) {
           case 'report': reportPost(p);
           case 'photo': run(() => attachPostPhoto(p));
