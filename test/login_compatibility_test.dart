@@ -172,6 +172,10 @@ void main() {
             return json(communityQuota);
           case '/rest/v1/rpc/fam_media_quota_mode':
             return json(mediaQuota);
+          case '/rest/v1/rpc/fam_management_role':
+            return json(modern ? 'admin' : null);
+          case '/rest/v1/rpc/fam_management_summary':
+            return json({'approved': 2, 'pending': 0, 'posts_7d': 1, 'open_reports': 0, 'my_resolved_7d': 0});
           case '/rest/v1/rpc/fam_is_admin':
             return json(modern);
           case '/rest/v1/rpc/fam_quota_dashboard':
@@ -494,10 +498,14 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('admin media override requires a reason and refreshes the media controls', (tester) async {
+  testWidgets('super admin media override requires a reason and refreshes the media controls', (tester) async {
     mediaOverride = null;
     addTearDown(() => mediaOverride = null);
     await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId)));
+    await tester.pumpAndSettle();
+    expect(find.text('Atur pembatasan media'), findsNothing);
+    expect(find.text('Hanya Super Admin yang dapat mengubah pembatasan media.'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: FamAdminPage.quotaOnly(sid: schoolId, canEditQuota: true)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Atur pembatasan media'));
     await tester.pumpAndSettle();
@@ -602,20 +610,21 @@ void main() {
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(1280, 900);
     await tester.pumpAndSettle();
-    await navigate('Admin FAM');
+    await navigate('Admin Center');
     expectThreeColumns();
     expect(inContent('Alumni terverifikasi'), findsOneWidget);
-    await tester.tap(inContent('Laporan konten'));
+    await tester.ensureVisible(inContent('Moderasi dan laporan'));
+    await tester.tap(inContent('Moderasi dan laporan'));
     await tester.pumpAndSettle();
     expectThreeColumns();
     expect(inContent('Tidak ada laporan terbuka.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expectThreeColumns();
-    expect(inContent('Statistik komunitas'), findsOneWidget);
+    expect(inContent('Ringkasan komunitas'), findsOneWidget);
     await navigate('Beranda');
     expectThreeColumns();
-    expect(find.text('Statistik komunitas'), findsNothing);
+    expect(find.text('Ringkasan komunitas'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
