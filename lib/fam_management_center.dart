@@ -18,7 +18,7 @@ enum FamManagementRole {
   };
 }
 
-class FamManagementCenter extends StatelessWidget {
+class FamManagementCenter extends StatefulWidget {
   const FamManagementCenter({
     super.key,
     required this.role,
@@ -26,13 +26,44 @@ class FamManagementCenter extends StatelessWidget {
     this.openReports,
     this.openRoles,
     this.openAudit,
+    this.loadSummary,
   });
 
   final FamManagementRole role;
   final Future<void> Function()? openAdministration, openReports, openRoles, openAudit;
 
+  final Future<Map<String,dynamic>> Function()? loadSummary;
+  @override
+  State<FamManagementCenter> createState() => _FamManagementCenterState();
+}
+
+class _FamManagementCenterState extends State<FamManagementCenter> {
+  Map<String,dynamic> summary = {};
+  bool loading = false, failed = false;
+  @override
+  void initState() { super.initState(); if (widget.loadSummary != null) refresh(); }
+
+  Future<void> refresh() async {
+    final fetch = widget.loadSummary;
+    if (fetch == null || loading) return;
+    setState(() { loading = true; failed = false; summary = {}; });
+    try {
+      final result = await fetch();
+      if (mounted) setState(() => summary = result);
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final role = widget.role;
+    final openAdministration = widget.openAdministration;
+    final openReports = widget.openReports;
+    final openRoles = widget.openRoles;
+    final openAudit = widget.openAudit;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isModerator = role == FamManagementRole.moderator;
@@ -94,6 +125,41 @@ class FamManagementCenter extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 28),
+                if (widget.loadSummary != null) ...[
+                  Row(children: [
+                    Expanded(child: Text('Ringkasan komunitas', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                    IconButton(tooltip: 'Muat ulang statistik', onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh)),
+                  ]),
+                  if (loading) const LinearProgressIndicator(),
+                  if (failed) const Text('Statistik tidak dapat dimuat. Coba muat ulang.'),
+                  const SizedBox(height: 8),
+                  LayoutBuilder(builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 720 ? 3 : constraints.maxWidth >= 300 ? 2 : 1;
+                    final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+                    return Wrap(spacing: 10, runSpacing: 10, children: [
+                      for (final (key, label, icon) in [
+                        if (!isModerator) ...[
+                          ('approved', 'Alumni terverifikasi', Icons.people_outline),
+                          ('pending', 'Pendaftaran menunggu', Icons.person_add_outlined),
+                          ('posts_7d', 'Postingan · 7 hari', Icons.article_outlined),
+                        ],
+                        ('open_reports', 'Laporan terbuka', Icons.flag_outlined),
+                        ('my_resolved_7d', 'Laporan ditutup sendiri · 7 hari', Icons.task_alt),
+                      ])
+                        SizedBox(width: width, child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(border: Border.all(color: colors.outlineVariant), borderRadius: BorderRadius.circular(10)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(icon, color: colors.primary),
+                            const SizedBox(height: 8),
+                            Text(summary[key] is num ? summary[key].toString() : '—', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                            Text(label, style: theme.textTheme.bodyMedium),
+                          ]),
+                        )),
+                    ]);
+                  }),
+                  const SizedBox(height: 24),
+                ],
                 Text('Menu pengelolaan', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text('Pilih tugas yang ingin Anda kerjakan.', style: theme.textTheme.bodyMedium),
@@ -121,7 +187,7 @@ class FamManagementCenter extends StatelessWidget {
                           subtitle: Text(action == null ? 'Belum tersedia' : subtitle),
                           enabled: action != null,
                           trailing: Icon(action == null ? Icons.lock_outline : Icons.chevron_right),
-                          onTap: action == null ? null : () async { await action(); },
+                          onTap: action == null ? null : () async { await action(); if (mounted) await refresh(); },
                         ),
                       )),
                   ]);
