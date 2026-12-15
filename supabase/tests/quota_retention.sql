@@ -71,6 +71,13 @@ begin
 exception when insufficient_privilege then null;
 end;
 $$;
+do $$
+begin
+  perform fam_private.read_cleanup_health('7612b62c-9db4-46a8-8fb2-77be080e25d1');
+  raise exception 'ordinary member can read cleanup health';
+exception when insufficient_privilege then null;
+end;
+$$;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000004',false);
 do $$
 begin
@@ -83,6 +90,7 @@ select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003'
 select pg_temp.expect((public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'app_egress')
   @> '{"uncached_bytes":1024,"cached_bytes":256,"unclassified_bytes":128,"reports":1}'::jsonb,
   'admin can read correct aggregate');
+select pg_temp.expect((public.fam_quota_dashboard('7612b62c-9db4-46a8-8fb2-77be080e25d1')->'cleanup_health') ?& array['mode','candidates','queued','verified_preview_at'], 'admin sees aggregate R2 retention health');
 select pg_temp.expect(public.fam_quota_mode() = 1,
   'app estimate does not lower unmeasured official egress protection');
 reset role;

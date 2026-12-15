@@ -4,6 +4,8 @@ on:
     branches: [codex/fam-zero-bill-final]
     paths: ['.github/workflows/fam-production-backup.yml', 'tool/backup_production_database.py']
   workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 0'
 permissions:
   contents: read
 concurrency:
@@ -42,4 +44,4 @@ jobs:
             ${{ runner.temp }}/fam-encrypted-backup/fam-production.dump.age
             ${{ runner.temp }}/fam-encrypted-backup/SHA256SUMS
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 8
