@@ -81,6 +81,17 @@ exception when insufficient_privilege then null;
 end;
 $$;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000003',false);
+do $$
+begin
+  perform public.fam_set_media_quota_override('7612b62c-9db4-46a8-8fb2-77be080e25d1',4,'Synthetic emergency');
+  raise exception 'a plain admin changed the account-wide media override';
+exception when insufficient_privilege then null;
+end;
+$$;
+reset role;
+update public.fam_admins set management_role='super_admin'
+ where school_id='7612b62c-9db4-46a8-8fb2-77be080e25d1' and user_id='20000000-0000-0000-0000-000000000003';
+set role authenticated;
 select public.fam_set_media_quota_override('7612b62c-9db4-46a8-8fb2-77be080e25d1',3,'Synthetic emergency');
 select pg_temp.expect(public.fam_media_quota_mode(true) = 3 and public.fam_quota_mode() = 1,
   'FAM admin media restriction leaves community access at its measured mode');
