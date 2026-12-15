@@ -78,7 +78,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     final rows = await directoryPage(id, append ? directory.length : 0);
     if (!mounted || school != id || db.auth.currentUser?.id != uid) return;
     setState(() { directory = append ? [...directory, ...rows] : rows; moreDirectory = rows.length == pageSize; });
-    await loadAvatars(rows.map((v) => v['user_id'].toString()));
+    final ids = rows.map((v) => v['user_id'].toString()).toList();
+    await Future.wait<void>([loadAvatars(ids), loadFeedRoleBadges(ids, id, uid)]);
   }
   List<Map<String, dynamic>> directory = [];
   String? school;
@@ -1245,6 +1246,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       quietly('initial-feed-interactions', () => loadInteractions(p)),
       if (!useLegacy) loadTrending(),
       loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
+      if (next != null) loadFeedRoleBadges(d.map((row) => row['user_id'] as String).toList(), next, uid),
     ]);
     if (mounted && db.auth.currentUser?.id == uid && identical(posts, p)) {
       setState(() => rankedFeedPosts = rankFamTimeline(p, feedMetrics, now: DateTime.now()));
@@ -2986,7 +2988,10 @@ update(() { sending = true; error = null; });
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString(), radius: 18),
-                            title: Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            title: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              if (feedRoleBadges.containsKey(d['user_id'].toString())) feedRoleBadge(d['user_id'].toString()),
+                            ]),
                             subtitle: Text(d['city']?.toString() ?? 'Anggota FAM'),
                             onTap: () => openAlumniProfile(d['user_id'] as String),
                           ),
@@ -3371,7 +3376,10 @@ update(() { sending = true; error = null; });
                   ListTile(
                     onTap: () => openAlumniProfile(d['user_id'] as String),
                     leading: avatar(d['display_name'].toString(), uid: d['user_id'].toString()),
-                    title: Text(d['display_name'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    title: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text(d['display_name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              if (feedRoleBadges.containsKey(d['user_id'].toString())) feedRoleBadge(d['user_id'].toString()),
+                            ]),
                     trailing: legacyBackend || d['user_id'] == user.id ? null : PopupMenuButton<String>(
                       enabled: !busy,
                       onSelected: (kind) => setMemberPreference(d['user_id'], d['display_name'], kind),
