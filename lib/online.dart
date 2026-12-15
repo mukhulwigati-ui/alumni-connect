@@ -1659,44 +1659,29 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget visibilityPicker(bool isPublic, Future<void> Function(bool)? onChanged) =>
       Align(
         alignment: Alignment.centerLeft,
-        child: PopupMenuButton<bool>(
-          key: const ValueKey('post-visibility'),
-          enabled: onChanged != null,
-          tooltip: 'Visibilitas postingan',
-          initialValue: isPublic,
-          constraints: const BoxConstraints(minWidth: 190, maxWidth: 240),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          onSelected: (value) {
-            if (value != isPublic && onChanged != null) unawaited(onChanged(value));
-          },
-          itemBuilder: (context) => [
+        child: Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
             for (final value in [false, true])
-              PopupMenuItem<bool>(
-                value: value,
-                height: 40,
-                child: Row(children: [
-                  Icon(value ? Icons.public : Icons.lock_outline, size: 17),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(value ? 'Publik' : 'Khusus Anggota FAM',
-                    style: const TextStyle(fontSize: 13))),
-                  if (value == isPublic) Icon(Icons.check, size: 16, color: colors.primary),
-                ]),
+              TextButton.icon(
+                key: ValueKey('post-visibility-$value'),
+                onPressed: onChanged == null || value == isPublic
+                    ? null : () => unawaited(onChanged(value)),
+                icon: Icon(value ? Icons.public : Icons.lock_outline, size: 13),
+                label: Text(value ? 'Publik' : 'Khusus FAM'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.onSurfaceVariant,
+                  disabledForegroundColor: value == isPublic ? colors.primary : colors.onSurfaceVariant,
+                  backgroundColor: value == isPublic ? colors.primaryContainer : Colors.transparent,
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  shape: const StadiumBorder(),
+                ),
               ),
           ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              border: Border.all(color: colors.outlineVariant),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(isPublic ? Icons.public : Icons.lock_outline, size: 15, color: colors.primary),
-              const SizedBox(width: 6),
-              Text(isPublic ? 'Publik' : 'Khusus Anggota FAM',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colors.primary)),
-              Icon(Icons.keyboard_arrow_down, size: 17, color: colors.primary),
-            ]),
-          ),
         ),
       );
 
