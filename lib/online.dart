@@ -1657,19 +1657,47 @@ class _OnlineHomeState extends State<OnlineHome> {
   ) == true;
 
   Widget visibilityPicker(bool isPublic, Future<void> Function(bool)? onChanged) =>
-      InputDecorator(
-        decoration: const InputDecoration(labelText: 'Visibilitas'),
-        child: DropdownButtonHideUnderline(child: DropdownButton<bool>(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<bool>(
           key: const ValueKey('post-visibility'),
-          value: isPublic,
-          isExpanded: true,
-          isDense: true,
-          items: const [
-            DropdownMenuItem(value: false, child: Text('Khusus Anggota FAM')),
-            DropdownMenuItem(value: true, child: Text('Publik')),
+          enabled: onChanged != null,
+          tooltip: 'Visibilitas postingan',
+          initialValue: isPublic,
+          constraints: const BoxConstraints(minWidth: 190, maxWidth: 240),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (value) {
+            if (value != isPublic && onChanged != null) unawaited(onChanged(value));
+          },
+          itemBuilder: (context) => [
+            for (final value in [false, true])
+              PopupMenuItem<bool>(
+                value: value,
+                height: 40,
+                child: Row(children: [
+                  Icon(value ? Icons.public : Icons.lock_outline, size: 17),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(value ? 'Publik' : 'Khusus Anggota FAM',
+                    style: const TextStyle(fontSize: 13))),
+                  if (value == isPublic) Icon(Icons.check, size: 16, color: colors.primary),
+                ]),
+              ),
           ],
-          onChanged: onChanged == null ? null : (value) => unawaited(onChanged(value == true)),
-        )),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.outlineVariant),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(isPublic ? Icons.public : Icons.lock_outline, size: 15, color: colors.primary),
+              const SizedBox(width: 6),
+              Text(isPublic ? 'Publik' : 'Khusus Anggota FAM',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colors.primary)),
+              Icon(Icons.keyboard_arrow_down, size: 17, color: colors.primary),
+            ]),
+          ),
+        ),
       );
 
   Future<void> changePostVisibility(Map<String, dynamic> row) async {
