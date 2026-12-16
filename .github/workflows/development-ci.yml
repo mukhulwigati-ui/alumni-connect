@@ -29,6 +29,8 @@ jobs:
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
       - run: flutter build web --no-pub --release --base-href /
+      - run: python3 -m unittest discover -s test -p test_web_release.py
+      - run: python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
   database-worker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
