@@ -16,8 +16,9 @@ void main() {
     final source = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAIAAABLKsIUAAAAE0lEQVR4nGOQLo7ChRhG5Qa9HAAU/oKBoh+LrQAAAABJRU5ErkJggg==');
     final result = await encodeWebp(source, 1440, 1440, 200000);
     expect(result, isNotNull);
-    expect(PostPhotoClient.mime(result!), 'image/webp');
-    final codec = await ui.instantiateImageCodec(result);
+    final encoded = result!;
+    expect(PostPhotoClient.mime(encoded), 'image/webp');
+    final codec = await ui.instantiateImageCodec(encoded);
     final image = (await codec.getNextFrame()).image;
     expect(image.width, 9);
     expect(image.height, 16);
@@ -48,11 +49,12 @@ void main() {
     const target = 100000;
     final result = await encodeWebp(source, width, height, target);
     expect(result, isNotNull);
-    expect(PostPhotoClient.mime(result!), 'image/webp');
-    expect(result.length, lessThanOrEqualTo(target));
-    final chosen = PostPhotoDraft.chooseEncoding('synthetic.png', source, result);
+    final encoded = result!;
+    expect(PostPhotoClient.mime(encoded), 'image/webp');
+    expect(encoded.length, lessThanOrEqualTo(target));
+    final chosen = PostPhotoDraft.chooseEncoding('synthetic.png', source, encoded);
     expect(chosen.contentType, 'image/webp');
-    final codec = await ui.instantiateImageCodec(result);
+    final codec = await ui.instantiateImageCodec(encoded);
     final image = (await codec.getNextFrame()).image;
     expect(image.width, lessThanOrEqualTo(width));
     expect(image.height, lessThanOrEqualTo(height));
