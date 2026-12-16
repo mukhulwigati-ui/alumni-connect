@@ -37,7 +37,10 @@ Future<Uint8List?> encodeWebp(Uint8List bytes, int width, int height, int target
     final canvas = html.CanvasElement();
     Uint8List? best;
     final visited = <String>{};
-    for (final factor in [1.0, 0.85, 0.70, 0.60]) {
+    // The post-photo picker uses 1440 x 1440 limits. Keep avatar and banner
+    // resolution behavior unchanged; only resize post photos adaptively.
+    final factors = width == 1440 && height == 1440 ? [1.0, 0.85, 0.70, 0.60] : [1.0];
+    for (final factor in factors) {
       final reduction = longest <= 720 ? 1.0 : math.max(factor, 720 / longest);
       final w = math.max(1, (initialWidth * reduction).round());
       final h = math.max(1, (initialHeight * reduction).round());
