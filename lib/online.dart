@@ -2369,6 +2369,11 @@ class _OnlineHomeState extends State<OnlineHome> {
         FamShareButton(
           isPublic: p['is_public'] == true,
           link: sharePostUri(p),
+          publicText: p['is_public'] == true && p['is_repost'] != true
+              ? p['body']?.toString() : null,
+          cachedPhoto: p['is_public'] == true && p['photo_attached'] == true
+              ? () => PostPhotoClient.peek(id, db.auth.currentSession?.accessToken)
+              : null,
         ),
       ]),
     ];

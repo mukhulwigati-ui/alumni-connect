@@ -67,6 +67,14 @@ class PostPhotoClient {
   static void clearCache() { _clearMemory(); _diskCall('clear'); }
   static void _clearMemory() { _cache.clear(); _cacheExpiry.clear(); _inflight.clear(); _cacheBytes = 0; _cacheToken = null; }
 
+  // A share preview must never initiate a disk read, download or extend the TTL.
+  static Uint8List? peek(String id, String? token) {
+    if (token == null || token.isEmpty || token != _cacheToken) return null;
+    final expiry = _cacheExpiry[id];
+    if (expiry == null || !DateTime.now().isBefore(expiry)) return null;
+    return _cache[id];
+  }
+
   static Future<Uint8List> get(String id, String token) async {
     if (_cacheToken != token) { _clearMemory(); _cacheToken = token; }
     final cached = _cache.remove(id);
