@@ -205,12 +205,12 @@ class _PostPhotoState extends State<PostPhoto> {
 
   @override
   Widget build(BuildContext context) => photo == null ? OutlinedButton.icon(
-    onPressed: () => setState(() => photo = load()), icon: const Icon(Icons.image_outlined), label: const Text('Tampilkan foto')) : FutureBuilder<Uint8List>(
+    onPressed: () { final next = load(); setState(() { photo = next; }); }, icon: const Icon(Icons.image_outlined), label: const Text('Tampilkan foto')) : FutureBuilder<Uint8List>(
     future: photo,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return TextButton.icon(
-          onPressed: () => setState(() => photo = load()),
+          onPressed: () { final next = load(); setState(() { photo = next; }); },
           icon: const Icon(Icons.refresh),
           label: Text(snapshot.error is PostPhotoReadException
               ? (snapshot.error as PostPhotoReadException).message
