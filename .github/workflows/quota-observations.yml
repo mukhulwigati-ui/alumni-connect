@@ -1,17 +1,14 @@
 name: FAM quota observations
 on:
   schedule:
-    - cron: '11,26,41,56 * * * *'
+    # Pre-launch: hourly checks leave headroom under the 3-hour media freshness limit.
+    - cron: '26 * * * *'
   push:
     branches: [main]
     paths:
       - '.github/workflows/quota-observations.yml'
       - 'tool/collect_quota.py'
   workflow_dispatch:
-  workflow_run:
-    workflows: [Publish production web]
-    types: [completed]
-    branches: [main]
 permissions:
   actions: read
   contents: read
@@ -20,13 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    # Never use the triggering workflow's checkout or artifacts.
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
