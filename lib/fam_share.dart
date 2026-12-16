@@ -160,6 +160,10 @@ class FamShareButton extends StatelessWidget {
     final compact = MediaQuery.sizeOf(context).width >= 700 &&
         MediaQuery.textScalerOf(context).scale(13) <= 16;
     PopupMenuItem<_ShareAction> option(_ShareAction action, IconData icon, String title) {
+      final label = Text(title, style: TextStyle(
+        fontSize: 13, height: 1.3, fontWeight: FontWeight.w500,
+        color: colors.onSurface,
+      ));
       return PopupMenuItem<_ShareAction>(
         value: action,
         height: compact ? 36 : 44,
@@ -167,10 +171,9 @@ class FamShareButton extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 17, color: colors.onSurfaceVariant),
           const SizedBox(width: 10),
-          Flexible(child: Text(title, style: TextStyle(
-            fontSize: 13, height: 1.3, fontWeight: FontWeight.w500,
-            color: colors.onSurface,
-          ))),
+          Flexible(child: MediaQuery.textScalerOf(context).scale(13) > 13
+              ? label
+              : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: label)),
         ]),
       );
     }
@@ -185,7 +188,7 @@ class FamShareButton extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       menuPadding: const EdgeInsets.symmetric(vertical: 4),
-      constraints: const BoxConstraints(minWidth: 160, maxWidth: 210),
+      constraints: const BoxConstraints(minWidth: 160, maxWidth: 240),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
