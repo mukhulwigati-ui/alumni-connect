@@ -139,14 +139,41 @@ def cloudflare(now, month, reset):
     if data.get("errors"):
         raise ValueError("Cloudflare analytics query failed")
     (account,) = data["data"]["viewer"]["accounts"]
-    counters = account["workersInvocationsAdaptive"]
-    if len(counters) != 1:
-        raise ValueError("Workers request total unavailable")
-    yield "worker_requests", sum(count(row["sum"]["requests"]) for row in counters), day + timedelta(days=1), "provider"
-    a, b = classify_r2(account["r2OperationsAdaptiveGroups"])
-    yield "r2_class_a", a, reset, "estimate"
-    yield "r2_class_b", b, reset, "estimate"
-    yield "r2_storage_bytes", storage_total(account["r2StorageAdaptiveGroups"], now), None, "provider"
+    # A missing daily Workers sample after UTC midnight is not a measured
+    # zero, and must not prevent independently valid R2 observations.
+    incomplete = []
+    try:
+        counters = account["workersInvocationsAdaptive"]
+        if not isinstance(counters, list) or len(counters) != 1:
+            raise ValueError("Workers request total unavailable")
+        workers = count(counters[0]["sum"]["requests"])
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        incomplete.append("Workers request total unavailable")
+    else:
+        yield "worker_requests", workers, day + timedelta(days=1), "provider"
+    try:
+        records = account["r2OperationsAdaptiveGroups"]
+        if not isinstance(records, list):
+            raise ValueError("R2 operation totals unavailable")
+        a, b = classify_r2(records)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        incomplete.append("R2 operation totals unavailable")
+    else:
+        yield "r2_class_a", a, reset, "estimate"
+        yield "r2_class_b", b, reset, "estimate"
+    try:
+        records = account["r2StorageAdaptiveGroups"]
+        if not isinstance(records, list):
+            raise ValueError("R2 storage unavailable")
+        stored_bytes = storage_total(records, now)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        incomplete.append("R2 storage unavailable")
+    else:
+        yield "r2_storage_bytes", stored_bytes, None, "provider"
+    # Keep callers (especially the deployment readiness check) fail-closed
+    # while preserving confirmed measurements already published by the job.
+    if incomplete:
+        raise ValueError("; ".join(incomplete))
 
 
 def github(now, month, reset):
@@ -227,7 +254,13 @@ def main():
     for collector in (cloudflare, github):
         try:
             for sample in collector(now, month, reset):
-                publish(sample, now)
+                try:
+                    publish(sample, now)
+                except Exception as error:
+                    # A failed signed write is not retried; continue with the
+                    # remaining independent measurements instead.
+                    print(f"{sample[0]} publication failed ({type(error).__name__}).")
+                    failed = True
         except Exception as error:
             # Never include request URLs, response bodies, tokens, or exception messages in CI logs.
             print(f"{collector.__name__} observations incomplete ({type(error).__name__}).")
