@@ -34,4 +34,48 @@ void main() {
       Uint8List.sublistView(bytes, 0, PostPhotoClient.maxBytes),
     ), isTrue);
   });
+  group('choose photo encoding without a storage regression', () {
+    Uint8List jpeg(int length) => Uint8List(length)..setRange(0, 3, [255, 216, 255]);
+    Uint8List webp(int length) => Uint8List(length)
+      ..setRange(0, 12, ascii.encode('RIFF0000WEBP'));
+
+    test('uses a smaller WebP candidate', () {
+      final original = jpeg(100);
+      final candidate = webp(60);
+      final result = PostPhotoDraft.chooseEncoding('post.jpg', original, candidate);
+      expect(result.bytes, same(candidate));
+      expect(result.contentType, 'image/webp');
+    });
+
+    test('keeps the original when WebP would be larger', () {
+      final original = jpeg(60);
+      final result = PostPhotoDraft.chooseEncoding('post.jpg', original, webp(100));
+      expect(result.bytes, same(original));
+      expect(result.contentType, 'image/jpeg');
+    });
+
+    test('keeps an original when the conversion is missing or invalid', () {
+      final original = jpeg(60);
+      for (final candidate in [null, Uint8List(50), webp(PostPhotoClient.maxBytes + 1)]) {
+        final result = PostPhotoDraft.chooseEncoding('post.jpg', original, candidate);
+        expect(result.bytes, same(original));
+        expect(result.contentType, 'image/jpeg');
+      }
+    });
+
+    test('accepts a valid WebP that rescues an oversized or unsupported original', () {
+      final candidate = webp(60);
+      for (final original in [jpeg(PostPhotoClient.maxBytes + 1), Uint8List(50)]) {
+        final result = PostPhotoDraft.chooseEncoding('post.jpg', original, candidate);
+        expect(result.bytes, same(candidate));
+        expect(result.contentType, 'image/webp');
+      }
+    });
+
+    test('rejects an oversized original if conversion cannot rescue it', () {
+      expect(() => PostPhotoDraft.chooseEncoding('post.jpg', jpeg(PostPhotoClient.maxBytes + 1), null),
+        throwsFormatException);
+    });
+  });
+
 }
