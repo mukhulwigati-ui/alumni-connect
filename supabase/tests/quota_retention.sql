@@ -118,6 +118,27 @@ update fam_private.quota_metrics set used = 1, observed_at = now(), source = 'pr
 where scope in ('media_read','media_write');
 select pg_temp.expect(public.fam_media_quota_mode(false) = 1 and public.fam_media_quota_mode(true) = 1,
   'safe media stays below the manual photo threshold while egress is unmeasured');
+-- A delayed Workers counter after UTC midnight must not hide safe photos.
+savepoint daily_rollover;
+update fam_private.quota_metrics set used=10, reserved_total=null, source='provider',
+ mode=0, observed_at=now()-interval '90 minutes', reset_at=now()-interval '70 minutes'
+ where metric='worker_requests';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 1 and public.fam_media_quota_mode(true) = 4,
+ 'temporary daily reset grace permits reads only');
+update fam_private.quota_metrics set reserved_total=2001 where metric='r2_class_b';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 4, 'rollover grace caps extra R2 reservations');
+update fam_private.quota_metrics set reserved_total=null, observed_at=now()-interval '4 hours' where metric='r2_class_b';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 4, 'R2 measurement must remain fresh');
+update fam_private.quota_metrics set observed_at=now() where metric='r2_class_b';
+update fam_private.quota_metrics set mode=4 where metric='worker_requests';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 4, 'previous high usage never receives grace');
+update fam_private.quota_metrics set mode=0 where metric='worker_requests';
+update fam_private.quota_guard set manual_mode=4;
+select pg_temp.expect(public.fam_media_quota_mode(false) = 4, 'emergency manual restriction wins');
+update fam_private.quota_guard set manual_mode=0;
+update fam_private.quota_metrics set reset_at=now()-interval '3 hours', observed_at=now()-interval '3 hours 10 minutes' where metric='worker_requests';
+select pg_temp.expect(public.fam_media_quota_mode(false) = 4, 'expired rollover grace fails closed');
+rollback to daily_rollover;
 update fam_private.quota_metrics set mode = 2 where metric = 'worker_requests';
 select pg_temp.expect(public.fam_media_quota_mode(false) = 2 and public.fam_quota_mode() = 1,
   'high media usage pauses automatic photos without restricting the community');
