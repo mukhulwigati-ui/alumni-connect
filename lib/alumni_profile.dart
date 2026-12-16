@@ -1,9 +1,11 @@
 import 'fam_theme.dart';
+import 'post_photo.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 const alumniGenderLabels = {
   'male': 'Laki-laki',
@@ -64,22 +66,25 @@ class AlumniProfileDetails extends StatelessWidget {
       if (profession.isNotEmpty) (Icons.work_outline, profession),
       if (gender != null) (Icons.person_outline, gender),
     ];
+    final colors = Theme.of(context).colorScheme;
+    final detailStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant, height: 1.35);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 16,
-          runSpacing: 8,
+        if (details.isNotEmpty) Wrap(
+          spacing: 14,
+          runSpacing: 9,
           children: [
             for (final (icon, label) in details)
               Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 17, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                Icon(icon, size: 17, color: colors.onSurfaceVariant),
                 const SizedBox(width: 5),
-                Flexible(child: Text(label)),
+                Flexible(child: Text(label, style: detailStyle)),
               ]),
           ],
         ),
         if (whatsapp != null) TextButton.icon(
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 40)),
           onPressed: () => openWhatsApp(context, whatsapp),
           icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
           label: const Text('WhatsApp'),
@@ -157,12 +162,14 @@ class AlumniProfileHeader extends StatelessWidget {
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: LayoutBuilder(builder: (context, constraints) {
-        final coverHeight = (constraints.maxWidth * 0.24).clamp(112.0, 160.0);
+        final wide = constraints.maxWidth >= 500;
+        final coverHeight = (constraints.maxWidth / 3).clamp(112.0, 210.0).toDouble();
+        final colors = Theme.of(context).colorScheme;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: coverHeight + 66,
+              height: coverHeight + 58,
               child: Stack(
                 children: [
                   Positioned(
@@ -221,19 +228,29 @@ class AlumniProfileHeader extends StatelessWidget {
                     top: coverHeight + 6,
                     left: 124,
                     right: 12,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 4,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        if (showPreferences) IconButton(
-                          tooltip: 'Blokir dan mute',
-                          icon: const Icon(Icons.shield_outlined),
-                          onPressed: onPreferences,
-                        ),
-                        OutlinedButton(
-                          onPressed: onEdit,
-                          style: OutlinedButton.styleFrom(shape: FamUi.controlShape),
-                          child: const Text('Edit profil'),
+                        if (showPreferences) ...[
+                          IconButton(
+                            tooltip: 'Blokir dan mute',
+                            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.shield_outlined, size: 22),
+                            onPressed: onPreferences,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: OutlinedButton(
+                            onPressed: onEdit,
+                            style: OutlinedButton.styleFrom(
+                              shape: FamUi.controlShape,
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            child: const Text('Edit profil', maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                     ),
@@ -242,27 +259,35 @@ class AlumniProfileHeader extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(profile['display_name']?.toString() ?? 'Alumni',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                  if (handle != null && handle.isNotEmpty) Text(
-                    handle.startsWith('@') ? handle : '@$handle',
-                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  Wrap(
+                    spacing: 9,
+                    runSpacing: 5,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(profile['display_name']?.toString() ?? 'Alumni',
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                          fontSize: wide ? 26 : 23, fontWeight: FontWeight.w800, height: 1.15)),
+                      FamProfileRoleBadge(role: profile['verified_management_role']),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) ...[
-                    Text(profile['bio'].toString()),
-                    const SizedBox(height: 10),
-                  ],
-                  FamProfileRoleBadge(role: profile['verified_management_role']),
-                  if (email != null && email!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(email!),
-                  ],
-                  const SizedBox(height: 10),
+                  if (handle != null && handle.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(handle.startsWith('@') ? handle : '@$handle',
+                      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 14)),
+                  ),
+                  if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 13, bottom: 2),
+                    child: Text(profile['bio'].toString(), style: const TextStyle(fontSize: 15, height: 1.45)),
+                  ),
+                  if (email != null && email!.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(email!, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
+                  ),
+                  const SizedBox(height: 12),
                   AlumniProfileDetails(profile: profile),
                 ],
               ),
@@ -437,6 +462,9 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
             tabAlignment: TabAlignment.fill,
             labelPadding: EdgeInsets.zero,
             labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            labelColor: Theme.of(context).colorScheme.primary,
+            unselectedLabelColor: Theme.of(context).colorScheme.onSurfaceVariant,
             indicatorSize: TabBarIndicatorSize.tab,
             onTap: (index) {
               final tab = widget.tabs[index];
@@ -447,7 +475,7 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
         ),
         if (loading) const LinearProgressIndicator(),
         for (final row in rows) widget.buildItem(selected, row),
-        if (failed || more && !loading)
+        if (!loading && (failed || more))
           TextButton(
             onPressed: () => load(selected, append: rows.isNotEmpty),
             child: Text(failed ? 'Aktivitas gagal dimuat. Coba lagi' : 'Muat berikutnya'),
@@ -455,6 +483,49 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
         if (!loading && !failed && rows.isEmpty)
           Padding(padding: const EdgeInsets.all(20), child: Text(selected.emptyMessage)),
       ],
+    ),
+  );
+}
+
+/// Profile activity is a paged column, so its children may be built below
+/// the viewport. Only start automatic photo requests when the tile is visible.
+class ProfilePostPhoto extends StatefulWidget {
+  const ProfilePostPhoto({super.key, required this.id, required this.readToken, required this.manual});
+
+  final String id;
+  final String? Function() readToken;
+  final bool manual;
+
+  @override
+  State<ProfilePostPhoto> createState() => _ProfilePostPhotoState();
+}
+
+class _ProfilePostPhotoState extends State<ProfilePostPhoto> {
+  bool visible = false;
+  bool activated = false;
+
+  @override
+  void didUpdateWidget(covariant ProfilePostPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) activated = false;
+    if (visible && !widget.manual) activated = true;
+  }
+
+  @override
+  Widget build(BuildContext context) => VisibilityDetector(
+    key: ObjectKey(this),
+    onVisibilityChanged: (info) {
+      if (!mounted) return;
+      visible = info.visibleFraction > 0 && ModalRoute.of(context)?.isCurrent != false;
+      if (visible && !widget.manual && !activated) {
+        setState(() => activated = true);
+      }
+    },
+    child: PostPhoto(
+      key: ValueKey(widget.id),
+      id: widget.id,
+      readToken: widget.readToken,
+      manual: widget.manual || !activated,
     ),
   );
 }
