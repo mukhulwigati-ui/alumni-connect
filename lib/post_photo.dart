@@ -1,4 +1,5 @@
 import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -181,27 +182,35 @@ class _PostPhotoState extends State<PostPhoto> {
   @override
   void initState() { super.initState(); if (!widget.manual) photo = load(); }
 
-  Future<Uint8List> load() async {
-    final token = widget.readToken();
-    if (token == null) throw const FormatException('Sesi berakhir');
-    return PostPhotoClient.get(widget.id, token);
+  Future<Uint8List> load() {
+    final pending = Future<Uint8List>.sync(() {
+      final token = widget.readToken();
+      if (token == null) throw const FormatException('Sesi berakhir');
+      return PostPhotoClient.get(widget.id, token);
+    });
+    // A tap may complete before FutureBuilder subscribes on the next frame.
+    // Observe early errors here while keeping the original future for the UI.
+    unawaited(pending.then<void>((_) {}, onError: (Object error, StackTrace stack) {}));
+    return pending;
   }
 
   @override
   void didUpdateWidget(covariant PostPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id) photo = widget.manual ? null : load();
-    else if (oldWidget.manual && !widget.manual && photo == null) photo = load();
+    // Retry even if a manual attempt failed while the media service was blocked.
+    // The scoped client cache avoids another download for an already loaded photo.
+    else if (oldWidget.manual && !widget.manual) photo = load();
   }
 
   @override
   Widget build(BuildContext context) => photo == null ? OutlinedButton.icon(
-    onPressed: () => setState(() => photo = load()), icon: const Icon(Icons.image_outlined), label: const Text('Tampilkan foto')) : FutureBuilder<Uint8List>(
+    onPressed: () { final next = load(); setState(() { photo = next; }); }, icon: const Icon(Icons.image_outlined), label: const Text('Tampilkan foto')) : FutureBuilder<Uint8List>(
     future: photo,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return TextButton.icon(
-          onPressed: () => setState(() => photo = load()),
+          onPressed: () { final next = load(); setState(() { photo = next; }); },
           icon: const Icon(Icons.refresh),
           label: Text(snapshot.error is PostPhotoReadException
               ? (snapshot.error as PostPhotoReadException).message
@@ -253,15 +262,17 @@ class PostPhotoPreview extends StatelessWidget {
     child: AspectRatio(
       aspectRatio: 16 / 9,
       child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        color: Colors.black,
         child: InkWell(
           onTap: () => openPhoto(context),
           child: Image.memory(
             bytes,
-            fit: BoxFit.cover,
+            // Paint the entire image with its original proportions. Portrait
+            // images naturally have black bars on the left and right.
+            fit: BoxFit.contain,
             alignment: Alignment.center,
             semanticLabel: 'Foto postingan. Ketuk untuk melihat utuh.',
-            errorBuilder: (_, error, stack) => const Center(child: Text('Foto tidak dapat ditampilkan')),
+            errorBuilder: (_, error, stack) => const Center(child: Text('Foto tidak dapat ditampilkan', style: TextStyle(color: Colors.white))),
           ),
         ),
       ),
