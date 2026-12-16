@@ -13,7 +13,7 @@ Uri famPostShareUri({
   const domain = 'famedia.web.id';
   final numeric = RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(status);
   if (!isPublic) {
-    if (hasPhoto && numeric) return Uri.https(domain, '/foto/$status');
+    if (hasPhoto && numeric) return Uri.https(domain, '/foto/$status', {'v': '2'});
     return Uri.https(domain, '/', numeric ? {'status': status} : {'post': id});
   }
   if (numeric && RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle)) {
@@ -155,26 +155,55 @@ class FamShareButton extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<_ShareAction>(
-    tooltip: 'Bagikan',
-    position: PopupMenuPosition.over,
-    icon: const Icon(Icons.ios_share, size: 19),
-    iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
-    onSelected: (action) {
-      switch (action) {
-        case _ShareAction.copy:
-          _copy(context);
-        case _ShareAction.destinations:
-          _showDestinations(context);
-      }
-    },
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: _ShareAction.copy, child: ListTile(
-        dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.link), title: Text('Salin tautan'),
-      )),
-      PopupMenuItem(value: _ShareAction.destinations, child: ListTile(
-        dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.ios_share), title: Text('Bagikan lewat…'),
-      )),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width >= 700 &&
+        MediaQuery.textScalerOf(context).scale(13) <= 16;
+    PopupMenuItem<_ShareAction> option(_ShareAction action, IconData icon, String title) {
+      return PopupMenuItem<_ShareAction>(
+        value: action,
+        height: compact ? 36 : 44,
+        padding: const EdgeInsets.symmetric(horizontal: 13),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 17, color: colors.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Flexible(child: Text(title, style: TextStyle(
+            fontSize: 13, height: 1.3, fontWeight: FontWeight.w500,
+            color: colors.onSurface,
+          ))),
+        ]),
+      );
+    }
+
+    return PopupMenuButton<_ShareAction>(
+      tooltip: 'Bagikan',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 3),
+      elevation: 5,
+      shadowColor: Colors.black26,
+      color: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      menuPadding: const EdgeInsets.symmetric(vertical: 4),
+      constraints: const BoxConstraints(minWidth: 160, maxWidth: 210),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: .55)),
+      ),
+      icon: const Icon(Icons.ios_share, size: 19),
+      iconColor: colors.onSurfaceVariant,
+      onSelected: (action) {
+        switch (action) {
+          case _ShareAction.copy:
+            _copy(context);
+          case _ShareAction.destinations:
+            _showDestinations(context);
+        }
+      },
+      itemBuilder: (_) => [
+        option(_ShareAction.copy, Icons.link_rounded, 'Salin tautan'),
+        option(_ShareAction.destinations, Icons.ios_share_rounded, 'Bagikan lewat…'),
+      ],
+    );
+  }
 }

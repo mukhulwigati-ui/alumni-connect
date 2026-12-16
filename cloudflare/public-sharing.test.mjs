@@ -223,7 +223,7 @@ test('photo-only card uses opt-in, hides all content and leaves member navigatio
     const res = await worker.fetch(new Request(appSite + path, {headers:{'user-agent':'WhatsApp'}}), env);
     assert.match(res.headers.get('X-Robots-Tag'), /noindex/);
     const html = await res.text();
-    assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg"'));
+    assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg?v=2"'));
     assert.ok(html.includes('href="' + appSite + '/?status=' + status + '"'));
   }
   approved = false;
@@ -233,14 +233,28 @@ test('photo-only card uses opt-in, hides all content and leaves member navigatio
   assert.equal(await handlePublicSharing(new Request(appSite + '/?status=' + status), env), null);
 });
 
-test('thumbnail accepts only JPEG and refuses revoked photos', async t => {
-  let ok = true;
-  t.mock.method(globalThis, 'fetch', async url => {
+test('JPEG cache checks access for GET and HEAD, rejects revoked images and skips conversion for hits', async t => {
+  let result = 'miss';
+  let conversions = 0;
+  const jpeg = new Uint8Array([255,216,255,224,255,217]);
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.pathname === '/rest/v1/rpc/fam_card_jpeg') {
+      assert.deepEqual(JSON.parse(init.body), {target:id});
+      return Response.json(result);
+    }
+    conversions++;
     assert.equal(url.pathname, '/functions/v1/fam-photo-card/' + id + '.jpg');
-    return ok ? new Response('jpeg', {headers:{'content-type':'image/jpeg'}}) : new Response(null,{status:404});
+    return new Response(jpeg, {headers:{'content-type':'image/jpeg'}});
   });
-  const get = () => worker.fetch(new Request(appSite + '/thumbnail/' + id + '.jpg'), {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example'});
+  const get = (method='GET') => worker.fetch(new Request(appSite + '/thumbnail/' + id + '.jpg?v=2',{method}),
+    {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',SUPABASE_PUBLISHABLE_KEY:'test'});
   assert.equal((await get()).headers.get('content-type'), 'image/jpeg');
-  ok = false;
+  result = Buffer.from(jpeg).toString('base64') + '\n';
+  assert.deepEqual(new Uint8Array(await (await get()).arrayBuffer()),jpeg);
+  const head = await get('HEAD');
+  assert.equal(head.headers.get('content-length'),'6');
+  assert.equal(head.body,null);
+  result = null;
   assert.equal((await get()).status,404);
+  assert.equal(conversions,1);
 });

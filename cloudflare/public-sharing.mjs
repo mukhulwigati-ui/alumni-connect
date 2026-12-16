@@ -214,14 +214,24 @@ export async function handlePublicSharing(request, env) {
   const thumb = thumbPath.exec(url.pathname);
   if (url.origin === appSite && thumb) {
     if (env.FAM_PUBLIC_SHARING !== 'true' || !['GET','HEAD'].includes(request.method)) return reply(request,404,null,'text/plain');
+    if (mediaQuotaMode(env) === 'maintenance') return reply(request,503,null,'text/plain');
     try {
-      const endpoint = new URL('/functions/v1/fam-photo-card/' + thumb[1] + '.jpg', env.SUPABASE_URL);
-      if (endpoint.protocol !== 'https:') throw new Error('invalid backend');
-      const response = await fetch(endpoint, {method: request.method, redirect: 'manual', signal: AbortSignal.timeout(9000)});
-      if (response.status === 200 && response.headers.get('content-type') === 'image/jpeg') {
-        return reply(request,200,response.body,'image/jpeg','noindex');
+      const cached = await rpc(env, 'fam_card_jpeg', {target: thumb[1]}, AbortSignal.timeout(4000));
+      if (!cached) return reply(request,404,null,'text/plain');
+      let bytes;
+      if (cached === 'miss') {
+        const endpoint = new URL('/functions/v1/fam-photo-card/' + thumb[1] + '.jpg', env.SUPABASE_URL);
+        const response = await fetch(endpoint, {method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(9000)});
+        if (response.status !== 200 || response.headers.get('content-type') !== 'image/jpeg') {
+          return reply(request,404,null,'text/plain');
+        }
+        bytes = new Uint8Array(await response.arrayBuffer());
+      } else {
+        if (typeof cached !== 'string' || cached.length > 68000) throw new Error('invalid thumbnail');
+        bytes = Uint8Array.from(atob(cached.replace(/\s/g, '')), ch => ch.charCodeAt(0));
       }
-      return reply(request,404,null,'text/plain');
+      if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) return reply(request,404,null,'text/plain');
+      return reply(request,200,bytes,'image/jpeg','noindex',{'Content-Length':String(bytes.length)});
     } catch { return reply(request,503,null,'text/plain'); }
   }
   const card = /^\/foto\/([1-9][0-9]{0,18})\/?$/.exec(url.pathname);
@@ -229,20 +239,25 @@ export async function handlePublicSharing(request, env) {
     ? /^([1-9][0-9]{0,18})\/?$/.exec(url.searchParams.get('status') || '') : null;
   const preview = (card || legacy)?.[1];
   if (url.origin === appSite && preview && ['GET', 'HEAD'].includes(request.method)) {
-    const canonical = appSite + '/foto/' + preview;
+    const canonical = appSite + '/foto/' + preview + '?v=2';
     const login = appUrl(null, false, preview);
     let image = logo;
     if (env.FAM_PUBLIC_SHARING === 'true') {
       try {
         const id = await rpc(env, 'fam_photo_preview_id', { requested_status: preview }, AbortSignal.timeout(5000));
         if (typeof id === 'string' && new RegExp('^' + uuid + '$', 'i').test(id)) {
-          image = thumbnail(id);
+          image = thumbnail(id) + '?v=2';
         }
       } catch { /* Never substitute the original post. */ }
     }
     if (legacy && image === logo) return null;
     const title = 'Postingan khusus anggota FAM';
-    const head = `<meta name="robots" content="${privateRobots}">
+    const robots = 'noindex, noarchive';
+    const head = `<meta name="robots" content="${robots}">
+<meta name="description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
+<link rel="canonical" href="${canonical}">
+<meta property="og:site_name" content="FAMEDIA">
+<meta property="og:locale" content="id_ID">
 <meta property="og:type" content="website">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
@@ -254,7 +269,7 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
 <meta name="twitter:image" content="${image}">`;
     return reply(request, 200, shell(title, head,
       `<article><h1>${title}</h1><p>Masuk untuk membaca postingan dan komentar.</p><a href="${login}">Masuk ke FAMEDIA</a></article>`),
-      'text/html; charset=utf-8');
+      'text/html; charset=utf-8', robots);
   }
   // Main domain only intercepts public sharing paths; other requests stay with Pages.
   if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;

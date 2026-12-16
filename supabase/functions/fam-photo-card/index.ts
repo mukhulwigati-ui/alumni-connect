@@ -17,12 +17,26 @@ Deno.serve(async req => {
     const bytes = new Uint8Array(await source.arrayBuffer())
     if (bytes.length > 2097152) return new Response(null,{status:413})
     const jpeg = ImageMagick.read(bytes, img => {
-      const scale = Math.min(1, 640 / Math.max(img.width,img.height))
+      const scale = Math.min(1, 480 / Math.max(img.width,img.height))
       if (scale < 1) img.resize(Math.max(1,Math.round(img.width*scale)),Math.max(1,Math.round(img.height*scale)))
       img.strip()
-      img.quality = 74
+      img.quality = 66
       return img.write(MagickFormat.Jpeg, data => new Uint8Array(data))
     })
+    // Only the trusted converter may insert a bounded, stripped thumbnail.
+    // Do not expose backend credentials or send them to the source image host.
+    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    const origin = Deno.env.get('SUPABASE_URL')
+    if (key && origin && jpeg.length <= 49152) {
+      const payload = btoa(String.fromCharCode(...jpeg))
+      const save = fetch(new URL('/rest/v1/rpc/fam_store_card_jpeg',origin), {
+        method:'POST', redirect:'error', signal:AbortSignal.timeout(3500),
+        headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({target:id.slice(0,-4),payload})
+      }).then(async r=>{await r.body?.cancel(); if (!r.ok) console.warn('card cache unavailable',r.status)})
+        .catch(()=>console.warn('card cache unavailable'))
+      EdgeRuntime.waitUntil(save)
+    }
     return new Response(req.method === 'HEAD' ? null : jpeg, {headers:{
       'Content-Type':'image/jpeg','Content-Length':String(jpeg.length),
       'Cache-Control':'private, no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'

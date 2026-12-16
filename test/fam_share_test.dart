@@ -11,6 +11,8 @@ void main() {
   test('member links bypass public lookups while public links keep canonical URLs', () {
     Uri build(bool visible, {String status = '1000000034', String handle = 'ilham'}) =>
         famPostShareUri(id: id, handle: handle, status: status, isPublic: visible);
+    expect(famPostShareUri(id: id, handle: 'ilham', status: '1000000034',
+      isPublic: false, hasPhoto: true).toString(), 'https://famedia.web.id/foto/1000000034?v=2');
     expect(build(false).toString(), 'https://famedia.web.id/?status=1000000034');
     expect(build(false, status: '').toString(), 'https://famedia.web.id/?post=$id');
     expect(build(true).toString(), 'https://famedia.web.id/ilham/status/1000000034');
@@ -33,6 +35,9 @@ void main() {
     ))));
     await tester.tap(find.byTooltip('Bagikan'));
     await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Salin tautan')).height, lessThan(24));
+    expect(find.byIcon(Icons.link_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
     await tester.tap(find.text('Salin tautan'));
     await tester.pumpAndSettle();
     expect(copied, [link.toString()]);
