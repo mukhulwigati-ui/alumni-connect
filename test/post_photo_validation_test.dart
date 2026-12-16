@@ -1,10 +1,42 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('browser encodes a real PNG and selects WebP for upload', () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    for (var i = 0; i < 256; i++) {
+      canvas.drawRect(ui.Rect.fromLTWH(i.toDouble(), 0, 1, 256),
+          ui.Paint()..color = ui.Color.fromARGB(255, i, 100, 200));
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(256, 256);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    final source = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    expect(PostPhotoClient.mime(source), 'image/png');
+    final encoded = await PostPhotoDraft.encoder(source, 64, 64, 200000);
+    expect(encoded, isNotNull);
+    final draft = PostPhotoDraft.chooseEncoding('gradient.png', source, encoded);
+    expect(draft.contentType, 'image/webp');
+    expect(draft.bytes.length, lessThanOrEqualTo(source.length));
+    final codec = await ui.instantiateImageCodec(draft.bytes);
+    final frame = await codec.getNextFrame();
+    expect(frame.image.width, 64);
+    expect(frame.image.height, 64);
+    frame.image.dispose();
+    codec.dispose();
+  }, skip: !kIsWeb);
+
   test('accepts supported photo signatures', () {
     for (final bytes in [
       Uint8List.fromList([255, 216, 255, 0]),
