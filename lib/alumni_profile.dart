@@ -228,19 +228,29 @@ class AlumniProfileHeader extends StatelessWidget {
                     top: coverHeight + 6,
                     left: 124,
                     right: 12,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 4,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        if (showPreferences) IconButton(
-                          tooltip: 'Blokir dan mute',
-                          icon: const Icon(Icons.shield_outlined),
-                          onPressed: onPreferences,
-                        ),
-                        OutlinedButton(
-                          onPressed: onEdit,
-                          style: OutlinedButton.styleFrom(shape: FamUi.controlShape),
-                          child: const Text('Edit profil'),
+                        if (showPreferences) ...[
+                          IconButton(
+                            tooltip: 'Blokir dan mute',
+                            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.shield_outlined, size: 22),
+                            onPressed: onPreferences,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: OutlinedButton(
+                            onPressed: onEdit,
+                            style: OutlinedButton.styleFrom(
+                              shape: FamUi.controlShape,
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            child: const Text('Edit profil', maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                     ),

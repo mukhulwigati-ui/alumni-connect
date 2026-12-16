@@ -140,7 +140,7 @@ void main() {
   testWidgets('editable profile header is responsive in light and dark mode', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    var edited = false;
+    var editCount = 0;
     for (final theme in [ThemeData.light(), ThemeData.dark()]) {
       await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: ListView(
         children: [
@@ -155,7 +155,7 @@ void main() {
             avatar: const CircleAvatar(radius: 48),
             editable: true,
             showPreferences: true,
-            onEdit: () => edited = true,
+            onEdit: () => editCount++,
             onBannerEdit: () {},
             onAvatarEdit: () {},
             onPreferences: () {},
@@ -170,7 +170,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
-    expect(edited, isTrue);
+    expect(editCount, 2);
   });
 
 }
