@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:alumni_connect/fam_share.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +17,10 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     final link = Uri.parse('https://famedia.web.id/?post=$id');
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
-      child: FamShareButton(link: link, isPublic: false),
+      child: FamShareButton(link: link, isPublic: false,
+          publicText: 'Isi internal',
+          cachedPhoto: () => throw StateError('No private preview allowed')),
+
     ))));
     await tester.tap(find.byTooltip('Bagikan'));
     await tester.pumpAndSettle();
@@ -26,9 +31,57 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bagikan lewat…'));
     await tester.pumpAndSettle();
+    expect(find.text('Isi internal'), findsNothing);
+    expect(find.text('FAMEDIA · Publik'), findsNothing);
     for (final name in ['WhatsApp', 'Telegram', 'Facebook', 'X', 'Aplikasi lain']) {
       expect(find.text(name), findsOneWidget);
     }
     expect(find.text('Isi dan foto hanya dapat dibuka oleh anggota FAM yang disetujui.'), findsOneWidget);
+  });
+
+  testWidgets('public preview uses cached bytes on demand and copies only the URL', (tester) async {
+    final link = Uri.parse('https://famedia.web.id/anggota/status/1234567890');
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    var reads = 0;
+    final bytes = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAIAAABLKsIUAAAAE0lEQVR4nGOQLo7ChRhG5Qa9HAAU/oKBoh+LrQAAAABJRU5ErkJggg==');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: FamShareButton(link: link, isPublic: true, publicText: 'Temu\n alumni',
+        cachedPhoto: () { reads++; return bytes; }),
+    ))));
+    await tester.tap(find.byTooltip('Bagikan'));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    await tester.tap(find.text('Bagikan lewat…'));
+    await tester.pumpAndSettle();
+    expect(reads, greaterThan(0));
+    expect(find.text('FAMEDIA · Publik'), findsOneWidget);
+    expect(find.text('Temu alumni'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    await tester.tap(find.text('Salin tautan'));
+    await tester.pumpAndSettle();
+    expect(copied, [link.toString()]);
+  });
+
+  testWidgets('uncached photo has a local placeholder on a narrow screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: FamShareButton(link: Uri.parse('https://famedia.web.id/anggota/status/1234567890'),
+        isPublic: true, cachedPhoto: () => null),
+    ))));
+    await tester.tap(find.byTooltip('Bagikan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bagikan lewat…'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

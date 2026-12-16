@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -8,10 +10,53 @@ import 'fam_share_platform.dart' if (dart.library.js_interop) 'fam_share_web.dar
 enum _ShareAction { copy, destinations }
 
 class FamShareButton extends StatelessWidget {
-  const FamShareButton({super.key, required this.link, required this.isPublic});
+  const FamShareButton({super.key, required this.link, required this.isPublic,
+    this.publicText, this.cachedPhoto});
 
   final Uri link;
   final bool isPublic;
+  final String? publicText;
+  final Uint8List? Function()? cachedPhoto;
+
+  Widget _preview(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final caption = publicText?.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+    final bytes = cachedPhoto?.call();
+    Widget placeholder() => Icon(
+      cachedPhoto == null ? Icons.article_outlined : Icons.photo_outlined,
+      color: colors.primary, size: 30,
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox.square(dimension: 64, child: bytes == null
+              ? placeholder()
+              : Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 192,
+                  semanticLabel: 'Foto postingan publik',
+                  errorBuilder: (_, error, stack) => placeholder())),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('FAMEDIA · Publik', style: TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w600, color: colors.primary)),
+            const SizedBox(height: 4),
+            Text(caption.isEmpty ? (cachedPhoto == null ? 'Postingan FAMEDIA' : 'Foto postingan') : caption,
+              maxLines: 3, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          ],
+        )),
+      ]),
+    );
+  }
 
   Future<void> _copy(BuildContext context) async {
     try {
@@ -19,7 +64,7 @@ class FamShareButton extends StatelessWidget {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Tautan postingan disalin.')),
       );
-    } on PlatformException {
+    } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Tautan belum bisa disalin.')),
       );
@@ -42,7 +87,12 @@ class FamShareButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (isPublic) _preview(dialog),
             SelectableText(value, maxLines: 3),
+            if (isPublic) const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Hanya tautan yang dibagikan. Siapa saja dapat membuka postingan ini.'),
+            ),
             if (!isPublic) const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Isi dan foto hanya dapat dibuka oleh anggota FAM yang disetujui.'),
@@ -56,7 +106,7 @@ class FamShareButton extends StatelessWidget {
                   onPressed: () async {
                     try {
                       if (await launchUrl(destination.$3, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) return;
-                    } on PlatformException {
+                    } catch (_) {
                       // Keep the link selectable in the dialog.
                     }
                     if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(
