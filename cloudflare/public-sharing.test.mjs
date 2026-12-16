@@ -61,8 +61,11 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
     assert.ok(html.includes(`rel="canonical" href="${appSite}/${handle}/status/${status}"`));
     assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
-    assert.ok(html.includes(`?post=${id}&amp;join=1`));
+    assert.ok(html.includes(`?status=${status}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
+    assert.ok(html.includes('"name":"@alumni_test"'));
+    assert.ok(html.includes('<p>Jadwal temu alumni</p>'));
+    assert.ok(!html.includes('<p>Acara'));
     assert.ok(html.includes('\\u003cscript>'));
     assert.doesNotMatch(html, /<script>alert|hidden@example\.org|inbox content/);
   }
@@ -156,4 +159,54 @@ test('RPC redirects are rejected without following or exposing private content',
   assert.match(response.headers.get('X-Robots-Tag'), /noindex/);
   assert.equal(upstream.mock.callCount(), 1);
   assert.doesNotMatch(await response.text(), /og:title|og:image/);
+});
+
+test('numeric sitemap revalidates visibility before 304 and drops invalid and duplicate links', async t => {
+  const env = { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL: 'https://database.example', SUPABASE_PUBLISHABLE_KEY: 'test' };
+  const row = { mention_handle: handle, status_id: status };
+  let rows = [row, row, { ...row, mention_handle: '../member' }, { ...row, status_id: '0' },
+    { ...row, status_id: '9223372036854775808' }, { id: privateId }, null];
+  const backend = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.pathname, '/rest/v1/rpc/fam_public_status_sitemap');
+    assert.equal(url.searchParams.get('select'), 'status_id,mention_handle');
+    return rows ? Response.json(rows) : new Response(null, { status: 503 });
+  });
+  const get = (tag, method = 'GET') => worker.fetch(new Request(appSite + '/sitemap.xml', {
+    method, headers: tag ? { 'If-None-Match': tag } : {},
+  }), env);
+  const first = await get();
+  assert.equal(first.status, 200);
+  assert.match(first.headers.get('Cache-Control'), /private, no-cache, must-revalidate/);
+  const tag = first.headers.get('ETag');
+  assert.match(tag, /^"[a-f0-9]{64}"$/);
+  const body = await first.text();
+  assert.equal(body.match(/<loc>/g).length, 1);
+  assert.ok(body.includes('<loc>' + appSite + '/' + handle + '/status/' + status + '</loc>'));
+  const repeat = await get('"old", W/' + tag);
+  assert.equal(repeat.status, 304);
+  assert.equal(await repeat.text(), '');
+  const head = await get(null, 'HEAD');
+  assert.equal(head.headers.get('ETag'), tag);
+  assert.equal(await head.text(), '');
+  rows = [];
+  const revoked = await get(tag);
+  assert.equal(revoked.status, 200);
+  assert.notEqual(revoked.headers.get('ETag'), tag);
+  assert.doesNotMatch(await revoked.text(), /<loc>/);
+  rows = null;
+  const offline = await get(tag);
+  assert.equal(offline.status, 503);
+  assert.equal(offline.headers.get('ETag'), null);
+  assert.equal(backend.mock.callCount(), 5);
+});
+
+test('long first lines remain complete and never duplicate the headline', async t => {
+  const body = 'Pesan panjang '.repeat(12).trim();
+  t.mock.method(globalThis, 'fetch', async () => Response.json([{
+    id, status_id: status, mention_handle: handle, body, created_at: '2026-12-14T10:00:00Z',
+  }]));
+  const page = await worker.fetch(new Request(appSite + '/' + handle + '/status/' + status),
+    { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL: 'https://database.example', SUPABASE_PUBLISHABLE_KEY: 'test' });
+  const article = (await page.text()).split('<article>')[1].split('</article>')[0];
+  assert.ok(article.includes('<h1>Postingan alumni</h1><p>' + body + '</p>'));
 });

@@ -988,19 +988,12 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool pendingInbox = Push.openInboxOnLaunch;
 
   static const officialSite = 'https://famedia.web.id';
-  static const publicShareSite = 'https://fam-media-api.mukhulwigati.workers.dev';
-  Uri sharePostUri(Map<String, dynamic> post) {
-    final id = post['id'].toString();
-    final handle = feedHandles[post['author_id']?.toString()] ?? '';
-    final status = post['status_id']?.toString() ?? '';
-    if (RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle) &&
-        RegExp(r'^[0-9]{1,19}$').hasMatch(status)) {
-      return Uri.parse('$officialSite/$handle/status/$status');
-    }
-    // Preserve a working private fallback when canonical metadata is absent.
-    if (post['is_public'] != true) return Uri.parse('$officialSite/?post=$id');
-    return Uri.parse('$publicShareSite/post/$id');
-  }
+  Uri sharePostUri(Map<String, dynamic> post) => famPostShareUri(
+    id: post['id'].toString(),
+    handle: feedHandles[post['author_id']?.toString()] ?? '',
+    status: post['status_id']?.toString() ?? '',
+    isPublic: post['is_public'] == true,
+  );
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
   String? pendingStatusId;

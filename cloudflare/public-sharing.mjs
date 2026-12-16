@@ -20,7 +20,11 @@ function escape(value) {
 async function rpc(env, name, parameters, signal) {
   const database = new URL(env.SUPABASE_URL);
   if (database.protocol !== 'https:' || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('invalid backend');
-  const response = await fetch(new URL('/rest/v1/rpc/' + name, database), {
+  const endpoint = new URL('/rest/v1/rpc/' + name, database);
+  if (name === 'fam_public_status_sitemap') {
+    endpoint.searchParams.set('select', 'status_id,mention_handle');
+  }
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       apikey: env.SUPABASE_PUBLISHABLE_KEY,
@@ -102,19 +106,47 @@ function short(value, length) {
   return characters.length <= length ? value : characters.slice(0, length - 1).join('') + '…';
 }
 
-function canonicalPost(post, id) {
+function numericUrl(post) {
   const handle = post.mention_handle;
   const status = post.status_id;
   if (typeof handle === 'string' && /^[a-z0-9_]{3,30}$/.test(handle) &&
-      typeof status === 'string' && /^[0-9]{1,19}$/.test(status)) {
+      typeof status === 'string' && /^[1-9][0-9]{0,18}$/.test(status) &&
+      (status.length < 19 || status <= '9223372036854775807')) {
     return appSite + '/' + handle + '/status/' + status;
   }
-  return site + '/post/' + id;
+  return null;
+}
+
+function canonicalPost(post, id) {
+  return numericUrl(post) ?? site + '/post/' + id;
+}
+
+async function sitemapResponse(request, rows) {
+  // Recheck public visibility even for conditional requests. Never cache at the edge.
+  const urls = new Set();
+  for (const row of rows) {
+    const link = row && numericUrl(row);
+    if (link) urls.add(link);
+  }
+  const entries = Array.from(urls, url => `<url><loc>${escape(url)}</loc></url>`).join('');
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>' +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(xml));
+  const tag = '"' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') + '"';
+  const matches = (request.headers.get('If-None-Match') ?? '').split(',')
+    .some(value => value.trim().replace(/^W\//, '') === tag);
+  return reply(request, matches ? 304 : 200, matches ? null : xml,
+    'application/xml; charset=utf-8', 'noindex',
+    { ETag: tag, 'Cache-Control': 'private, no-cache, must-revalidate' });
 }
 
 function publicPage(request, id, post) {
   const body = post.body.trim();
-  const title = short(body.split('\n', 1)[0].trim() || 'Postingan alumni', 85);
+  const [first, ...rest] = body.split('\n');
+  const title = short(first.trim() || 'Postingan alumni', 85);
+  const compact = first.trim() === title;
+  const heading = compact ? title : 'Postingan alumni';
+  const text = compact ? rest.join('\n').trim() : body;
   const description = short(body.replace(/\s+/g, ' '), 180);
   const canonical = canonicalPost(post, id);
   const image = post.photo_attached ? site + '/share-media/' + id : logo;
@@ -122,9 +154,10 @@ function publicPage(request, id, post) {
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
   const structured = JSON.stringify({
     '@context': 'https://schema.org', '@type': 'SocialMediaPosting',
-    headline: title, description, image, url: canonical,
+    headline: title, description, image, url: canonical, inLanguage: 'id-ID',
+    ...(numericUrl(post) ? { author: { '@type': 'Person', name: '@' + post.mention_handle } } : {}),
     ...(published ? { datePublished: published } : {}),
-    publisher: { '@type': 'Organization', name: brand, url: site },
+    publisher: { '@type': 'Organization', name: brand, url: appSite },
   }).replace(/</g, '\\u003c');
   const properties = {
     'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
@@ -145,9 +178,9 @@ ${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="
   }).format(date) : '';
   return reply(request, 200, shell(`${title} · ${brand}`, head, `<article>
 ${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
-<h1>${escape(title)}</h1><p>${escape(body)}</p>
+<h1>${escape(heading)}</h1>${text ? `<p>${escape(text)}</p>` : ''}
 ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
-</article>${callToAction(id)}`), 'text/html; charset=utf-8', 'index, follow');
+</article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 
 async function serveImage(request, env, id, signal) {
@@ -212,13 +245,7 @@ export async function handlePublicSharing(request, env) {
     if (imageId) return await serveImage(request, env, imageId, signal);
     if (sitemap) {
       const rows = await rpc(env, 'fam_public_status_sitemap', {}, signal);
-      const links = rows.filter((row) => typeof row.id === 'string' && postPath.test('/post/' + row.id))
-        .map((row) => canonicalPost(row, row.id))
-        .filter((link) => link.startsWith(appSite + '/'))
-        .map((link) => `<url><loc>${escape(link)}</loc></url>`).join('');
-      return reply(request, 200, '<?xml version="1.0" encoding="UTF-8"?>' +
-        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${links}</urlset>`,
-        'application/xml; charset=utf-8', 'noindex');
+      return await sitemapResponse(request, rows);
     }
     const rows = statusMatch
       ? await rpc(env, 'fam_public_status', { requested_status: statusMatch[2] }, signal)
