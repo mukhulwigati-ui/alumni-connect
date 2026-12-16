@@ -47,7 +47,7 @@ void main() {
     picture.dispose();
     final Uint8List source = data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     const target = 100000;
-    final result = await encodeWebp(source, width, height, target);
+    final result = await encodeWebp(source, 1440, 1440, target);
     expect(result, isNotNull);
     final encoded = result!;
     expect(PostPhotoClient.mime(encoded), 'image/webp');
