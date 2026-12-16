@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:alumni_connect/alumni_profile.dart';
+import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 void main() {
   test('normalizes Indonesian local numbers and keeps explicit international numbers', () {
@@ -82,6 +84,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Banner default profil'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('profile photos do not request bytes until visible', (tester) async {
+    final previousInterval = VisibilityDetectorController.instance.updateInterval;
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
+    addTearDown(() => VisibilityDetectorController.instance.updateInterval = previousInterval);
+    await tester.binding.setSurfaceSize(const Size(320, 500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var reads = 0;
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(
+      controller: scroll,
+      children: [
+        const SizedBox(height: 600),
+        ProfilePostPhoto(id: 'profile-post', manual: false, readToken: () { reads++; return null; }),
+        const SizedBox(height: 500),
+      ],
+    ))));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    scroll.jumpTo(450);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('Foto gagal dimuat. Coba lagi'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('profile photos preserve personal data saver and can retry', (tester) async {
+    final previousInterval = VisibilityDetectorController.instance.updateInterval;
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
+    addTearDown(() => VisibilityDetectorController.instance.updateInterval = previousInterval);
+    var reads = 0;
+    Widget photo(bool manual) => MaterialApp(home: Scaffold(body: Center(
+      child: ProfilePostPhoto(id: 'manual-photo', manual: manual, readToken: () { reads++; return null; }),
+    )));
+    await tester.pumpWidget(photo(true));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    expect(tester.widget<PostPhoto>(find.byType(PostPhoto)).manual, isTrue);
+    await tester.tap(find.text('Tampilkan foto'));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('Foto gagal dimuat. Coba lagi'), findsOneWidget);
+    await tester.pumpWidget(photo(false));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(tester.widget<PostPhoto>(find.byType(PostPhoto)).manual, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('editable profile header is responsive in light and dark mode', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var edited = false;
+    for (final theme in [ThemeData.light(), ThemeData.dark()]) {
+      await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: ListView(
+        children: [
+          AlumniProfileHeader(
+            profile: const {
+              'display_name': 'Nama Anggota FAM yang Panjang',
+              'verified_management_role': 'super_admin',
+              'mention_handle': 'fam',
+              'bio': 'Satu almamater. Sejuta cerita.',
+              'city': 'Jepara',
+            },
+            avatar: const CircleAvatar(radius: 48),
+            editable: true,
+            showPreferences: true,
+            onEdit: () => edited = true,
+            onBannerEdit: () {},
+            onAvatarEdit: () {},
+            onPreferences: () {},
+          ),
+        ],
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('@fam'), findsOneWidget);
+      expect(find.text('Super Admin'), findsOneWidget);
+      expect(find.text('Edit profil'), findsOneWidget);
+      await tester.tap(find.text('Edit profil'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(edited, isTrue);
   });
 
 }

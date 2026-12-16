@@ -221,11 +221,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       banner: profileBanner(target, viewer),
-      activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString()),
+      activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString(), role: profile['verified_management_role']),
     ));
   }
 
-  Widget profileActivity(String sid, String target, String viewer, String authorName) => AlumniProfileActivity(
+  Widget profileActivity(String sid, String target, String viewer, String authorName, {Object? role}) => AlumniProfileActivity(
     key: ValueKey((sid, target, viewer, legacyBackend)),
     tabs: [
       ProfileActivityTab.posts,
@@ -243,7 +243,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       final fields = [
         'id,body,created_at',
-        if (!legacyBackend) 'photo_attached,original_post_id,original:original_post(body)',
+        if (!legacyBackend) 'photo_attached,original_post_id,original:original_post(id,body,photo_attached)',
       ].join(',');
       var query = db.from('posts').select(fields).eq('school_id', sid).eq('author_id', target);
       if (!legacyBackend) {
@@ -261,17 +261,28 @@ class _OnlineHomeState extends State<OnlineHome> {
       final original = row['original'] as Map<String, dynamic>?;
       final originalBody = original?['body']?.toString();
       final repost = activity == ProfileActivityTab.reposts;
-      final media = activity == ProfileActivityTab.media;
-      final hasPhoto = row['photo_attached'] == true;
+      final hasPhoto = !reply && PostPhotoClient.enabled && row['photo_attached'] == true;
+      final originalPhotoId = original?['photo_attached'] == true && original?['id'] is String
+          ? original!['id'] as String : null;
       final body = repost ? (originalBody ?? 'Postingan asli tidak tersedia') : row['body'].toString();
+      final muted = TextStyle(color: colors.onSurfaceVariant, fontSize: 12);
+      Widget photo(String photoId) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: ProfilePostPhoto(
+          key: ValueKey(photoId), id: photoId, manual: manualPostPhotos,
+          readToken: () => mounted && school == sid && db.auth.currentUser?.id == viewer
+              ? db.auth.currentSession?.accessToken : null,
+        ),
+      );
       return Column(
         key: ValueKey(id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
+            hoverColor: colors.onSurface.withValues(alpha: 0.035),
             onTap: () => openPostDetail(reply ? row['post_id'] as String : id, commentId: reply ? id : null),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 15, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -285,47 +296,48 @@ class _OnlineHomeState extends State<OnlineHome> {
                           spacing: 8,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(authorName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text(relativeTime(row['created_at']), style: const TextStyle(color: Color(0xFF53665D))),
+                            Text(authorName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            FamProfileRoleBadge(role: role, compact: true),
+                            Text('· ${relativeTime(row['created_at'])}', style: muted),
                           ],
                         ),
                         if (reply || repost) Text(
                           reply ? 'Balasan' : 'Posting ulang',
-                          style: const TextStyle(color: Color(0xFF53665D), fontSize: 12),
+                          style: muted,
                         ),
                         const SizedBox(height: 4),
-                        if (body.isNotEmpty) Text(body, maxLines: 6, overflow: TextOverflow.ellipsis),
+                        if (body.isNotEmpty) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, height: 1.4)),
+                        if (hasPhoto) photo(id),
+                        if (repost && PostPhotoClient.enabled && originalPhotoId != null)
+                          photo(originalPhotoId),
                         if (!repost && row['original_post_id'] != null)
                           Container(
                             width: double.infinity,
-                            margin: const EdgeInsets.only(top: 8),
+                            margin: const EdgeInsets.only(top: 9),
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              border: Border.all(color: const Color(0xFFDCE7E1)),
+                              color: colors.surfaceContainerLow,
+                              border: Border.all(color: colors.outlineVariant),
                               borderRadius: FamUi.panelRadius,
                             ),
-                            child: Text(originalBody ?? 'Postingan asli tidak tersedia',
-                              maxLines: 3, overflow: TextOverflow.ellipsis),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(originalBody ?? 'Postingan asli tidak tersedia',
+                                maxLines: 5, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(height: 1.4)),
+                              if (PostPhotoClient.enabled && originalPhotoId != null)
+                                photo(originalPhotoId),
+                            ]),
                           ),
-                        if (hasPhoto && !media) Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('Ada foto', style: TextStyle(color: colors.primary)),
-                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.chevron_right, size: 18, color: Color(0xFF53665D)),
+                  const SizedBox(width: 5),
+                  Icon(Icons.chevron_right, size: 17, color: colors.onSurfaceVariant),
                 ],
               ),
             ),
           ),
-          if (media)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: PostPhoto(id: id, readToken: () => db.auth.currentUser?.id == viewer
-                  ? db.auth.currentSession?.accessToken : null),
-            ),
           const Divider(height: 1),
         ],
       );
@@ -3663,7 +3675,13 @@ update(() { sending = true; error = null; });
                   onAvatarEdit: busy ? null : () => run(uploadAvatar),
                   onPreferences: busy ? null : openMemberPreferences,
                 ),
-                profileActivity(school!, user.id, user.id, membership['display_name']?.toString() ?? 'Alumni'),
+                profileActivity(school!, user.id, user.id, membership['display_name']?.toString() ?? 'Alumni',
+                  role: switch (managementRole) {
+                    FamManagementRole.superAdmin => 'super_admin',
+                    FamManagementRole.admin => 'admin',
+                    FamManagementRole.moderator => 'moderator',
+                    null => null,
+                  }),
               ],
             ],
         ];
