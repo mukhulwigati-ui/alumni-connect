@@ -17,6 +17,8 @@ Future<Uint8List?> encodeWebp(Uint8List bytes, int width, int height, int target
     final scale = math.min(1.0, math.min(width / image.naturalWidth, height / image.naturalHeight));
     final canvas = html.CanvasElement(width: math.max(1, (image.naturalWidth * scale).round()), height: math.max(1, (image.naturalHeight * scale).round()));
     canvas.context2D.drawImageScaled(image, 0, 0, canvas.width!, canvas.height!);
+    Uint8List? smallest;
+    final budget = math.min(target, bytes.length);
     for (final quality in [0.82, 0.70, 0.58, 0.46]) {
       final blob = await canvas.toBlob('image/webp', quality);
       if (blob.type != 'image/webp') return null;
@@ -25,11 +27,19 @@ Future<Uint8List?> encodeWebp(Uint8List bytes, int width, int height, int target
       reader.readAsArrayBuffer(blob);
       await loaded;
       final result = reader.result;
-      if (result is! ByteBuffer) return null;
-      final output = result.asUint8List();
-      if (output.length <= target || quality == 0.46) return output;
+      // dart:html can expose an ArrayBuffer as an already typed byte view.
+      final Uint8List output;
+      if (result is Uint8List) {
+        output = result;
+      } else if (result is ByteBuffer) {
+        output = result.asUint8List();
+      } else {
+        return smallest;
+      }
+      if (output.length <= budget) return output;
+      if (smallest == null || output.length < smallest.length) smallest = output;
     }
-    return null;
+    return smallest;
   } catch (_) {
     return null;
   } finally {
