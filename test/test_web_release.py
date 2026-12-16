@@ -54,6 +54,70 @@ class WebReleaseTest(unittest.TestCase):
                 self.assertNotIn(forbidden, worker)
                 self.assertNotIn(forbidden, bootstrap)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js unavailable")
+    def test_safe_update(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root)
+            prepare(root, REVISION)
+            index = (root / "index.html").read_text()
+            watcher = index.split('<script id="fam-update">')[1].split('</script>')[0]
+            subprocess.run(["node", "-e", r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const current = '1'.repeat(40), latest = '2'.repeat(40);
+async function run({path='/member/status/123', edit, commit=latest, hidden=false, fail=false}={}) {
+  const handlers = {}, buttons = {}, nav = [], location = new URL(path,'https://famedia.web.id');
+  let calls=0, removed=false;
+  location.replace = url => nav.push(url);
+  const on = (name, fn) => handlers[name] = fn;
+  const document = {
+    hidden, hasFocus:()=>true, addEventListener:on,
+    querySelector:()=>({content:current}), body:{appendChild(){}},
+    createElement:()=>({style:{},setAttribute(){},remove(){removed=true;},
+      appendChild(b){buttons[b.textContent]=b.onclick;}})
+  };
+  const window = {addEventListener:on, confirm:()=>false};
+  vm.runInNewContext(process.argv[1],{document,window,navigator:{onLine:true},location,
+    history:{replaceState(){}}, URL, AbortController, setTimeout, clearTimeout,
+    setInterval(fn){handlers.tick=fn;},
+    async fetch(url,opts){
+      calls++;
+      assert.equal(url,'/release.json');
+      assert.equal(opts.credentials,'omit');
+      if(edit) handlers[edit]({});
+      if(fail) throw Error('offline');
+      return {ok:true,json:async()=>({commit})};
+    }});
+  await handlers.DOMContentLoaded?.();
+  await handlers.visibilitychange?.();
+  await handlers.tick?.();
+  return {nav,buttons,calls,window,removed:()=>removed};
+}
+(async()=>{
+  const fresh=await run();
+  assert.deepEqual(fresh.nav,['https://famedia.web.id/member/status/123?_fam_update='+latest]);
+  for(const edit of ['pointerdown','input','change','keydown','drop','paste','compositionstart']){
+    const active=await run({edit});
+    assert.equal(active.nav.length,0);
+    active.buttons.Perbarui();
+    assert.equal(active.nav.length,0);
+    active.buttons.Nanti();
+    assert.ok(active.removed());
+  }
+  for(const arg of [{commit:current},{commit:'invalid'},{fail:true}]){
+    const same=await run(arg);
+    assert.equal(same.calls,1);
+    assert.equal(same.nav.length,0);
+    assert.deepEqual(same.buttons,{});
+  }
+  for(const arg of [{hidden:true},{path:'/?code=x'},{path:'/#access_token=x'},
+                    {path:'/auth/callback'},{path:'/?_fam_update='+latest}]){
+    assert.equal((await run(arg)).calls,0);
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""", watcher], check=True)
+
     def test_new_bundle_gets_new_filenames_and_same_bundle_is_stable(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

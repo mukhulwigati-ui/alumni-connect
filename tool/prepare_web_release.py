@@ -100,7 +100,9 @@ def prepare(directory: Path, revision: str) -> dict[str, str]:
     )
     if script_count != 1 or html.count("</head>") != 1:
         raise ValueError("Unexpected Flutter HTML entrypoint")
-    html = html.replace("</head>", f'<meta name="fam-release" content="{revision}">\n</head>')
+    watcher = Path(__file__).with_name("web_update.js").read_text(encoding="utf-8")
+    html = html.replace("</head>", f'<meta name="fam-release" content="{revision}">\n'
+                        f'<script id="fam-update">{watcher}</script>\n</head>')
     manifest = {
         "commit": revision,
         "main": main_name,
