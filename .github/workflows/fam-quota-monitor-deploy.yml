@@ -98,5 +98,5 @@ jobs:
           curl -fsS -X PUT -H "Authorization: Bearer $CF_DEPLOY_TOKEN" \
             -H 'Content-Type: application/json' -d '[{"cron":"*/10 * * * *"}]' \
             "$base/schedules" -o "$work/schedule.json"
-          jq -e '.success and any(.result[]; .cron=="*/10 * * * *")' "$work/schedule.json" >/dev/null
+          jq -e '.success == true and any(.result.schedules[]?; .cron == "*/10 * * * *")' "$work/schedule.json" >/dev/null
           printf 'Independent quota monitor scheduled every ten minutes.\n'
