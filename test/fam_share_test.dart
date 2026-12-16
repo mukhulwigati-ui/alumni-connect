@@ -8,6 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const id = '30000000-0000-0000-0000-000000000001';
 
+  test('member links bypass public lookups while public links keep canonical URLs', () {
+    Uri build(bool visible, {String status = '1000000034', String handle = 'ilham'}) =>
+        famPostShareUri(id: id, handle: handle, status: status, isPublic: visible);
+    expect(build(false).toString(), 'https://famedia.web.id/?status=1000000034');
+    expect(build(false, status: '').toString(), 'https://famedia.web.id/?post=$id');
+    expect(build(true).toString(), 'https://famedia.web.id/ilham/status/1000000034');
+    expect(build(true, handle: '').toString(), 'https://fam-media-api.mukhulwigati.workers.dev/post/$id');
+  });
+
   testWidgets('share menu copies only the private member link and offers relevant services', (tester) async {
     final copied = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -36,7 +45,7 @@ void main() {
     for (final name in ['WhatsApp', 'Telegram', 'Facebook', 'X', 'Aplikasi lain']) {
       expect(find.text(name), findsOneWidget);
     }
-    expect(find.text('Isi dan foto hanya dapat dibuka oleh anggota FAM yang disetujui.'), findsOneWidget);
+    expect(find.textContaining('Pratinjau tautan memakai logo FAMEDIA'), findsOneWidget);
   });
 
   testWidgets('public preview uses cached bytes on demand and copies only the URL', (tester) async {
