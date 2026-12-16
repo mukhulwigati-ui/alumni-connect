@@ -157,13 +157,24 @@ class PostPhotoDraft {
     }
     final bytes = await file.readAsBytes();
     final converted = await encoder(bytes, width, height, targetBytes);
-    if (converted != null && PostPhotoClient.mime(converted) == 'image/webp' && converted.length <= PostPhotoClient.maxBytes) {
-      return PostPhotoDraft(name: file.name, bytes: converted, contentType: 'image/webp');
+    return chooseEncoding(file.name, bytes, converted);
+  }
+
+  // A valid WebP is preferred, but never increase the upload size solely to
+  // change its format. Retain a supported, smaller original when appropriate.
+  @visibleForTesting
+  static PostPhotoDraft chooseEncoding(String name, Uint8List original, Uint8List? converted) {
+    final originalType = PostPhotoClient.mime(original);
+    final originalUsable = PostPhotoClient.isSupportedPhoto(original);
+    if (converted != null &&
+        PostPhotoClient.mime(converted) == 'image/webp' &&
+        converted.length <= PostPhotoClient.maxBytes &&
+        (!originalUsable || converted.length <= original.length)) {
+      return PostPhotoDraft(name: name, bytes: converted, contentType: 'image/webp');
     }
-    if (bytes.length > PostPhotoClient.maxBytes) throw const FormatException('Foto maksimal 2 MB.');
-    final type = PostPhotoClient.mime(bytes);
-    if (type == null) throw const FormatException('Gunakan foto JPG, PNG, atau WebP.');
-    return PostPhotoDraft(name: file.name, bytes: bytes, contentType: type);
+    if (original.length > PostPhotoClient.maxBytes) throw const FormatException('Foto maksimal 2 MB.');
+    if (originalType == null) throw const FormatException('Gunakan foto JPG, PNG, atau WebP.');
+    return PostPhotoDraft(name: name, bytes: original, contentType: originalType);
   }
 }
 
