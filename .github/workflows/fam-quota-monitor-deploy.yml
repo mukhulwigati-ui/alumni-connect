@@ -96,7 +96,7 @@ jobs:
             "$base/subdomain" -o "$work/domain.json"
           jq -e '.success and .result.enabled == false and .result.previews_enabled == false' "$work/domain.json" >/dev/null
           curl -fsS -X PUT -H "Authorization: Bearer $CF_DEPLOY_TOKEN" \
-            -H 'Content-Type: application/json' -d '[{"cron":"*/10 * * * *"}]' \
+            -H 'Content-Type: application/json' -d '[{"cron":"2 * * * *"}]' \
             "$base/schedules" -o "$work/schedule.json"
-          jq -e '.success == true and any(.result.schedules[]?; .cron == "*/10 * * * *")' "$work/schedule.json" >/dev/null
-          printf 'Independent quota monitor scheduled every ten minutes.\n'
+          jq -e '.success == true and any(.result.schedules[]?; .cron == "2 * * * *")' "$work/schedule.json" >/dev/null
+          printf 'Independent quota monitor scheduled hourly at minute 2.\n'
