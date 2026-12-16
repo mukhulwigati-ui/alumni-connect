@@ -1,0 +1,140 @@
+import json
+from pathlib import Path
+import tempfile
+import shutil
+import subprocess
+import unittest
+
+from tool.prepare_web_release import CACHE_NAMES, prepare
+from tool.verify_web_release import verify
+from urllib.parse import urlsplit
+
+REVISION = "1" * 40
+BOOTSTRAP = """// Flutter loader
+_flutter.buildConfig = {"builds":[{"compileTarget":"dart2js","mainJsPath":"main.dart.js"},{}]};
+
+_flutter.loader.load({
+  serviceWorkerSettings: {
+    serviceWorkerVersion: "2762279413"
+  }
+});
+"""
+
+
+class WebReleaseTest(unittest.TestCase):
+    def fixture(self, root: Path, code: bytes = b"new main JS"):
+        (root / "index.html").write_text('<html><head></head><body><script src="flutter_bootstrap.js" async></script></body></html>')
+        (root / "main.dart.js").write_bytes(code)
+        (root / "flutter_bootstrap.js").write_text(BOOTSTRAP)
+        (root / "flutter_service_worker.js").write_text("old cache-first worker")
+
+    def test_versioned_entrypoints_and_legacy_cleanup(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root)
+            result = prepare(root, REVISION)
+            self.assertEqual(json.loads((root / "release.json").read_text()), result)
+            index = (root / "index.html").read_text()
+            self.assertIn(result["bootstrap"], index)
+            self.assertIn(f'name="fam-release" content="{REVISION}"', index)
+            bootstrap = (root / result["bootstrap"]).read_text()
+            self.assertIn(result["main"], bootstrap)
+            self.assertNotIn("serviceWorkerSettings", bootstrap)
+            self.assertIn("_flutter.loader.load();", bootstrap)
+            self.assertIn("registration.scope === scope", bootstrap)
+            self.assertIn("registration.unregister()", bootstrap)
+            self.assertEqual((root / result["main"]).read_bytes(), (root / "main.dart.js").read_bytes())
+            self.assertEqual((root / result["bootstrap"]).read_bytes(), (root / "flutter_bootstrap.js").read_bytes())
+            worker = (root / "flutter_service_worker.js").read_text()
+            for name in CACHE_NAMES:
+                self.assertIn(name, worker)
+                self.assertIn(name, bootstrap)
+            self.assertNotIn("addEventListener('fetch'", worker)
+            for forbidden in ("localStorage", "sessionStorage", "indexedDB", "document.cookie", "location.reload"):
+                self.assertNotIn(forbidden, worker)
+                self.assertNotIn(forbidden, bootstrap)
+
+    def test_new_bundle_gets_new_filenames_and_same_bundle_is_stable(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root, b"build A")
+            first = prepare(root, REVISION)
+            self.fixture(root, b"build A")
+            same = prepare(root, "2" * 40)
+            self.fixture(root, b"build B")
+            second = prepare(root, "3" * 40)
+            self.assertEqual(first["main"], same["main"])
+            self.assertEqual(first["bootstrap"], same["bootstrap"])
+            self.assertNotEqual(first["main"], second["main"])
+            self.assertNotEqual(first["bootstrap"], second["bootstrap"])
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js unavailable")
+    def test_worker_retires_only_flutter_cache_and_preserves_other_storage(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root)
+            prepare(root, REVISION)
+            # Execute the replacement worker with browser-like mocked APIs.
+            check = """
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert/strict');
+(async () => {
+  const events = {};
+  const removed = [];
+  let skipped = 0, claimed = 0, unregistered = 0;
+  vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {
+    self: {
+      addEventListener: (name, handler) => events[name] = handler,
+      skipWaiting: async () => { skipped++; },
+      clients: {claim: async () => { claimed++; }},
+      registration: {unregister: async () => { unregistered++; }},
+    },
+    caches: {delete: async name => { removed.push(name); }},
+  });
+  let pending;
+  events.install({waitUntil: p => pending = p});
+  await pending;
+  events.activate({waitUntil: p => pending = p});
+  await pending;
+  assert.equal(skipped, 1);
+  assert.equal(claimed, 1);
+  assert.equal(unregistered, 1);
+  assert.equal(events.fetch, undefined);
+  assert.deepEqual(removed.sort(), ['flutter-app-cache', 'flutter-app-manifest', 'flutter-temp-cache']);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+            subprocess.run(["node", "-e", check, str(root / "flutter_service_worker.js")], check=True)
+
+    def test_public_verification_detects_stale_shell_and_mismatched_bundle(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root)
+            result = prepare(root, REVISION)
+            def fetch(url):
+                return (root / (urlsplit(url).path.lstrip("/") or "index.html")).read_bytes()
+            self.assertIn(REVISION, verify(REVISION, fetch))
+            index = (root / "index.html").read_text()
+            (root / "index.html").write_text(index.replace(REVISION, "2" * 40))
+            with self.assertRaisesRegex(RuntimeError, "Public HTML"):
+                verify(REVISION, fetch)
+            (root / "index.html").write_text(index)
+            (root / result["main"]).write_bytes(b"stale cached main")
+            with self.assertRaisesRegex(RuntimeError, "main bytes differ"):
+                verify(REVISION, fetch)
+
+    def test_reject_unexpected_bootstrap_without_modifying_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.fixture(root)
+            (root / "flutter_bootstrap.js").write_text("unexpected bootstrap")
+            original = (root / "index.html").read_bytes()
+            with self.assertRaisesRegex(ValueError, "Unexpected Flutter bootstrap"):
+                prepare(root, REVISION)
+            self.assertEqual((root / "index.html").read_bytes(), original)
+            self.assertEqual((root / "flutter_service_worker.js").read_text(), "old cache-first worker")
+            self.assertFalse((root / "release.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

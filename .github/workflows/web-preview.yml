@@ -119,6 +119,10 @@ jobs:
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
         run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+      - name: Prepare fingerprinted web release and retire legacy shell cache
+        run: |
+          python3 -m unittest discover -s test -p test_web_release.py
+          python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
       - name: Prepare post link fallback and Android association
         env:
           FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
@@ -156,7 +160,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-        if: inputs.smart_sharing
         with:
           persist-credentials: false
       - name: Apply tested public routes after verifying the production database
@@ -192,3 +195,5 @@ jobs:
           python3 tool/deploy_smart_sharing.py --apply
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify release served by famedia.web.id
+        run: python3 tool/verify_web_release.py "$GITHUB_SHA"
