@@ -191,7 +191,9 @@ class _PostPhotoState extends State<PostPhoto> {
   void didUpdateWidget(covariant PostPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id) photo = widget.manual ? null : load();
-    else if (oldWidget.manual && !widget.manual && photo == null) photo = load();
+    // Retry even if a manual attempt failed while the media service was blocked.
+    // The scoped client cache avoids another download for an already loaded photo.
+    else if (oldWidget.manual && !widget.manual) photo = load();
   }
 
   @override

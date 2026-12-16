@@ -26,4 +26,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(viewer, findsNothing);
   });
+  testWidgets('photo retries automatically after quota mode recovers', (tester) async {
+    var attempts = 0;
+    Widget app(bool manual) => MaterialApp(home: Scaffold(body: PostPhoto(
+      id: 'post-test', manual: manual, readToken: () { attempts++; return null; },
+    )));
+    await tester.pumpWidget(app(true));
+    expect(find.text('Tampilkan foto'), findsOneWidget);
+    expect(attempts, 0);
+    await tester.tap(find.text('Tampilkan foto'));
+    await tester.pumpAndSettle();
+    expect(attempts, 1);
+    expect(find.text('Foto gagal dimuat. Coba lagi'), findsOneWidget);
+    await tester.pumpWidget(app(false));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+  });
+
 }
