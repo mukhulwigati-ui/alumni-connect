@@ -993,6 +993,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     handle: feedHandles[post['author_id']?.toString()] ?? '',
     status: post['status_id']?.toString() ?? '',
     isPublic: post['is_public'] == true,
+    hasPhoto: post['photo_attached'] == true,
   );
   static const linksChannel = MethodChannel('fam/links');
   String? pendingLinkedPost;
@@ -1885,6 +1886,27 @@ class _OnlineHomeState extends State<OnlineHome> {
       sharingAvailable && !legacyBackend && row['author_id'] == db.auth.currentUser?.id &&
       row['is_repost'] != true && row['original_post_id'] == null;
 
+  Future<void> setPhotoPreview(Map<String, dynamic> post) async {
+    if (!canChangeVisibility(post) || post['is_public'] == true || post['photo_attached'] != true) return;
+    final choice = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+      constraints: const BoxConstraints(maxWidth: 380),
+      title: const Text('Pratinjau foto', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+      content: const Text('Jika diaktifkan, siapa pun dengan tautan bisa melihat foto. Teks dan komentar tetap khusus anggota. Salinan di aplikasi lain bisa tetap terlihat setelah dinonaktifkan.', style: TextStyle(fontSize: 13, height: 1.45)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Batal')),
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Nonaktifkan')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Aktifkan')),
+      ],
+    ));
+    if (choice == null || !mounted) return;
+    await run(() async {
+      final ok = await db.rpc('fam_set_photo_preview', params: {'target': post['id'], 'enabled': choice});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok != true
+          ? 'Izin foto gagal diubah.' : choice ? 'Pratinjau foto aktif. Salin tautan baru melalui Bagikan.' : 'Pratinjau foto dinonaktifkan.')));
+    });
+  }
+
   Future<bool> confirmPublicSharing({bool promotion = false}) async => await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -2294,26 +2316,56 @@ class _OnlineHomeState extends State<OnlineHome> {
     final metrics = feedMetrics[id];
     final totalComments = metrics?['comments'] ?? 0;
     final liked = metrics?['liked'] == true;
-    final header = Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(enabled:!busy,onSelected:(v) {
-        switch (v) {
-          case 'report': reportPost(p);
-          case 'photo': run(() => attachPostPhoto(p));
-          case 'visibility': unawaited(changePostVisibility(p));
-          case 'block':
-          case 'mute': setMemberPreference(uid, label, v);
-          default: managePost(p, v);
-        }
-      },itemBuilder:(_)=>[if(uid!=db.auth.currentUser?.id) ...[
-        const PopupMenuItem(value:'report',child:Text('Laporkan postingan')),
-        if (!legacyBackend) const PopupMenuItem(value:'mute',child:Text('Mute alumni')),
-        if (!legacyBackend) const PopupMenuItem(value:'block',child:Text('Blokir alumni')),
-      ],
-      if (canAttachPostPhoto && uid == db.auth.currentUser?.id &&
-          p['is_repost'] != true && p['photo_attached'] != true)
-        const PopupMenuItem(value: 'photo', child: Text('Tambahkan foto')),
-      if (canChangeVisibility(p))
-        PopupMenuItem(value: 'visibility', child: Text(p['is_public'] == true ? 'Jadikan khusus anggota' : 'Jadikan publik')),
-      if(uid==db.auth.currentUser?.id && p['is_repost'] != true) const PopupMenuItem(value:'edit',child:Text('Edit postingan')),if(uid==db.auth.currentUser?.id || isAdmin) const PopupMenuItem(value:'delete',child:Text('Hapus postingan'))])]);
+    PopupMenuItem<String> menuAction(String key, IconData icon, String title) {
+      final tint = key == 'delete' ? colors.error : colors.onSurface;
+      return PopupMenuItem<String>(
+        value: key, height: kIsWeb && MediaQuery.sizeOf(context).width >= 700 ? 34 : 44,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: key == 'delete' ? tint : colors.onSurfaceVariant),
+          const SizedBox(width: 9),
+          Flexible(child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tint))),
+        ]),
+      );
+    }
+    final header = Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(
+        enabled: !busy, tooltip: 'Opsi postingan', iconSize: 19, elevation: 5,
+        menuPadding: const EdgeInsets.symmetric(vertical: 4),
+        constraints: const BoxConstraints(minWidth: 156, maxWidth: 210),
+        color: colors.surface, surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.outlineVariant.withValues(alpha: .55))),
+        onSelected: (v) {
+          switch (v) {
+            case 'report': reportPost(p);
+            case 'photo': run(() => attachPostPhoto(p));
+            case 'visibility': unawaited(changePostVisibility(p));
+            case 'preview': unawaited(setPhotoPreview(p));
+            case 'block':
+            case 'mute': setMemberPreference(uid, label, v);
+            default: managePost(p, v);
+          }
+        },
+        itemBuilder: (_) => [
+          if (uid != db.auth.currentUser?.id) ...[
+            menuAction('report', Icons.outlined_flag, 'Laporkan postingan'),
+            if (!legacyBackend) menuAction('mute', Icons.volume_off_outlined, 'Mute alumni'),
+            if (!legacyBackend) menuAction('block', Icons.block, 'Blokir alumni'),
+          ],
+          if (canAttachPostPhoto && uid == db.auth.currentUser?.id &&
+              p['is_repost'] != true && p['photo_attached'] != true)
+            menuAction('photo', Icons.add_photo_alternate_outlined, 'Tambahkan foto'),
+          if (canChangeVisibility(p))
+            menuAction('visibility', p['is_public'] == true ? Icons.lock_outline : Icons.public,
+              p['is_public'] == true ? 'Jadikan khusus anggota' : 'Jadikan publik'),
+          if (canChangeVisibility(p) && p['photo_attached'] == true && p['is_public'] != true)
+            menuAction('preview', Icons.image_outlined, 'Pratinjau foto'),
+          if (uid == db.auth.currentUser?.id && p['is_repost'] != true)
+            menuAction('edit', Icons.edit_outlined, 'Edit postingan'),
+          if (uid == db.auth.currentUser?.id || isAdmin)
+            menuAction('delete', Icons.delete_outline, 'Hapus postingan'),
+        ])]);
       // Detail content is laid out independently of the author avatar.
       final content = <Widget>[
       if (p['is_public'] == true) const Text('Publik', style: TextStyle(fontSize: 12)),

@@ -8,11 +8,12 @@ import 'fam_share_platform.dart' if (dart.library.js_interop) 'fam_share_web.dar
 /// Use the generic site logo until an approved member opens the post.
 Uri famPostShareUri({
   required String id, required String handle, required String status,
-  required bool isPublic,
+  required bool isPublic, bool hasPhoto = false,
 }) {
   const domain = 'famedia.web.id';
   final numeric = RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(status);
   if (!isPublic) {
+    if (hasPhoto && numeric) return Uri.https(domain, '/foto/$status');
     return Uri.https(domain, '/', numeric ? {'status': status} : {'post': id});
   }
   if (numeric && RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle)) {
@@ -107,7 +108,11 @@ class FamShareButton extends StatelessWidget {
               padding: EdgeInsets.only(top: 8),
               child: Text('Hanya tautan yang dibagikan. Siapa saja dapat membuka postingan ini.'),
             ),
-            if (!isPublic) const Padding(
+            if (!isPublic && link.path.startsWith('/foto/')) const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Teks dan komentar khusus anggota. Foto hanya tampil di tautan jika penulis mengizinkan pratinjau.'),
+            ),
+            if (!isPublic && !link.path.startsWith('/foto/')) const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Khusus anggota FAM. Pratinjau tautan memakai logo FAMEDIA. Isi dan foto hanya dapat dibuka oleh anggota yang disetujui.'),
             ),

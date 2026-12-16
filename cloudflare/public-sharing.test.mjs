@@ -31,6 +31,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
         private_member_email: 'hidden@example.org', comments: 'inbox content',
       }] : []);
     }
+    if (target.pathname.endsWith('/fam_photo_preview_id')) return Response.json(null);
     assert.match(parameters.signature, /^[0-9a-f]{64}$/);
     assert.equal(parameters.post_id, id);
     return Response.json(visible);
@@ -60,7 +61,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /property="og:description"/);
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
     assert.ok(html.includes(`rel="canonical" href="${appSite}/${handle}/status/${status}"`));
-    assert.ok(html.includes(`property="og:image" content="${site}/share-media/${id}"`));
+    assert.ok(html.includes(`property="og:image" content="${appSite}/thumbnail/${id}.jpg"`));
     assert.ok(html.includes(`?status=${status}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
     assert.ok(html.includes('"name":"@alumni_test"'));
@@ -209,4 +210,37 @@ test('long first lines remain complete and never duplicate the headline', async 
     { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL: 'https://database.example', SUPABASE_PUBLISHABLE_KEY: 'test' });
   const article = (await page.text()).split('<article>')[1].split('</article>')[0];
   assert.ok(article.includes('<h1>Postingan alumni</h1><p>' + body + '</p>'));
+});
+
+test('photo-only card uses opt-in, hides all content and leaves member navigation intact', async t => {
+  let approved = true;
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.match(String(url), /rpc\/fam_photo_preview_id$/);
+    return Response.json(approved ? id : null);
+  });
+  const env = { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL:'https://database.example', SUPABASE_PUBLISHABLE_KEY:'test' };
+  for (const path of ['/foto/' + status, '/?status=' + status, '/?status=' + status + '/']) {
+    const res = await worker.fetch(new Request(appSite + path, {headers:{'user-agent':'WhatsApp'}}), env);
+    assert.match(res.headers.get('X-Robots-Tag'), /noindex/);
+    const html = await res.text();
+    assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg"'));
+    assert.ok(html.includes('href="' + appSite + '/?status=' + status + '"'));
+  }
+  approved = false;
+  const html = await (await worker.fetch(new Request(appSite + '/foto/' + status), env)).text();
+  assert.ok(!html.includes(id) && html.includes('fam_logo'));
+  const {handlePublicSharing} = await import('./public-sharing.mjs');
+  assert.equal(await handlePublicSharing(new Request(appSite + '/?status=' + status), env), null);
+});
+
+test('thumbnail accepts only JPEG and refuses revoked photos', async t => {
+  let ok = true;
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.pathname, '/functions/v1/fam-photo-card/' + id + '.jpg');
+    return ok ? new Response('jpeg', {headers:{'content-type':'image/jpeg'}}) : new Response(null,{status:404});
+  });
+  const get = () => worker.fetch(new Request(appSite + '/thumbnail/' + id + '.jpg'), {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example'});
+  assert.equal((await get()).headers.get('content-type'), 'image/jpeg');
+  ok = false;
+  assert.equal((await get()).status,404);
 });

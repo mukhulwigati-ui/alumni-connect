@@ -8,6 +8,8 @@ const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
 const statusPath = /^\/([a-z0-9_]{3,30})\/status\/([0-9]{1,19})\/?$/;
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
+const thumbnail = id => appSite + '/thumbnail/' + id + '.jpg';
+const thumbPath = new RegExp('^/thumbnail/(' + uuid + ')\\.jpg$');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
 
@@ -162,7 +164,8 @@ function publicPage(request, id, post) {
   const properties = {
     'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
     'og:title': title, 'og:description': description, 'og:url': canonical,
-    'og:image': image, 'og:image:secure_url': image, 'og:image:alt': title,
+    'og:image': post.photo_attached ? thumbnail(id) : image, 'og:image:secure_url': post.photo_attached ? thumbnail(id) : image,
+    ...(post.photo_attached ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
   };
   const twitter = {
     'twitter:card': 'summary_large_image', 'twitter:title': title,
@@ -208,6 +211,51 @@ async function serveImage(request, env, id, signal) {
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
   if (url.origin !== site && url.origin !== appSite) return null;
+  const thumb = thumbPath.exec(url.pathname);
+  if (url.origin === appSite && thumb) {
+    if (env.FAM_PUBLIC_SHARING !== 'true' || !['GET','HEAD'].includes(request.method)) return reply(request,404,null,'text/plain');
+    try {
+      const endpoint = new URL('/functions/v1/fam-photo-card/' + thumb[1] + '.jpg', env.SUPABASE_URL);
+      if (endpoint.protocol !== 'https:') throw new Error('invalid backend');
+      const response = await fetch(endpoint, {method: request.method, redirect: 'manual', signal: AbortSignal.timeout(9000)});
+      if (response.status === 200 && response.headers.get('content-type') === 'image/jpeg') {
+        return reply(request,200,response.body,'image/jpeg','noindex');
+      }
+      return reply(request,404,null,'text/plain');
+    } catch { return reply(request,503,null,'text/plain'); }
+  }
+  const card = /^\/foto\/([1-9][0-9]{0,18})\/?$/.exec(url.pathname);
+  const legacy = url.pathname === '/' && /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot/i.test(request.headers.get('user-agent') || '')
+    ? /^([1-9][0-9]{0,18})\/?$/.exec(url.searchParams.get('status') || '') : null;
+  const preview = (card || legacy)?.[1];
+  if (url.origin === appSite && preview && ['GET', 'HEAD'].includes(request.method)) {
+    const canonical = appSite + '/foto/' + preview;
+    const login = appUrl(null, false, preview);
+    let image = logo;
+    if (env.FAM_PUBLIC_SHARING === 'true') {
+      try {
+        const id = await rpc(env, 'fam_photo_preview_id', { requested_status: preview }, AbortSignal.timeout(5000));
+        if (typeof id === 'string' && new RegExp('^' + uuid + '$', 'i').test(id)) {
+          image = thumbnail(id);
+        }
+      } catch { /* Never substitute the original post. */ }
+    }
+    if (legacy && image === logo) return null;
+    const title = 'Postingan khusus anggota FAM';
+    const head = `<meta name="robots" content="${privateRobots}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
+<meta property="og:url" content="${canonical}">
+<meta property="og:image" content="${image}">
+<meta property="og:image:secure_url" content="${image}">
+${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${image}">`;
+    return reply(request, 200, shell(title, head,
+      `<article><h1>${title}</h1><p>Masuk untuk membaca postingan dan komentar.</p><a href="${login}">Masuk ke FAMEDIA</a></article>`),
+      'text/html; charset=utf-8');
+  }
   // Main domain only intercepts public sharing paths; other requests stay with Pages.
   if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;
   if (url.pathname === '/.well-known/assetlinks.json' && env.FAM_PUBLIC_SHARING === 'true') {
@@ -251,6 +299,11 @@ export async function handlePublicSharing(request, env) {
       ? await rpc(env, 'fam_public_status', { requested_status: statusMatch[2] }, signal)
       : await rpc(env, 'fam_public_post', { post_id: postId }, signal);
     const post = rows[0];
+    if (!post && statusMatch && url.origin === appSite) {
+      const cardUrl = appSite + '/foto/' + statusMatch[2];
+      const previewId = await rpc(env, 'fam_photo_preview_id', { requested_status: statusMatch[2] }, signal);
+      if (previewId) return reply(request,302,null,'text/plain',privateRobots,{Location:cardUrl});
+    }
     if (!post || typeof post.id !== 'string' || !postPath.test('/post/' + post.id) ||
         typeof post.body !== 'string' || (postId && post.id !== postId) ||
         (statusMatch && post.status_id !== statusMatch[2])) return unavailable(request, postId);
