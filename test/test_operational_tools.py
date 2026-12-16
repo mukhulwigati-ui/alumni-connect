@@ -92,6 +92,61 @@ class QuotaValidationTests(unittest.TestCase):
         with patch.dict("os.environ", {"FAM_CF_ANALYTICS_TOKEN": "test", "FAM_CF_ACCOUNT": "test"}), patch.object(quota, "request", return_value=data):
             self.assertEqual(next(quota.cloudflare(now, now, now + timedelta(days=31)))[1], 0)
 
+    def test_missing_workers_does_not_discard_valid_r2_samples(self):
+        now = datetime(2026, 1, 1, 0, 10, tzinfo=timezone.utc)
+        reset = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        account = {
+            "workersInvocationsAdaptive": [],
+            "r2OperationsAdaptiveGroups": [
+                {"dimensions": {"actionType": "GetObject"}, "sum": {"requests": 7}},
+            ],
+            "r2StorageAdaptiveGroups": [
+                {"dimensions": {"bucketName": "media", "datetime": quota.stamp(now)},
+                 "max": {"payloadSize": 1234, "metadataSize": 2}},
+            ],
+        }
+        data = {"data": {"viewer": {"accounts": [account]}}}
+        with patch.dict("os.environ", {"FAM_CF_ANALYTICS_TOKEN": "test", "FAM_CF_ACCOUNT": "test"}), patch.object(quota, "request", return_value=data):
+            samples = quota.cloudflare(now, now.replace(day=1, hour=0, minute=0), reset)
+            self.assertEqual(next(samples), ("r2_class_a", 0, reset, "estimate"))
+            self.assertEqual(next(samples), ("r2_class_b", 7, reset, "estimate"))
+            self.assertEqual(next(samples), ("r2_storage_bytes", 1236, None, "provider"))
+            with self.assertRaisesRegex(ValueError, "Workers request total unavailable"):
+                next(samples)
+
+    def test_malformed_r2_totals_do_not_discard_storage_or_workers(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        reset = now + timedelta(days=31)
+        account = {
+            "workersInvocationsAdaptive": [{"sum": {"requests": 25}}],
+            "r2OperationsAdaptiveGroups": None,
+            "r2StorageAdaptiveGroups": [
+                {"dimensions": {"bucketName": "media", "datetime": quota.stamp(now)},
+                 "max": {"payloadSize": 5, "metadataSize": 1}},
+            ],
+        }
+        with patch.dict("os.environ", {"FAM_CF_ANALYTICS_TOKEN": "test", "FAM_CF_ACCOUNT": "test"}), patch.object(quota, "request", return_value={"data": {"viewer": {"accounts": [account]}}}):
+            samples = quota.cloudflare(now, now, reset)
+            self.assertEqual(next(samples), ("worker_requests", 25, now + timedelta(days=1), "provider"))
+            self.assertEqual(next(samples), ("r2_storage_bytes", 6, None, "provider"))
+            with self.assertRaisesRegex(ValueError, "R2 operation totals unavailable"):
+                next(samples)
+
+    def test_failed_publication_does_not_stop_other_samples(self):
+        def cloudflare(now, month, reset):
+            yield ("worker_requests", 1, reset, "provider")
+            yield ("r2_class_b", 7, reset, "estimate")
+        def github(now, month, reset):
+            yield ("github_actions_cache_bytes", 9, None, "provider")
+        attempted = []
+        def publish(sample, now):
+            attempted.append(sample[0])
+            if sample[0] == "worker_requests":
+                raise TimeoutError("unavailable")
+        with patch.dict("os.environ", {"FAM_QUOTA_INGEST_SECRET": "x" * 32}), patch.object(quota, "production_defaults"), patch.object(quota, "cloudflare", cloudflare), patch.object(quota, "github", github), patch.object(quota, "publish", publish):
+            self.assertEqual(quota.main(), 1)
+        self.assertEqual(attempted, ["worker_requests", "r2_class_b", "github_actions_cache_bytes"])
+
     def test_nonfinite_minutes_rejected(self):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         responses = [{"active_caches_size_in_bytes": 0}, {"artifacts": []}, {"usageItems": [{"product": "actions", "unitType": "minutes", "quantity": float("nan")}]}]
