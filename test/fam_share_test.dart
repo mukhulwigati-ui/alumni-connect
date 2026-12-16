@@ -36,6 +36,7 @@ void main() {
     await tester.tap(find.byTooltip('Bagikan'));
     await tester.pumpAndSettle();
     expect(tester.getSize(find.text('Salin tautan')).height, lessThan(24));
+    expect(tester.getSize(find.text('Bagikan lewat…')).height, lessThan(24));
     expect(find.byIcon(Icons.link_rounded), findsOneWidget);
     expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
     await tester.tap(find.text('Salin tautan'));
