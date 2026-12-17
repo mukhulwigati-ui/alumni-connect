@@ -231,27 +231,38 @@ export async function handlePublicSharing(request, env) {
         bytes = Uint8Array.from(atob(cached.replace(/\s/g, '')), ch => ch.charCodeAt(0));
       }
       if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) return reply(request,404,null,'text/plain');
-      return reply(request,200,bytes,'image/jpeg','noindex',{'Content-Length':String(bytes.length)});
+      const total = bytes.length;
+      const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '');
+      if (range && request.method === 'GET') {
+        const start = Number(range[1]);
+        const end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+        if (start > end) return reply(request,416,null,'text/plain','noindex',{'Content-Range':'bytes */' + total});
+        return reply(request,206,bytes.slice(start,end+1),'image/jpeg','noindex',{
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
+          'Content-Length':String(end-start+1), 'Accept-Ranges':'bytes'
+        });
+      }
+      return reply(request,200,bytes,'image/jpeg','noindex',{'Content-Length':String(total),'Accept-Ranges':'bytes'});
     } catch { return reply(request,503,null,'text/plain'); }
   }
-  const card = /^\/foto\/([1-9][0-9]{0,18})\/?$/.exec(url.pathname);
+  const card = /^\/foto\/([1-9][0-9]{0,18})(?:\/wa)?\/?$/.exec(url.pathname);
   const legacy = url.pathname === '/' && /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot/i.test(request.headers.get('user-agent') || '')
     ? /^([1-9][0-9]{0,18})\/?$/.exec(url.searchParams.get('status') || '') : null;
   const preview = (card || legacy)?.[1];
   if (url.origin === appSite && preview && ['GET', 'HEAD'].includes(request.method)) {
-    const canonical = appSite + '/foto/' + preview + '?v=2';
+    const canonical = appSite + '/foto/' + preview + '/wa';
     const login = appUrl(null, false, preview);
     let image = logo;
     if (env.FAM_PUBLIC_SHARING === 'true') {
       try {
         const id = await rpc(env, 'fam_photo_preview_id', { requested_status: preview }, AbortSignal.timeout(5000));
         if (typeof id === 'string' && new RegExp('^' + uuid + '$', 'i').test(id)) {
-          image = thumbnail(id) + '?v=2';
+          image = thumbnail(id);
         }
       } catch { /* Never substitute the original post. */ }
     }
     if (legacy && image === logo) return null;
-    const title = 'Postingan khusus anggota FAM';
+    const title = image === logo ? 'Postingan khusus anggota FAM' : 'Foto dari FAMEDIA';
     const robots = 'noindex, noarchive';
     const head = `<meta name="robots" content="${robots}">
 <meta name="description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
@@ -263,13 +274,31 @@ export async function handlePublicSharing(request, env) {
 <meta property="og:description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
 <meta property="og:url" content="${canonical}">
 <meta property="og:image" content="${image}">
+<meta property="og:image:alt" content="${title}">
 <meta property="og:image:secure_url" content="${image}">
 ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="${image}">`;
-    return reply(request, 200, shell(title, head,
-      `<article><h1>${title}</h1><p>Masuk untuk membaca postingan dan komentar.</p><a href="${login}">Masuk ke FAMEDIA</a></article>`),
-      'text/html; charset=utf-8', robots);
+    const hasPhoto = image !== logo;
+    const panel = hasPhoto ? `<img id="photo" src="${image}" alt="Foto postingan" fetchpriority="high">
+<div class="tools"><button id="copy" hidden>Salin foto</button><button id="share" hidden>Bagikan foto</button>
+<a href="${image}" download="FAMEDIA.jpg">Unduh foto</a><button id="link" hidden>Salin tautan</button></div>
+<p class="note" id="note" role="status">Untuk WhatsApp, bagikan foto dan sertakan tautan sebagai keterangan.</p>` : '';
+    const body = shell(title, head + `<style>
+body{background:#f6f8f7}main{max-width:36rem;padding-top:0}
+article{border-radius:16px;box-shadow:0 4px 18px #103a2808}
+h1{font-size:1.25rem;letter-spacing:-.025em}img{border-radius:10px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.tools a,button{border:none;background:#ecf4f0;color:#15563e;border-radius:9px;padding:10px 12px;font:600 .84rem system-ui;text-decoration:none;cursor:pointer}
+.tools a:hover,button:hover{background:#dcece3}.note{font-size:.85rem;color:#536961}
+.access{border-top:1px solid #e4ebe7;margin-top:18px;padding-top:16px;font-size:.94rem}
+.access a{color:#116044;font-weight:650}
+</style>`, `<article><h1>${title}</h1>${panel}
+<div class="access"><a href="${login}">Masuk ke FAMEDIA</a> untuk membaca postingan dan komentar.</div></article>
+${hasPhoto ? '<script>' + photoActions + '</script>' : ''}`);
+    return reply(request, 200, body, 'text/html; charset=utf-8', robots, hasPhoto ? {
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; script-src 'sha256-UUkd1lLc3+bSLUI3mQTViC0pNtuJhRTPZm/wmQP2X8I='; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    } : {});
   }
   // Main domain only intercepts public sharing paths; other requests stay with Pages.
   if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;
@@ -332,3 +361,53 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+
+// Keep the CSP digest in sync with these fixed controls (covered by test).
+const photoActions = `const photo = document.querySelector('#photo');
+const note = document.querySelector('#note');
+const copy = document.querySelector('#copy');
+const share = document.querySelector('#share');
+const link = document.querySelector('link[rel=canonical]').href;
+const notice = text => { note.textContent = text; };
+function ready() {
+  if (!photo.naturalWidth) {
+    notice('Foto belum tersedia atau izinnya telah dicabut.');
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = photo.naturalWidth;
+  canvas.height = photo.naturalHeight;
+  canvas.getContext('2d').drawImage(photo, 0, 0);
+  if (navigator.clipboard?.write && window.ClipboardItem) {
+    copy.hidden = false;
+    copy.onclick = async () => {
+      try {
+        const png = new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(), 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+        notice('Foto disalin. Tempel di WhatsApp, lalu tambahkan tautan sebagai keterangan.');
+      } catch { notice('Tidak bisa menyalin. Pilih Unduh foto untuk melampirkannya di WhatsApp.'); }
+    };
+  }
+  if (navigator.canShare && navigator.share) {
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      const data = {files:[new File([blob], 'FAMEDIA.jpg', {type:'image/jpeg'})],text:link};
+      if (!navigator.canShare(data)) return;
+      share.hidden = false;
+      share.onclick = async () => {
+        try { await navigator.share(data); }
+        catch (e) { if (e.name !== 'AbortError') notice('Gunakan Unduh foto untuk melampirkan gambar.'); }
+      };
+    }, 'image/jpeg', .9);
+  }
+}
+if (photo.complete) ready();
+else { photo.onload = ready; photo.onerror = ready; }
+if (navigator.clipboard?.writeText) {
+  const urlButton = document.querySelector('#link');
+  urlButton.hidden = false;
+  urlButton.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); notice('Tautan disalin.'); }
+    catch { notice('Salin tautan dari bilah alamat browser.'); }
+  };
+}`;

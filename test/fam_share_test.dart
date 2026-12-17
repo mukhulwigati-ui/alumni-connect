@@ -12,7 +12,7 @@ void main() {
     Uri build(bool visible, {String status = '1000000034', String handle = 'ilham'}) =>
         famPostShareUri(id: id, handle: handle, status: status, isPublic: visible);
     expect(famPostShareUri(id: id, handle: 'ilham', status: '1000000034',
-      isPublic: false, hasPhoto: true).toString(), 'https://famedia.web.id/foto/1000000034?v=2');
+      isPublic: false, hasPhoto: true).toString(), 'https://famedia.web.id/foto/1000000034/wa');
     expect(build(false).toString(), 'https://famedia.web.id/?status=1000000034');
     expect(build(false, status: '').toString(), 'https://famedia.web.id/?post=$id');
     expect(build(true).toString(), 'https://famedia.web.id/ilham/status/1000000034');

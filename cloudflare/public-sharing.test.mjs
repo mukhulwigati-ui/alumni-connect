@@ -219,16 +219,21 @@ test('photo-only card uses opt-in, hides all content and leaves member navigatio
     return Response.json(approved ? id : null);
   });
   const env = { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL:'https://database.example', SUPABASE_PUBLISHABLE_KEY:'test' };
-  for (const path of ['/foto/' + status, '/?status=' + status, '/?status=' + status + '/']) {
+  for (const path of ['/foto/' + status, '/foto/' + status + '/wa', '/?status=' + status, '/?status=' + status + '/']) {
     const res = await worker.fetch(new Request(appSite + path, {headers:{'user-agent':'WhatsApp'}}), env);
     assert.match(res.headers.get('X-Robots-Tag'), /noindex/);
     const html = await res.text();
-    assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg?v=2"'));
+    assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg"'));
+    assert.ok(html.includes('id="photo"') && html.includes('Unduh foto'));
+    assert.ok(html.includes(appSite + '/foto/' + status + '/wa'));
+    const source = html.split('<script>')[1].split('</script>')[0];
+    const digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))).toString('base64');
+    assert.ok(res.headers.get('Content-Security-Policy').includes('sha256-' + digest));
     assert.ok(html.includes('href="' + appSite + '/?status=' + status + '"'));
   }
   approved = false;
   const html = await (await worker.fetch(new Request(appSite + '/foto/' + status), env)).text();
-  assert.ok(!html.includes(id) && html.includes('fam_logo'));
+  assert.ok(!html.includes(id) && html.includes('fam_logo') && !html.includes('Unduh foto') && !html.includes('<script>'));
   const {handlePublicSharing} = await import('./public-sharing.mjs');
   assert.equal(await handlePublicSharing(new Request(appSite + '/?status=' + status), env), null);
 });
@@ -246,7 +251,7 @@ test('JPEG cache checks access for GET and HEAD, rejects revoked images and skip
     assert.equal(url.pathname, '/functions/v1/fam-photo-card/' + id + '.jpg');
     return new Response(jpeg, {headers:{'content-type':'image/jpeg'}});
   });
-  const get = (method='GET') => worker.fetch(new Request(appSite + '/thumbnail/' + id + '.jpg?v=2',{method}),
+  const get = (method='GET',headers={}) => worker.fetch(new Request(appSite + '/thumbnail/' + id + '.jpg?v=2',{method,headers}),
     {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',SUPABASE_PUBLISHABLE_KEY:'test'});
   assert.equal((await get()).headers.get('content-type'), 'image/jpeg');
   result = Buffer.from(jpeg).toString('base64') + '\n';
@@ -254,6 +259,11 @@ test('JPEG cache checks access for GET and HEAD, rejects revoked images and skip
   const head = await get('HEAD');
   assert.equal(head.headers.get('content-length'),'6');
   assert.equal(head.body,null);
+  const partial = await get('GET',{Range:'bytes=0-65535'});
+  assert.equal(partial.status,206);
+  assert.equal(partial.headers.get('Content-Range'),'bytes 0-5/6');
+  assert.deepEqual(new Uint8Array(await partial.arrayBuffer()),jpeg);
+  assert.equal((await get('GET',{Range:'bytes=100-'})).status,416);
   result = null;
   assert.equal((await get()).status,404);
   assert.equal(conversions,1);
