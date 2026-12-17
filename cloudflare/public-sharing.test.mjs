@@ -97,6 +97,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   assert.ok((await sitemap.text()).includes(`<loc>${appSite}/${handle}/status/${status}</loc>`));
   const image = await request('/share-media/' + id);
   assert.equal(image.status, 200);
+  assert.equal(image.headers.get('X-Robots-Tag'), 'index');
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), bytes);
   assert.equal(photoReads, 1);
 
@@ -116,7 +117,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   }
   assert.equal((await request('/share-media/' + id)).status, 404);
   assert.equal(photoReads, 1);
-  assert.doesNotMatch(await (await request('/sitemap.xml')).text(), /<loc>/);
+  assert.deepEqual((await (await request('/sitemap.xml')).text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>']);
   assert.equal((await request('/post/' + id, { method: 'PUT' })).status, 405);
   assert.equal((await request('/?post=' + id)).status, 200);
   assert.ok(calls.every((path) => path.startsWith('/rest/v1/rpc/fam_')));
@@ -188,7 +189,8 @@ test('numeric sitemap revalidates visibility before 304 and drops invalid and du
   const tag = first.headers.get('ETag');
   assert.match(tag, /^"[a-f0-9]{64}"$/);
   const body = await first.text();
-  assert.equal(body.match(/<loc>/g).length, 1);
+  assert.equal(body.match(/<loc>/g).length, 2);
+  assert.ok(body.includes('<loc>' + appSite + '/</loc>'));
   assert.ok(body.includes('<loc>' + appSite + '/' + handle + '/status/' + status + '</loc>'));
   const repeat = await get('"old", W/' + tag);
   assert.equal(repeat.status, 304);
@@ -200,7 +202,7 @@ test('numeric sitemap revalidates visibility before 304 and drops invalid and du
   const revoked = await get(tag);
   assert.equal(revoked.status, 200);
   assert.notEqual(revoked.headers.get('ETag'), tag);
-  assert.doesNotMatch(await revoked.text(), /<loc>/);
+  assert.deepEqual((await revoked.text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>']);
   rows = null;
   const offline = await get(tag);
   assert.equal(offline.status, 503);
@@ -367,3 +369,4 @@ test('Android browser-only reader resolves public stories and never reveals priv
     assert.doesNotMatch(await denied.text(), /Kabar publik/);
   }
 });
+
