@@ -56,7 +56,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
       'X-Robots-Tag': robots,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev https://i.ytimg.com; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       ...extra,
     },
   });
@@ -142,16 +142,37 @@ async function sitemapResponse(request, rows) {
     { ETag: tag, 'Cache-Control': 'private, no-cache, must-revalidate' });
 }
 
+// Match the video links accepted by lib/fam_youtube.dart. Never fetch a user-supplied host.
+function youtubeVideo(body) {
+  for (const match of body.matchAll(/https:\/\/[^\s<>"']+/gi)) {
+    const raw = match[0].replace(/[.,;!?)\]]+$/, '');
+    let url;
+    try { url = new URL(raw); } catch { continue; }
+    if (url.username || url.password || url.port || raw.includes('\\')) continue;
+    const parts = url.pathname.slice(1).split('/');
+    let key;
+    if (url.hostname === 'youtu.be' && parts.length === 1) key = parts[0];
+    else if (['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(url.hostname)) {
+      if (url.pathname === '/watch') key = url.searchParams.get('v');
+      else if (parts.length === 2 && ['shorts','live','embed'].includes(parts[0])) key = parts[1];
+    }
+    if (key && /^[a-zA-Z0-9_-]{11}$/.test(key)) return {key, raw};
+  }
+  return null;
+}
+
 function publicPage(request, id, post) {
   const body = post.body.trim();
-  const [first, ...rest] = body.split('\n');
+  const video = !post.photo_attached && youtubeVideo(body);
+  const caption = video ? body.replace(video.raw, '').trim() : body;
+  const [first, ...rest] = (caption || (video ? 'Video YouTube' : '')).split('\n');
   const title = short(first.trim() || 'Postingan alumni', 85);
   const compact = first.trim() === title;
   const heading = compact ? title : 'Postingan alumni';
-  const text = compact ? rest.join('\n').trim() : body;
-  const description = short(body.replace(/\s+/g, ' '), 180);
+  const text = compact ? rest.join('\n').trim() : caption;
+  const description = short((caption || (video ? 'Tonton video yang dibagikan anggota FAM.' : '')).replace(/\s+/g, ' '), 180);
   const canonical = canonicalPost(post, id);
-  const image = post.photo_attached ? site + '/share-media/' + id : logo;
+  const image = post.photo_attached ? site + '/share-media/' + id : video ? 'https://i.ytimg.com/vi/' + video.key + '/hqdefault.jpg' : logo;
   const date = new Date(post.created_at);
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
   const structured = JSON.stringify({
@@ -165,7 +186,7 @@ function publicPage(request, id, post) {
     'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
     'og:title': title, 'og:description': description, 'og:url': canonical,
     'og:image': post.photo_attached ? thumbnail(id) : image, 'og:image:secure_url': post.photo_attached ? thumbnail(id) : image,
-    ...(post.photo_attached ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
+    ...(post.photo_attached || video ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
   };
   const twitter = {
     'twitter:card': 'summary_large_image', 'twitter:title': title,
@@ -183,6 +204,7 @@ ${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="
 ${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
 <h1>${escape(heading)}</h1>${text ? `<p>${escape(text)}</p>` : ''}
 ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
+${video ? `<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener"><img src="${image}" alt="Thumbnail video YouTube" decoding="async">Tonton di YouTube</a>` : ''}
 </article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 
