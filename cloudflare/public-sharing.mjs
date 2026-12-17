@@ -56,7 +56,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
       'X-Robots-Tag': robots,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev https://i.ytimg.com; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       ...extra,
     },
   });
@@ -142,16 +142,37 @@ async function sitemapResponse(request, rows) {
     { ETag: tag, 'Cache-Control': 'private, no-cache, must-revalidate' });
 }
 
+// Match the video links accepted by lib/fam_youtube.dart. Never fetch a user-supplied host.
+function youtubeVideo(body) {
+  for (const match of body.matchAll(/https:\/\/[^\s<>"']+/gi)) {
+    const raw = match[0].replace(/[.,;!?)\]]+$/, '');
+    let url;
+    try { url = new URL(raw); } catch { continue; }
+    if (url.username || url.password || url.port || raw.includes('\\')) continue;
+    const parts = url.pathname.slice(1).split('/');
+    let key;
+    if (url.hostname === 'youtu.be' && parts.length === 1) key = parts[0];
+    else if (['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(url.hostname)) {
+      if (url.pathname === '/watch') key = url.searchParams.get('v');
+      else if (parts.length === 2 && ['shorts','live','embed'].includes(parts[0])) key = parts[1];
+    }
+    if (key && /^[a-zA-Z0-9_-]{11}$/.test(key)) return {key, raw};
+  }
+  return null;
+}
+
 function publicPage(request, id, post) {
   const body = post.body.trim();
-  const [first, ...rest] = body.split('\n');
+  const video = !post.photo_attached && youtubeVideo(body);
+  const caption = video ? body.replace(video.raw, '').trim() : body;
+  const [first, ...rest] = (caption || (video ? 'Video YouTube' : '')).split('\n');
   const title = short(first.trim() || 'Postingan alumni', 85);
   const compact = first.trim() === title;
   const heading = compact ? title : 'Postingan alumni';
-  const text = compact ? rest.join('\n').trim() : body;
-  const description = short(body.replace(/\s+/g, ' '), 180);
+  const text = compact ? rest.join('\n').trim() : caption;
+  const description = short((caption || (video ? 'Tonton video yang dibagikan anggota FAM.' : '')).replace(/\s+/g, ' '), 180);
   const canonical = canonicalPost(post, id);
-  const image = post.photo_attached ? site + '/share-media/' + id : logo;
+  const image = post.photo_attached ? site + '/share-media/' + id : video ? 'https://i.ytimg.com/vi/' + video.key + '/hqdefault.jpg' : logo;
   const date = new Date(post.created_at);
   const published = Number.isNaN(date.valueOf()) ? null : date.toISOString();
   const structured = JSON.stringify({
@@ -165,7 +186,7 @@ function publicPage(request, id, post) {
     'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
     'og:title': title, 'og:description': description, 'og:url': canonical,
     'og:image': post.photo_attached ? thumbnail(id) : image, 'og:image:secure_url': post.photo_attached ? thumbnail(id) : image,
-    ...(post.photo_attached ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
+    ...(post.photo_attached || video ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
   };
   const twitter = {
     'twitter:card': 'summary_large_image', 'twitter:title': title,
@@ -183,6 +204,7 @@ ${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="
 ${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
 <h1>${escape(heading)}</h1>${text ? `<p>${escape(text)}</p>` : ''}
 ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
+${video ? `<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener"><img src="${image}" alt="Thumbnail video YouTube" decoding="async">Tonton di YouTube</a>` : ''}
 </article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 
@@ -231,27 +253,38 @@ export async function handlePublicSharing(request, env) {
         bytes = Uint8Array.from(atob(cached.replace(/\s/g, '')), ch => ch.charCodeAt(0));
       }
       if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) return reply(request,404,null,'text/plain');
-      return reply(request,200,bytes,'image/jpeg','noindex',{'Content-Length':String(bytes.length)});
+      const total = bytes.length;
+      const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '');
+      if (range && request.method === 'GET') {
+        const start = Number(range[1]);
+        const end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+        if (start > end) return reply(request,416,null,'text/plain','noindex',{'Content-Range':'bytes */' + total});
+        return reply(request,206,bytes.slice(start,end+1),'image/jpeg','noindex',{
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
+          'Content-Length':String(end-start+1), 'Accept-Ranges':'bytes'
+        });
+      }
+      return reply(request,200,bytes,'image/jpeg','noindex',{'Content-Length':String(total),'Accept-Ranges':'bytes'});
     } catch { return reply(request,503,null,'text/plain'); }
   }
-  const card = /^\/foto\/([1-9][0-9]{0,18})\/?$/.exec(url.pathname);
+  const card = /^\/foto\/([1-9][0-9]{0,18})(?:\/wa)?\/?$/.exec(url.pathname);
   const legacy = url.pathname === '/' && /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot/i.test(request.headers.get('user-agent') || '')
     ? /^([1-9][0-9]{0,18})\/?$/.exec(url.searchParams.get('status') || '') : null;
   const preview = (card || legacy)?.[1];
   if (url.origin === appSite && preview && ['GET', 'HEAD'].includes(request.method)) {
-    const canonical = appSite + '/foto/' + preview + '?v=2';
+    const canonical = appSite + '/foto/' + preview + '/wa';
     const login = appUrl(null, false, preview);
     let image = logo;
     if (env.FAM_PUBLIC_SHARING === 'true') {
       try {
         const id = await rpc(env, 'fam_photo_preview_id', { requested_status: preview }, AbortSignal.timeout(5000));
         if (typeof id === 'string' && new RegExp('^' + uuid + '$', 'i').test(id)) {
-          image = thumbnail(id) + '?v=2';
+          image = thumbnail(id);
         }
       } catch { /* Never substitute the original post. */ }
     }
     if (legacy && image === logo) return null;
-    const title = 'Postingan khusus anggota FAM';
+    const title = image === logo ? 'Postingan khusus anggota FAM' : 'Foto dari FAMEDIA';
     const robots = 'noindex, noarchive';
     const head = `<meta name="robots" content="${robots}">
 <meta name="description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
@@ -263,13 +296,31 @@ export async function handlePublicSharing(request, env) {
 <meta property="og:description" content="Masuk ke FAMEDIA untuk membaca postingan dan komentar.">
 <meta property="og:url" content="${canonical}">
 <meta property="og:image" content="${image}">
+<meta property="og:image:alt" content="${title}">
 <meta property="og:image:secure_url" content="${image}">
 ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="${image}">`;
-    return reply(request, 200, shell(title, head,
-      `<article><h1>${title}</h1><p>Masuk untuk membaca postingan dan komentar.</p><a href="${login}">Masuk ke FAMEDIA</a></article>`),
-      'text/html; charset=utf-8', robots);
+    const hasPhoto = image !== logo;
+    const panel = hasPhoto ? `<img id="photo" src="${image}" alt="Foto postingan" fetchpriority="high">
+<div class="tools"><button id="copy" hidden>Salin foto</button><button id="share" hidden>Bagikan foto</button>
+<a href="${image}" download="FAMEDIA.jpg">Unduh foto</a><button id="link" hidden>Salin tautan</button></div>
+<p class="note" id="note" role="status">Untuk WhatsApp, bagikan foto dan sertakan tautan sebagai keterangan.</p>` : '';
+    const body = shell(title, head + `<style>
+body{background:#f6f8f7}main{max-width:36rem;padding-top:0}
+article{border-radius:16px;box-shadow:0 4px 18px #103a2808}
+h1{font-size:1.25rem;letter-spacing:-.025em}img{border-radius:10px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.tools a,button{border:none;background:#ecf4f0;color:#15563e;border-radius:9px;padding:10px 12px;font:600 .84rem system-ui;text-decoration:none;cursor:pointer}
+.tools a:hover,button:hover{background:#dcece3}.note{font-size:.85rem;color:#536961}
+.access{border-top:1px solid #e4ebe7;margin-top:18px;padding-top:16px;font-size:.94rem}
+.access a{color:#116044;font-weight:650}
+</style>`, `<article><h1>${title}</h1>${panel}
+<div class="access"><a href="${login}">Masuk ke FAMEDIA</a> untuk membaca postingan dan komentar.</div></article>
+${hasPhoto ? '<script>' + photoActions + '</script>' : ''}`);
+    return reply(request, 200, body, 'text/html; charset=utf-8', robots, hasPhoto ? {
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; script-src 'sha256-UUkd1lLc3+bSLUI3mQTViC0pNtuJhRTPZm/wmQP2X8I='; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    } : {});
   }
   // Main domain only intercepts public sharing paths; other requests stay with Pages.
   if (url.origin === appSite && !statusPath.test(url.pathname) && !postPath.test(url.pathname) && !imagePath.test(url.pathname) && !['/sitemap.xml', '/robots.txt'].includes(url.pathname)) return null;
@@ -332,3 +383,53 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+
+// Keep the CSP digest in sync with these fixed controls (covered by test).
+const photoActions = `const photo = document.querySelector('#photo');
+const note = document.querySelector('#note');
+const copy = document.querySelector('#copy');
+const share = document.querySelector('#share');
+const link = document.querySelector('link[rel=canonical]').href;
+const notice = text => { note.textContent = text; };
+function ready() {
+  if (!photo.naturalWidth) {
+    notice('Foto belum tersedia atau izinnya telah dicabut.');
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = photo.naturalWidth;
+  canvas.height = photo.naturalHeight;
+  canvas.getContext('2d').drawImage(photo, 0, 0);
+  if (navigator.clipboard?.write && window.ClipboardItem) {
+    copy.hidden = false;
+    copy.onclick = async () => {
+      try {
+        const png = new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(), 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+        notice('Foto disalin. Tempel di WhatsApp, lalu tambahkan tautan sebagai keterangan.');
+      } catch { notice('Tidak bisa menyalin. Pilih Unduh foto untuk melampirkannya di WhatsApp.'); }
+    };
+  }
+  if (navigator.canShare && navigator.share) {
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      const data = {files:[new File([blob], 'FAMEDIA.jpg', {type:'image/jpeg'})],text:link};
+      if (!navigator.canShare(data)) return;
+      share.hidden = false;
+      share.onclick = async () => {
+        try { await navigator.share(data); }
+        catch (e) { if (e.name !== 'AbortError') notice('Gunakan Unduh foto untuk melampirkan gambar.'); }
+      };
+    }, 'image/jpeg', .9);
+  }
+}
+if (photo.complete) ready();
+else { photo.onload = ready; photo.onerror = ready; }
+if (navigator.clipboard?.writeText) {
+  const urlButton = document.querySelector('#link');
+  urlButton.hidden = false;
+  urlButton.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); notice('Tautan disalin.'); }
+    catch { notice('Salin tautan dari bilah alamat browser.'); }
+  };
+}`;

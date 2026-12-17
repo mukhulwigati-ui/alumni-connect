@@ -13,7 +13,7 @@ Uri famPostShareUri({
   const domain = 'famedia.web.id';
   final numeric = RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(status);
   if (!isPublic) {
-    if (hasPhoto && numeric) return Uri.https(domain, '/foto/$status', {'v': '2'});
+    if (hasPhoto && numeric) return Uri.https(domain, '/foto/$status/wa');
     return Uri.https(domain, '/', numeric ? {'status': status} : {'post': id});
   }
   if (numeric && RegExp(r'^[a-z0-9_]{3,30}$').hasMatch(handle)) {
@@ -116,6 +116,17 @@ class FamShareButton extends StatelessWidget {
               padding: EdgeInsets.only(top: 8),
               child: Text('Khusus anggota FAM. Pratinjau tautan memakai logo FAMEDIA. Isi dan foto hanya dapat dibuka oleh anggota yang disetujui.'),
             ),
+            if (!isPublic && link.path.startsWith('/foto/'))
+              TextButton.icon(
+                icon: const Icon(Icons.photo_outlined, size: 17),
+                label: const Text('Buka foto untuk WhatsApp'),
+                onPressed: () async {
+                  try {
+                    if (await launchUrl(link, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) return;
+                  } catch (_) {}
+                  if (dialog.mounted) await _copy(dialog);
+                },
+              ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final destination in destinations)
