@@ -35,11 +35,13 @@ void main() {
     addTearDown(() => visibility.updateInterval = interval);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ'))));
     expect(find.byType(FamYoutubeThumbnail), findsOneWidget);
-    expect(find.text('Putar YouTube'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    expect(find.text('Putar YouTube'), findsNothing);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: FamYoutubeAttachment(videoId: 'dQw4w9WgXcQ', manual: true))));
     expect(find.byType(FamYoutubeThumbnail), findsNothing);
     expect(find.text('Putar YouTube'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
 }

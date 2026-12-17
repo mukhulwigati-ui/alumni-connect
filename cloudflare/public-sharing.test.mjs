@@ -262,6 +262,7 @@ test('JPEG cache checks access for GET and HEAD, rejects revoked images and skip
 test('public YouTube shares use the official video thumbnail without fetching video data', async t => {
   let body, photo_attached=false;
   t.mock.method(globalThis,'fetch', async url => {
+    if (url.pathname === '/oembed') return new Response(null,{status:404});
     assert.equal(url.pathname,'/rest/v1/rpc/fam_public_status');
     return Response.json([{id,status_id:status,mention_handle:handle,body,photo_attached}]);
   });
@@ -281,4 +282,38 @@ test('public YouTube shares use the official video thumbnail without fetching vi
   assert.ok((await page()).includes('<h1>Kegiatan FAM</h1>'));
   photo_attached=true;
   assert.ok((await page()).includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg"'));
+});
+
+test('titles cache by video ID while each public caption and permission are fetched afresh', async t => {
+  const store = new Map();
+  const prior = globalThis.caches;
+  globalThis.caches = {default:{
+    match:async key => store.get(key.url)?.clone(),
+    put:async (key, value) => { store.set(key.url,value); }
+  }};
+  t.after(()=>{ if (prior) globalThis.caches=prior; else delete globalThis.caches; });
+  let calls=0, visible=true, body='Kabar <FAM> & alumni\nhttps://youtu.be/HMfj3Zba-2A?si=secret';
+  t.mock.method(globalThis, 'fetch',async (url, opts)=>{
+    if (url.hostname==='www.youtube.com') {
+      calls++;
+      assert.equal(url.pathname,'/oembed');
+      assert.equal(url.searchParams.get('url'),'https://www.youtube.com/watch?v=HMfj3Zba-2A');
+      assert.equal(opts.redirect,'manual');
+      return Response.json({title:'Belajar "Bersama" & <Teman>'});
+    }
+    return Response.json(visible?[{id,status_id:status,mention_handle:handle,body}]:[]);
+  });
+  const page=async()=> (await worker.fetch(new Request(appSite+'/'+handle+'/status/'+status),
+    {FAM_PUBLIC_SHARING:'true',SUPABASE_URL:'https://database.example',SUPABASE_PUBLISHABLE_KEY:'test'})).text();
+  const html=await page();
+  assert.match(html,/og:title" content="Belajar &quot;Bersama&quot; &amp; &lt;Teman&gt;"/);
+  assert.match(html,/og:description" content="Kabar &lt;FAM&gt; &amp; alumni"/);
+  assert.ok(!html.includes('si=secret'));
+  body='https://www.youtube.com/watch?v=HMfj3Zba-2A';
+  assert.ok((await page()).includes('Tonton video yang dibagikan anggota FAM.'));
+  const card = await worker.fetch(new Request(appSite+'/youtube-title/HMfj3Zba-2A'),{FAM_PUBLIC_SHARING:'true'});
+  assert.deepEqual(await card.json(),{title:'Belajar "Bersama" & <Teman>'});
+  assert.equal(calls,1);
+  visible=false;
+  assert.ok(!(await page()).includes('Belajar'));
 });

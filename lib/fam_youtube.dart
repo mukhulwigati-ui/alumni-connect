@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -70,6 +73,40 @@ class _FamYoutubeThumbnailState extends State<FamYoutubeThumbnail> {
   }
 }
 
+// Reuse a lookup while the composer rebuilds and across duplicate attachments.
+final _titles = <String, Future<String>>{};
+Future<String> _lookupTitle(String id) async {
+  try {
+    final response = await http.get(Uri.https('famedia.web.id', '/youtube-title/$id'))
+        .timeout(const Duration(seconds: 4));
+    if (response.statusCode == 200) {
+      final title = jsonDecode(utf8.decode(response.bodyBytes))['title'];
+      if (title is String && title.isNotEmpty) return title;
+    }
+  } catch (_) { /* Preserve the clickable video when offline. */ }
+  return '';
+}
+
+class _VideoTitle extends StatelessWidget {
+  const _VideoTitle(this.id, this.fallback);
+  final String id;
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_titles.length >= 50 && !_titles.containsKey(id)) _titles.remove(_titles.keys.first);
+    return FutureBuilder<String>(
+      key: ValueKey(id),
+      future: _titles.putIfAbsent(id, () => _lookupTitle(id)),
+      builder: (_, result) => Text(
+        (result.data ?? '').isEmpty ? fallback : result.data!,
+        maxLines: 2, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
 class FamYoutubeDraftPreview extends StatelessWidget {
   const FamYoutubeDraftPreview({super.key, required this.controller, this.manual = false});
   final TextEditingController controller;
@@ -91,7 +128,9 @@ class FamYoutubeDraftPreview extends StatelessWidget {
             ))
           else const SizedBox(width: 64, height: 48, child: Icon(Icons.video_library_outlined)),
           const SizedBox(width: 10),
-          const Expanded(child: Text('Video YouTube akan disematkan', style: TextStyle(fontSize: 12))),
+          Expanded(child: manual
+              ? const Text('Video YouTube akan disematkan', style: TextStyle(fontSize: 12))
+              : _VideoTitle(id, 'Video YouTube akan disematkan')),
           IconButton(
             tooltip: 'Hapus tautan video',
             onPressed: () {
@@ -120,13 +159,51 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
   static _FamYoutubeAttachmentState? playing;
   final Object visibilityKey = Object();
 
+  Timer? pending;
+  bool dismissed = false;
+
+  void showPlayer() {
+    pending?.cancel();
+    pending = null;
+    if (!mounted || active) return;
+    if (!inlineYoutubeAvailable) {
+      unawaited(openYoutube());
+      return;
+    }
+    playing?.stop();
+    playing = this;
+    setState(() => active = true);
+  }
+
+  void trackVisibility(VisibilityInfo info) {
+    if (!mounted || !inlineYoutubeAvailable) return;
+    if (info.visibleFraction == 0) {
+      stop();
+      return;
+    }
+    if (info.visibleFraction < .55 || widget.manual || dismissed || active) {
+      pending?.cancel();
+      pending = null;
+      return;
+    }
+    // Don't start an iframe while quickly scrolling past a post.
+    pending ??= Timer(const Duration(milliseconds: 650), () {
+      pending = null;
+      if (mounted && !widget.manual && !dismissed && playing == null &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) showPlayer();
+    });
+  }
+
   void stop() {
+    pending?.cancel();
+    pending = null;
     if (identical(playing, this)) playing = null;
     if (mounted && active) setState(() => active = false);
   }
 
   @override
   void dispose() {
+    pending?.cancel();
     if (identical(playing, this)) playing = null;
     super.dispose();
   }
@@ -134,9 +211,12 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
   @override
   void didUpdateWidget(covariant FamYoutubeAttachment oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoId != widget.videoId || (!oldWidget.manual && widget.manual)) {
+    if (oldWidget.videoId != widget.videoId || oldWidget.manual != widget.manual) {
+      pending?.cancel();
+      pending = null;
       if (identical(playing, this)) playing = null;
       active = false;
+      dismissed = false;
     }
   }
 
@@ -157,7 +237,7 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
     final colors = Theme.of(context).colorScheme;
     return VisibilityDetector(
       key: ObjectKey(visibilityKey),
-      onVisibilityChanged: (info) { if (info.visibleFraction == 0) stop(); },
+      onVisibilityChanged: trackVisibility,
       child: Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -170,35 +250,32 @@ class _FamYoutubeAttachmentState extends State<FamYoutubeAttachment> {
                 : Material(
                     color: colors.surfaceContainerHighest,
                     child: InkWell(
-                      onTap: () {
-                        if (inlineYoutubeAvailable) {
-                          if (!identical(playing, this)) playing?.stop();
-                          playing = this;
-                          setState(() => active = true);
-                        } else {
-                          openYoutube();
-                        }
-                      },
+                      onTap: showPlayer,
                       child: Stack(fit: StackFit.expand, children: [
                         if (!widget.manual) FamYoutubeThumbnail(videoId: widget.videoId),
-                        const ColoredBox(color: Color(0x33000000)),
                         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.play_circle_fill, size: 54, color: colors.onPrimaryContainer),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
-                            child: const Text('Putar YouTube', style: TextStyle(color: Colors.white, fontSize: 12)),
-                          ),
+                          Semantics(label: 'Putar YouTube', button: true, child: Container(
+                            width: 64, height: 44, alignment: Alignment.center,
+                            decoration: BoxDecoration(color: const Color(0xffed001b),
+                              borderRadius: BorderRadius.circular(13)),
+                            child: const Icon(Icons.play_arrow_rounded, size: 34, color: Colors.white),
+                          )),
+                          if (widget.manual) ...[
+                            const SizedBox(height: 8),
+                            const Text('Putar YouTube', style: TextStyle(fontSize: 12)),
+                          ],
                         ])),
                       ]),
                     ),
                   ),
           ),
         ),
+        if (!inlineYoutubeAvailable && !widget.manual)
+          Padding(padding: const EdgeInsets.only(top: 8),
+            child: _VideoTitle(widget.videoId, 'Video YouTube')),
         Wrap(spacing: 8, children: [
           TextButton.icon(onPressed: openYoutube, style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 11), minimumSize: const Size(0, 28), padding: const EdgeInsets.symmetric(horizontal: 8)), icon: const Icon(Icons.open_in_new, size: 12), label: const Text('Buka di YouTube')),
-          if (active) TextButton(onPressed: stop, style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 11), minimumSize: const Size(0, 28), padding: const EdgeInsets.symmetric(horizontal: 8)), child: const Text('Tutup video')),
+          if (active) TextButton(onPressed: () { dismissed = true; stop(); }, style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 11), minimumSize: const Size(0, 28), padding: const EdgeInsets.symmetric(horizontal: 8)), child: const Text('Tutup video')),
         ]),
       ]),
     ));
