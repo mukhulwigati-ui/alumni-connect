@@ -118,29 +118,30 @@ def verify_public_rpc(settings):
         print("Public API key binding is not readable; live RPC probe deferred to Worker smoke checks.", flush=True)
         return
     # Never print credentials, returned posts, or backend error messages.
-    for name, payload in (
-        ("fam_public_status_sitemap", {}),
-        ("fam_public_post", {"post_id": "00000000-0000-0000-0000-000000000000"}),
-        ("fam_public_story", {"post_id": "00000000-0000-0000-0000-000000000000", "requested_status": None}),
-    ):
-        request = Request(url + "/rest/v1/rpc/" + name,
-                          data=json.dumps(payload).encode(), method="POST",
-                          headers={"apikey": key, "Content-Type": "application/json"})
+    # Before migration 20261217170000 this RPC answers the publishable key with a
+    # list; afterwards it must refuse it (42501). Both prove the Data API is up.
+    # The signed path is verified end-to-end by smoke() through the Worker.
+    name = "fam_public_status_sitemap"
+    request = Request(url + "/rest/v1/rpc/" + name, data=b"{}", method="POST",
+                      headers={"apikey": key, "Content-Type": "application/json"})
+    try:
+        with smoke_opener().open(request, timeout=15) as response:
+            rows = json.load(response)
+    except HTTPError as error:
         try:
-            with smoke_opener().open(request, timeout=15) as response:
-                rows = json.load(response)
-        except HTTPError as error:
-            try:
-                detail = json.loads(error.read(4096))
-                code = str(detail.get("code", "unknown"))
-            except (ValueError, AttributeError):
-                code = "unknown"
-            if not re.fullmatch(r"PGRST[0-9]{3}|[A-Z0-9]{5}", code):
-                code = "unknown"
-            raise RuntimeError(f"Production RPC {name}: HTTP {error.code}, code {code}") from None
-        if not isinstance(rows, list) or (name in {"fam_public_post", "fam_public_story"} and rows):
-            raise RuntimeError(f"Unexpected production RPC result: {name}")
-        print(f"Production RPC {name}: verified", flush=True)
+            detail = json.loads(error.read(4096))
+            code = str(detail.get("code", "unknown"))
+        except (ValueError, AttributeError):
+            code = "unknown"
+        if error.code in (401, 403) and code == "42501":
+            print(f"Production RPC {name}: direct access closed, as expected", flush=True)
+            return
+        if not re.fullmatch(r"PGRST[0-9]{3}|[A-Z0-9]{5}", code):
+            code = "unknown"
+        raise RuntimeError(f"Production RPC {name}: HTTP {error.code}, code {code}") from None
+    if not isinstance(rows, list):
+        raise RuntimeError(f"Unexpected production RPC result: {name}")
+    print(f"Production RPC {name}: reachable; direct access is NOT closed yet", flush=True)
 
 
 def preserve_subdomain(path, original):

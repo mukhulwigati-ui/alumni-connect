@@ -26,6 +26,7 @@ for migration in supabase/migrations/*.sql; do
 done
 sql < supabase/tests/fixtures.sql
 sql <<'SQL'
+insert into vault.decrypted_secrets values ('fam_r2_quota_secret','synthetic-quota-key-32-characters');
 create role authenticator login noinherit;
 grant authenticated, anon to authenticator;
 SQL
@@ -45,7 +46,6 @@ python3 supabase/tests/postgrest.py "$base/"
 if [[ "${1:-}" == "--media" ]]; then
   sql <<'SQL'
 insert into vault.decrypted_secrets values
-  ('fam_r2_quota_secret','synthetic-quota-key-32-characters'),
   ('fam_r2_cleanup_secret','synthetic-cleanup-key-32-characters');
 select fam_private.save_quota_metric('worker_requests', 1, now(), now() + interval '1 day', 'provider');
 select fam_private.save_quota_metric('r2_storage_bytes', 1, now(), null, 'provider');
