@@ -72,6 +72,7 @@ void main() {
         autoRefreshToken: false,
         detectSessionInUri: false,
         localStorage: EmptyLocalStorage(),
+        pkceAsyncStorage: _TestPkceStorage(),
       ),
       httpClient: MockClient((request) async {
         requests.add(request.url);
@@ -80,6 +81,13 @@ void main() {
         );
         final select = request.url.queryParameters['select'] ?? '';
         switch (request.url.path) {
+          case '/auth/v1/signup':
+            return http.Response(
+              jsonEncode({'code': 'over_email_send_rate_limit', 'msg': 'email rate limit exceeded'}),
+              429,
+              request: request,
+              headers: {'content-type': 'application/json', 'x-supabase-api-version': '2024-01-01'},
+            );
           case '/auth/v1/token':
             String encode(Object value) => base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
             final expiry = now.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
@@ -279,6 +287,23 @@ void main() {
     await tester.tap(find.byTooltip('Sembunyikan kata sandi'));
     await tester.pump();
     expect(tester.widget<TextField>(field).obscureText, true);
+  });
+
+  testWidgets('registration explains a rejected confirmation email without retrying', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'alumni@example.invalid');
+    await tester.enterText(find.byType(TextField).last, 'password fixture');
+    final register = find.widgetWithText(OutlinedButton, 'Buat akun baru');
+    await tester.ensureVisible(register);
+    await tester.tap(register);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Batas pengiriman email konfirmasi tercapai'), findsOneWidget);
+    expect(find.text('email rate limit exceeded'), findsNothing);
+    expect(db.auth.currentUser, isNull);
+    expect(requests.where((uri) => uri.path == '/auth/v1/signup'), hasLength(1));
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Masuk')).onPressed, isNotNull);
   });
 
   testWidgets('approved user can load feed and reply inbox on the current production schema', (tester) async {
@@ -817,4 +842,17 @@ class _FlyerFile extends XFile {
 
   @override
   Future<Uint8List> readAsBytes() async => bytes;
+}
+
+class _TestPkceStorage extends GotrueAsyncStorage {
+  const _TestPkceStorage();
+
+  @override
+  Future<String?> getItem({required String key}) async => null;
+
+  @override
+  Future<void> setItem({required String key, required String value}) async {}
+
+  @override
+  Future<void> removeItem({required String key}) async {}
 }
