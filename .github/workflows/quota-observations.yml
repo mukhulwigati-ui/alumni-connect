@@ -1,8 +1,8 @@
 name: FAM quota observations
 on:
   schedule:
-    # Pre-launch: hourly checks leave headroom under the 3-hour media freshness limit.
-    - cron: '26 * * * *'
+    # Recovery: staggered backup checks tolerate delayed scheduled runs.
+    - cron: '11,41 * * * *'
   push:
     branches: [main]
     paths:
