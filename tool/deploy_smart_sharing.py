@@ -121,6 +121,7 @@ def verify_public_rpc(settings):
     for name, payload in (
         ("fam_public_status_sitemap", {}),
         ("fam_public_post", {"post_id": "00000000-0000-0000-0000-000000000000"}),
+        ("fam_public_story", {"post_id": "00000000-0000-0000-0000-000000000000", "requested_status": None}),
     ):
         request = Request(url + "/rest/v1/rpc/" + name,
                           data=json.dumps(payload).encode(), method="POST",
@@ -137,7 +138,7 @@ def verify_public_rpc(settings):
             if not re.fullmatch(r"PGRST[0-9]{3}|[A-Z0-9]{5}", code):
                 code = "unknown"
             raise RuntimeError(f"Production RPC {name}: HTTP {error.code}, code {code}") from None
-        if not isinstance(rows, list) or (name == "fam_public_post" and rows):
+        if not isinstance(rows, list) or (name in {"fam_public_post", "fam_public_story"} and rows):
             raise RuntimeError(f"Unexpected production RPC result: {name}")
         print(f"Production RPC {name}: verified", flush=True)
 
@@ -273,3 +274,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

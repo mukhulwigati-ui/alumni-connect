@@ -62,6 +62,22 @@ def main():
     assert status == 200 and len(exposed) == 1, (status, exposed)
     assert set(exposed[0]) == {'id', 'body', 'created_at', 'photo_attached'}
     assert request('rpc/fam_public_sitemap', body={}) == (200, [{'id': public_id}])
+    selector = {'post_id': public_id, 'requested_status': None}
+    assert request('post_likes', actor=2, body={'post_id': public_id})[0] == 201
+    status, story = request('rpc/fam_public_story', body=selector)
+    assert status == 200 and len(story) == 1, (status, story)
+    assert set(story[0]) == {'id', 'body', 'created_at', 'photo_attached', 'status_id',
+                             'mention_handle', 'likes', 'replies', 'reposts', 'views'}
+    assert story[0]['likes'] == 1
+    for actor in (None, 4):
+        for table, payload in [
+            ('posts', {'school_id': SCHOOL, 'body': 'Not authorized'}),
+            ('post_likes', {'post_id': public_id}),
+            ('post_comments', {'post_id': public_id, 'body': 'Not authorized'}),
+            ('post_bookmarks', {'post_id': public_id}),
+        ]:
+            assert request(table, actor=actor, body=payload)[0] in (401, 403, 404), (actor, table)
+    assert request('rpc/fam_public_story', body={'post_id': POST, 'requested_status': None}) == (200, [])
     for private_table in ['post_comments', 'memberships', 'post_bookmarks', 'reply_notifications']:
         assert request(private_table, params={'limit': '1'})[0] in (401, 403, 404)
 
@@ -84,3 +100,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

@@ -24,11 +24,11 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     if (target.pathname.endsWith('/fam_public_status_sitemap')) {
       return Response.json(visible ? [{ id, status_id: status, mention_handle: handle }] : []);
     }
-    if (target.pathname.endsWith('/fam_public_post') || target.pathname.endsWith('/fam_public_status')) {
+    if (target.pathname.endsWith('/fam_public_story')) {
       return Response.json(visible && (parameters.post_id === id || parameters.requested_status === status) ? [{
         id, status_id: status, mention_handle: handle, body: 'Acara & <script>alert(1)</script>\nJadwal temu alumni',
         created_at: '2026-12-14T10:00:00Z', photo_attached: true,
-        private_member_email: 'hidden@example.org', comments: 'inbox content',
+        private_member_email: 'hidden@example.org', comments: 'inbox content', likes: 12, replies: 3, reposts: 2, views: 1500,
       }] : []);
     }
     if (target.pathname.endsWith('/fam_photo_preview_id')) return Response.json(null);
@@ -64,6 +64,13 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.ok(html.includes(`property="og:image" content="${appSite}/thumbnail/${id}.jpg"`));
     assert.ok(html.includes(`?status=${status}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
+    assert.match(html, /12 Suka/);
+    assert.match(html, /3 Balasan/);
+    assert.match(html, /2 Repost\/kutipan/);
+    assert.match(html, /1\.500 Tayangan/);
+    assert.ok(html.includes('readonly value="' + appSite + '/' + handle + '/status/' + status + '"'));
+    assert.ok(html.includes('https://wa.me/?text='));
+    assert.ok(html.includes('https://t.me/share/url?url='));
     assert.ok(html.includes('"name":"@alumni_test"'));
     assert.ok(html.includes('<p>Jadwal temu alumni</p>'));
     assert.ok(!html.includes('<p>Acara'));
@@ -263,7 +270,7 @@ test('public YouTube shares use the official video thumbnail without fetching vi
   let body, photo_attached=false;
   t.mock.method(globalThis,'fetch', async url => {
     if (url.pathname === '/oembed') return new Response(null,{status:404});
-    assert.equal(url.pathname,'/rest/v1/rpc/fam_public_status');
+    assert.equal(url.pathname,'/rest/v1/rpc/fam_public_story');
     return Response.json([{id,status_id:status,mention_handle:handle,body,photo_attached}]);
   });
   const page = async () => (await worker.fetch(new Request(appSite + '/' + handle + '/status/' + status),
@@ -273,6 +280,8 @@ test('public YouTube shares use the official video thumbnail without fetching vi
     const html=await page();
     assert.ok(html.includes('property="og:image" content="https://i.ytimg.com/vi/HMfj3Zba-2A/hqdefault.jpg"'));
     assert.ok(html.includes('Tonton di YouTube') && !html.includes('fam_logo'));
+    assert.ok(html.includes('https://www.youtube-nocookie.com/embed/HMfj3Zba-2A'));
+    assert.ok(html.includes('loading="lazy"'));
   }
   for (const url of ['youtube.com.invalid/watch?v=HMfj3Zba-2A','evil@youtube.com/watch?v=HMfj3Zba-2A','youtu.be/short']) {
     body='https://' + url;
@@ -316,4 +325,45 @@ test('titles cache by video ID while each public caption and permission are fetc
   assert.equal(calls,1);
   visible=false;
   assert.ok(!(await page()).includes('Belajar'));
+});
+
+
+test('public rate limiting rejects flood before contacting the backend', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async url => Response.json(url.pathname.endsWith('/fam_photo_preview_id') ? null : []));
+  let allowed = true;
+  const env = {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',
+    SUPABASE_PUBLISHABLE_KEY:'test', FAM_PUBLIC_RATE_LIMIT:{
+      limit: async ({key}) => { assert.equal(key, '192.0.2.5'); return {success:allowed}; }
+    }};
+  const request = () => new Request(appSite + '/' + handle + '/status/' + status,
+    {headers:{'CF-Connecting-IP':'192.0.2.5'}});
+  assert.equal((await worker.fetch(request(),env)).status,404);
+  const count = fetch.mock.callCount();
+  allowed = false;
+  const blocked = await worker.fetch(request(),env);
+  assert.equal(blocked.status,429);
+  assert.equal(blocked.headers.get('Retry-After'),'60');
+  assert.equal(fetch.mock.callCount(),count);
+});
+
+test('Android browser-only reader resolves public stories and never reveals private ones', async t => {
+  let visible = true;
+  t.mock.method(globalThis, 'fetch', async (target, opts) => {
+    assert.equal(target.pathname, '/rest/v1/rpc/fam_public_story');
+    const selector = JSON.parse(opts.body);
+    assert.ok(selector.post_id === id || selector.requested_status === status);
+    return Response.json(visible ? [{id, status_id:status, mention_handle:handle, body:'Kabar publik'}] : []);
+  });
+  const env = {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example', SUPABASE_PUBLISHABLE_KEY:'test'};
+  for (const query of ['status=' + status, 'post=' + id]) {
+    const request = () => new Request(site + '/baca?' + query);
+    visible = true;
+    const response = await worker.fetch(request(),env);
+    assert.equal(response.status,200);
+    assert.match(await response.text(), /Kabar publik/);
+    visible = false;
+    const denied = await worker.fetch(request(),env);
+    assert.equal(denied.status,404);
+    assert.doesNotMatch(await denied.text(), /Kabar publik/);
+  }
 });

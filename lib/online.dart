@@ -1009,6 +1009,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         RegExp(r'^[0-9]{1,19}$').hasMatch(uri.pathSegments.last)) {
       pendingLinkedPost = null;
       pendingStatusId = uri.pathSegments.last;
+      if (mounted) setState(() {});
       tryOpenLinkedPost();
       return;
     }
@@ -1016,6 +1017,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (linkedStatus != null && RegExp(r'^[0-9]{1,19}$').hasMatch(linkedStatus)) {
       pendingLinkedPost = null;
       pendingStatusId = linkedStatus;
+      if (mounted) setState(() {});
       tryOpenLinkedPost();
       return;
     }
@@ -1026,6 +1028,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) return;
     pendingStatusId = null;
     pendingLinkedPost = id.toLowerCase();
+    if (mounted) setState(() {});
     tryOpenLinkedPost();
   }
 
@@ -3297,6 +3300,25 @@ update(() { sending = true; error = null; });
     ));
   }
 
+  Widget guestReaderButton() {
+    final uri = famGuestReaderUri(id: pendingLinkedPost, status: pendingStatusId);
+    if (uri == null) return const SizedBox.shrink();
+    return TextButton.icon(
+      icon: const Icon(Icons.public),
+      label: const Text('Baca postingan publik tanpa masuk'),
+      onPressed: () async {
+        try {
+          if (await launchUrl(uri, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) return;
+        } catch (_) {
+          // Keep the login form usable if the browser cannot be opened.
+        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Browser belum bisa dibuka.')),
+        );
+      },
+    );
+  }
+
   Widget loginPage(BuildContext context) {
     final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
@@ -3357,6 +3379,7 @@ update(() { sending = true; error = null; });
       const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       Text('Terhubung kembali dengan keluarga Alumni Almuttaqin.', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant)),
+      guestReaderButton(),
       const SizedBox(height: 28),
       if (busy) const LinearProgressIndicator(),
       if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: FamUi.error))),
@@ -3508,6 +3531,7 @@ update(() { sending = true; error = null; });
                 }), child: const Text('Ajukan keanggotaan')),
               ],
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
+              if (!approved) guestReaderButton(),
               if (approved && tab == 0) ...[
                 if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
                   title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
@@ -4871,3 +4895,4 @@ class _CommentHoverSurfaceState extends State<_CommentHoverSurface> {
     ),
   );
 }
+

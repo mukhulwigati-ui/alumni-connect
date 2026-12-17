@@ -22,6 +22,17 @@ Uri famPostShareUri({
   return Uri.https('fam-media-api.mukhulwigati.workers.dev', '/post/$id');
 }
 
+/// A browser-only route deliberately outside Android's verified App Links.
+Uri? famGuestReaderUri({String? id, String? status}) {
+  if (status != null && RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(status)) {
+    return Uri.https('fam-media-api.mukhulwigati.workers.dev', '/baca', {'status': status});
+  }
+  if (id != null && RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) {
+    return Uri.https('fam-media-api.mukhulwigati.workers.dev', '/baca', {'post': id.toLowerCase()});
+  }
+  return null;
+}
+
 enum _ShareAction { copy, destinations }
 
 class FamShareButton extends StatelessWidget {
@@ -210,3 +221,4 @@ class FamShareButton extends StatelessWidget {
     );
   }
 }
+
