@@ -161,14 +161,52 @@ function youtubeVideo(body) {
   return null;
 }
 
-function publicPage(request, id, post) {
+// Only public video IDs reach YouTube. Never send the caption, post URL or member data.
+// The Cache API is local to each Cloudflare location; a miss needs one oEmbed request.
+async function videoTitle(key) {
+  const cache = globalThis.caches?.default;
+  const entry = new Request(appSite + '/.internal/youtube-title-v1/' + key);
+  try {
+    const hit = await cache?.match(entry);
+    if (hit) return await hit.text();
+  } catch { /* Cache failures must not prevent rendering. */ }
+
+  let title = '';
+  try {
+    const endpoint = new URL('https://www.youtube.com/oembed');
+    endpoint.searchParams.set('url', 'https://www.youtube.com/watch?v=' + key);
+    endpoint.searchParams.set('format', 'json');
+    const response = await fetch(endpoint, {
+      headers: { Accept: 'application/json' }, redirect: 'manual',
+      signal: AbortSignal.timeout(2200),
+    });
+    if (response.ok && Number(response.headers.get('content-length')) <= 16384) {
+      const data = await response.json();
+      if (typeof data?.title === 'string' && data.title.length <= 512) {
+        title = data.title.replace(/\s+/g, ' ').trim();
+      }
+    }
+  } catch { /* Caption remains usable if the video is unavailable. */ }
+  try {
+    await cache?.put(entry, new Response(title, {
+      headers: { 'Cache-Control': 'public, max-age=' + (title ? 86400 : 300) },
+    }));
+  } catch { /* Return the fresh title even when caching is unavailable. */ }
+  return title;
+}
+
+async function publicPage(request, id, post) {
   const body = post.body.trim();
-  const video = !post.photo_attached && youtubeVideo(body);
-  const caption = video ? body.replace(video.raw, '').trim() : body;
-  const [first, ...rest] = (caption || (video ? 'Video YouTube' : '')).split('\n');
-  const title = short(first.trim() || 'Postingan alumni', 85);
+  const video = youtubeVideo(body);
+  const caption = video ? body.replace(/https:\/\/[^\s<>"']+/gi, token => {
+    const match = youtubeVideo(token);
+    return match ? token.slice(match.raw.length) : token;
+  }).replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim() : body;
+  const [first, ...rest] = caption.split('\n');
+  const original = video ? await videoTitle(video.key) : '';
+  const title = original || short(first.trim() || (video ? 'Video YouTube' : 'Postingan alumni'), 85);
   const compact = first.trim() === title;
-  const heading = compact ? title : 'Postingan alumni';
+  const heading = original || (compact || !caption ? title : 'Postingan alumni');
   const text = compact ? rest.join('\n').trim() : caption;
   const description = short((caption || (video ? 'Tonton video yang dibagikan anggota FAM.' : '')).replace(/\s+/g, ' '), 180);
   const canonical = canonicalPost(post, id);
@@ -204,7 +242,7 @@ ${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="
 ${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
 <h1>${escape(heading)}</h1>${text ? `<p>${escape(text)}</p>` : ''}
 ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
-${video ? `<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener"><img src="${image}" alt="Thumbnail video YouTube" decoding="async">Tonton di YouTube</a>` : ''}
+${video ? `<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener">${post.photo_attached ? '' : `<img src="${image}" alt="Thumbnail video YouTube" decoding="async">`}Tonton di YouTube</a>` : ''}
 </article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 
@@ -233,6 +271,14 @@ async function serveImage(request, env, id, signal) {
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
   if (url.origin !== site && url.origin !== appSite) return null;
+  const titleRequest = /^\/youtube-title\/([a-zA-Z0-9_-]{11})$/.exec(url.pathname);
+  if (url.origin === appSite && titleRequest) {
+    if (request.method !== 'GET' || env.FAM_PUBLIC_SHARING !== 'true' || mediaQuotaMode(env) === 'maintenance')
+      return reply(request,404,null,'text/plain');
+    const title = await videoTitle(titleRequest[1]);
+    return reply(request,200,JSON.stringify({title}), 'application/json; charset=utf-8', 'noindex',
+      { 'Cache-Control': 'private, max-age=' + (title ? 86400 : 300) });
+  }
   const thumb = thumbPath.exec(url.pathname);
   if (url.origin === appSite && thumb) {
     if (env.FAM_PUBLIC_SHARING !== 'true' || !['GET','HEAD'].includes(request.method)) return reply(request,404,null,'text/plain');
@@ -349,7 +395,7 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
       if (!canonical.startsWith(appSite + '/')) return unavailable(request, postId);
       return reply(request, 302, null, 'text/plain; charset=utf-8', 'noindex', { Location: canonical });
     }
-    return publicPage(request, post.id, post);
+    return await publicPage(request, post.id, post);
   } catch {
     return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
