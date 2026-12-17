@@ -122,15 +122,14 @@ jobs:
       - name: Prepare fingerprinted web release and retire legacy shell cache
         run: |
           python3 -m unittest discover -s test -p test_web_release.py
+          python3 -m unittest discover -s test -p test_public_home_seo.py
           python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
       - name: Prepare post link fallback and Android association
         env:
           FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
         run: |
-          cp build/web/index.html build/web/404.html
-          # Allow crawlers to read noindex; robots.txt is not an access control.
-          printf 'User-agent: *\nDisallow:\n' > build/web/robots.txt
-          grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/index.html
+          python3 tool/public_home_seo.py build/web
+          grep -F 'name="robots" content="index, follow"' build/web/index.html
           grep -F 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' build/web/404.html
           python3 - <<'PY'
           import os, re, json
@@ -197,3 +196,6 @@ jobs:
         id: deployment
       - name: Verify release served by famedia.web.id
         run: python3 tool/verify_web_release.py "$GITHUB_SHA"
+
+      - name: Verify public SEO and private fallback
+        run: python3 tool/verify_public_seo.py

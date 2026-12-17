@@ -149,7 +149,7 @@ function canonicalPost(post, id) {
 
 async function sitemapResponse(request, rows) {
   // Recheck public visibility even for conditional requests. Never cache at the edge.
-  const urls = new Set();
+  const urls = new Set([appSite + '/']);
   for (const row of rows) {
     const link = row && numericUrl(row);
     if (link) urls.add(link);
@@ -307,7 +307,7 @@ async function serveImage(request, env, id, signal) {
   const photo = request.method === 'HEAD' ? await env.MEDIA_BUCKET.head(r2Key) : await env.MEDIA_BUCKET.get(r2Key);
   const contentType = photo?.httpMetadata?.contentType;
   if (!safeTypes.has(contentType)) return reply(request, 404, null, 'text/plain; charset=utf-8');
-  return reply(request, 200, photo.body, contentType, 'noindex', { 'Content-Length': String(photo.size) });
+  return reply(request, 200, photo.body, contentType, 'index', { 'Content-Length': String(photo.size) });
 }
 
 export async function handlePublicSharing(request, env) {
@@ -462,4 +462,5 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return (postId || requestedStatus) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+
 
