@@ -89,7 +89,7 @@ a:focus-visible{outline:3px solid #965e03;outline-offset:3px}
 }
 
 function callToAction(id, status = null) {
-  return `<aside aria-label="Komunitas alumni FAM"><strong>Terhubung dengan alumni FAM</strong>
+  return `<aside aria-label="Komunitas Alumni Almuttaqin"><strong>Terhubung dengan Alumni Almuttaqin</strong>
 <p>Daftar sebagai anggota FAM untuk berinteraksi di komunitas.</p>
 <div class="links"><a href="${appUrl(id, true, status)}">Daftar anggota FAM</a>
 <a href="${appUrl(id, false, status)}">Masuk untuk membuka postingan</a></div></aside>`;
