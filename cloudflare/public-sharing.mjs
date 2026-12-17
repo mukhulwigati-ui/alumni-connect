@@ -13,6 +13,30 @@ const thumbPath = new RegExp('^/thumbnail/(' + uuid + ')\\.jpg$');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
 
+// No paid storage or per-request database writes. The optional Cloudflare
+// binding is preferred; the bounded per-isolate fallback is best-effort only.
+const localLimits = new Map();
+async function publicRateAllowed(request, env) {
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (!ip) return true; // Local/staging tests; Cloudflare populates this header.
+  if (env.FAM_PUBLIC_RATE_LIMIT) {
+    return (await env.FAM_PUBLIC_RATE_LIMIT.limit({key: ip})).success === true;
+  }
+  const minute = Math.floor(Date.now() / 60000);
+  let entry = localLimits.get(ip);
+  if (!entry || entry.minute !== minute) {
+    if (localLimits.size >= 4096) {
+      for (const [key, value] of localLimits) {
+        if (value.minute !== minute) localLimits.delete(key);
+      }
+      if (localLimits.size >= 4096 && !localLimits.has(ip)) return false;
+    }
+    entry = {minute, count: 0};
+    localLimits.set(ip, entry);
+  }
+  return ++entry.count <= 90;
+}
+
 function escape(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -56,7 +80,7 @@ function reply(request, status, body, contentType, robots = privateRobots, extra
       'X-Robots-Tag': robots,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev https://i.ytimg.com; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' https://famedia.web.id https://fam-media-api.mukhulwigati.workers.dev https://i.ytimg.com; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       ...extra,
     },
   });
@@ -80,7 +104,7 @@ body{margin:0}header,main{max-width:42rem;margin:auto;padding:1.25rem}
 header a{font-size:1.15rem;text-decoration:none;color:#17644d;font-weight:750}
 article,aside{border:1px solid #dce9e2;background:#fff;border-radius:.7rem;padding:clamp(1rem,4vw,2rem);margin-bottom:1rem}
 h1{line-height:1.2;overflow-wrap:anywhere;margin:.4rem 0 1rem}
-p{line-height:1.6}article p{white-space:pre-wrap;overflow-wrap:anywhere}
+iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:.55rem} .metrics{display:flex;flex-wrap:wrap;gap:.8rem;color:#526a61;font-size:.9rem} .share-url{width:100%;box-sizing:border-box;padding:.5rem;margin:.5rem 0} p{line-height:1.6}article p{white-space:pre-wrap;overflow-wrap:anywhere}
 img{display:block;width:100%;height:auto;border-radius:.55rem}time{color:#526a61}
 .links{display:flex;flex-wrap:wrap;gap:.6rem}.links a{background:#17644d;color:#fff;padding:.65rem .9rem;
 border-radius:.4rem;font-weight:650;text-decoration:none}.links a+a{background:#e9f3ee;color:#184f40}
@@ -90,7 +114,7 @@ a:focus-visible{outline:3px solid #965e03;outline-offset:3px}
 
 function callToAction(id, status = null) {
   return `<aside aria-label="Komunitas Alumni Almuttaqin"><strong>Terhubung dengan Alumni Almuttaqin</strong>
-<p>Daftar sebagai anggota FAM untuk berinteraksi di komunitas.</p>
+<p>Hanya anggota FAM yang telah disetujui dapat melihat komentar, menyukai, membalas, atau membuat postingan.</p>
 <div class="links"><a href="${appUrl(id, true, status)}">Daftar anggota FAM</a>
 <a href="${appUrl(id, false, status)}">Masuk untuk membuka postingan</a></div></aside>`;
 }
@@ -195,6 +219,22 @@ async function videoTitle(key) {
   return title;
 }
 
+function publicActions(post, canonical) {
+  const labels = [['likes','Suka'], ['replies','Balasan'], ['reposts','Repost/kutipan'], ['views','Tayangan']];
+  const counts = labels.map(([key, label]) => {
+    const value = post[key];
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return '';
+    return `<span>${escape(new Intl.NumberFormat('id-ID').format(value))} ${label}</span>`;
+  }).join('');
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(canonical);
+  const telegram = 'https://t.me/share/url?url=' + encodeURIComponent(canonical);
+  return `<div class="metrics" aria-label="Jumlah interaksi">${counts}</div>
+<label for="share-url">Bagikan postingan</label>
+<input class="share-url" id="share-url" type="url" readonly value="${escape(canonical)}">
+<div class="links"><a href="${escape(wa)}" rel="noreferrer noopener">WhatsApp</a>
+<a href="${escape(telegram)}" rel="noreferrer noopener">Telegram</a></div>`;
+}
+
 async function publicPage(request, id, post) {
   const body = post.body.trim();
   const video = youtubeVideo(body);
@@ -242,7 +282,9 @@ ${Object.entries(twitter).map(([name, value]) => `<meta name="${name}" content="
 ${published ? `<time datetime="${published}">${dateLabel}</time>` : ''}
 <h1>${escape(heading)}</h1>${text ? `<p>${escape(text)}</p>` : ''}
 ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="async">` : ''}
-${video ? `<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener">${post.photo_attached ? '' : `<img src="${image}" alt="Thumbnail video YouTube" decoding="async">`}Tonton di YouTube</a>` : ''}
+${video ? `<iframe src="https://www.youtube-nocookie.com/embed/${video.key}" title="Video YouTube" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+<a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener">Tonton di YouTube</a>` : ''}
+${publicActions(post, canonical)}
 </article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 
@@ -271,6 +313,26 @@ async function serveImage(request, env, id, signal) {
 export async function handlePublicSharing(request, env) {
   const url = new URL(request.url);
   if (url.origin !== site && url.origin !== appSite) return null;
+  // Browser-only fallback for Android devices that intercepted a public App Link.
+  const reader = url.origin === site && url.pathname === '/baca';
+  const readerStatus = reader && /^[1-9][0-9]{0,18}$/.test(url.searchParams.get('status') || '')
+    ? url.searchParams.get('status') : null;
+  const readerId = reader && new RegExp('^' + uuid + '$', 'i').test(url.searchParams.get('post') || '')
+    ? url.searchParams.get('post').toLowerCase() : null;
+  const publicRoute = reader || statusPath.test(url.pathname) || postPath.test(url.pathname) ||
+    imagePath.test(url.pathname) || thumbPath.test(url.pathname) ||
+    /^\/(?:foto\/[1-9][0-9]{0,18}\/?|youtube-title\/[a-zA-Z0-9_-]{11}|sitemap\.xml)$/.test(url.pathname) ||
+    (url.pathname === '/' && url.searchParams.has('status') &&
+      /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot/i.test(request.headers.get('user-agent') || ''));
+  if (publicRoute) {
+    try {
+      if (!await publicRateAllowed(request, env)) {
+        return reply(request, 429, null, 'text/plain; charset=utf-8', privateRobots, {'Retry-After':'60'});
+      }
+    } catch {
+      return reply(request, 503, null, 'text/plain; charset=utf-8');
+    }
+  }
   const titleRequest = /^\/youtube-title\/([a-zA-Z0-9_-]{11})$/.exec(url.pathname);
   if (url.origin === appSite && titleRequest) {
     if (request.method !== 'GET' || env.FAM_PUBLIC_SHARING !== 'true' || mediaQuotaMode(env) === 'maintenance')
@@ -356,12 +418,13 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     if (!['GET', 'HEAD'].includes(request.method)) return reply(request, 405, null, 'text/plain; charset=utf-8');
     return reply(request, 200, `User-agent: *\nDisallow:\nSitemap: ${appSite}/sitemap.xml\n`, 'text/plain; charset=utf-8');
   }
-  const postId = postPath.exec(url.pathname)?.[1]?.toLowerCase();
+  const postId = reader ? readerId : postPath.exec(url.pathname)?.[1]?.toLowerCase();
   const statusMatch = statusPath.exec(url.pathname);
+  const requestedStatus = reader ? readerStatus : statusMatch?.[2];
   const imageId = imagePath.exec(url.pathname)?.[1]?.toLowerCase();
   const sitemap = url.pathname === '/sitemap.xml';
-  if (!postId && !statusMatch && !imageId && !sitemap) {
-    if (url.pathname.startsWith('/post/')) return unavailable(request);
+  if (!postId && !requestedStatus && !imageId && !sitemap) {
+    if (reader || url.pathname.startsWith('/post/')) return unavailable(request);
     if (url.pathname.startsWith('/share-media/')) return reply(request, 404, null, 'text/plain; charset=utf-8');
     return null;
   }
@@ -369,7 +432,7 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return reply(request, 405, null, 'text/plain; charset=utf-8', privateRobots, { Allow: 'GET, HEAD' });
   }
   if (env.FAM_PUBLIC_SHARING !== 'true') {
-    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || requestedStatus) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
   const signal = AbortSignal.timeout(5000);
   try {
@@ -378,9 +441,8 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
       const rows = await rpc(env, 'fam_public_status_sitemap', {}, signal);
       return await sitemapResponse(request, rows);
     }
-    const rows = statusMatch
-      ? await rpc(env, 'fam_public_status', { requested_status: statusMatch[2] }, signal)
-      : await rpc(env, 'fam_public_post', { post_id: postId }, signal);
+    const rows = await rpc(env, 'fam_public_story',
+      {post_id: postId ?? null, requested_status: requestedStatus ?? null}, signal);
     const post = rows[0];
     if (!post && statusMatch && url.origin === appSite) {
       const cardUrl = appSite + '/foto/' + statusMatch[2];
@@ -389,7 +451,7 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     }
     if (!post || typeof post.id !== 'string' || !postPath.test('/post/' + post.id) ||
         typeof post.body !== 'string' || (postId && post.id !== postId) ||
-        (statusMatch && post.status_id !== statusMatch[2])) return unavailable(request, postId);
+        (requestedStatus && post.status_id !== requestedStatus)) return unavailable(request, postId);
     if (statusMatch && canonicalPost(post, post.id) !== appSite + '/' + statusMatch[1] + '/status/' + statusMatch[2]) {
       const canonical = canonicalPost(post, post.id);
       if (!canonical.startsWith(appSite + '/')) return unavailable(request, postId);
@@ -397,6 +459,7 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     }
     return await publicPage(request, post.id, post);
   } catch {
-    return (postId || statusMatch) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
+    return (postId || requestedStatus) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+

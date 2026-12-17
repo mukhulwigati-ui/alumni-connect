@@ -11,7 +11,7 @@ update public.memberships set mention_handle='fixtureaudit' where
 select set_config('test.status',(select status_id::text from public.posts where id='30000000-0000-0000-0000-000000000001'),true);
 select pg_temp.verify(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.prosecdef and p.proname in
-  ('fam_public_post','fam_public_sitemap','fam_public_status','fam_public_status_sitemap','fam_reserve_public_photo')),
+  ('fam_public_post','fam_public_sitemap','fam_public_status','fam_public_status_sitemap','fam_reserve_public_photo','fam_public_story')),
   'exposed Smart Sharing RPCs use invoker rights');
 select fam_private.save_quota_metric('database_bytes', 1, now(), now() + interval '1 day', 'provider');
 select fam_private.save_quota_metric('worker_requests', 1, now(), now() + interval '1 day', 'provider');
@@ -28,6 +28,7 @@ select pg_temp.verify(not has_table_privilege('anon', 'public.posts', 'SELECT')
   and not has_table_privilege('anon', 'fam_private.shareable_posts', 'SELECT'),
   'underlying tables and private projection stay unavailable');
 set local role anon;
+select pg_temp.verify(not exists(select 1 from public.fam_public_story('30000000-0000-0000-0000-000000000001',null)), 'new projection hides private posts');
 select pg_temp.verify(not exists(select 1 from public.fam_public_sitemap()),
   'legacy posts are private by default');
 select pg_temp.verify(not exists(select 1 from public.fam_public_status(current_setting('test.status'))), 'numeric lookup respects default privacy');
@@ -46,6 +47,13 @@ set local role anon;
 select pg_temp.verify((select to_jsonb(p) ?& array['id','body','created_at','photo_attached']
   and not to_jsonb(p) ?| array['author_id','school_id','membership','comments','poll_options']
   from public.fam_public_post('30000000-0000-0000-0000-000000000001') p), 'public RPC only returns the permitted fields');
+select pg_temp.verify((select to_jsonb(p) ?& array['likes','replies','reposts','views']
+  and not to_jsonb(p) ?| array['author_id','school_id','comments','email','poll_options']
+  from public.fam_public_story(null,current_setting('test.status')) p), 'public story exposes counts only');
+select pg_temp.verify(not exists(select 1 from public.fam_public_story(null,'9223372036854775808'))
+  and not exists(select 1 from public.fam_public_story(null,null))
+  and not exists(select 1 from public.fam_public_story('30000000-0000-0000-0000-000000000001',current_setting('test.status'))),
+  'invalid or ambiguous selectors return no rows');
 select pg_temp.verify((select count(*) from public.fam_public_sitemap())=1, 'sitemap contains only the opted-in post');
 select pg_temp.verify((select mention_handle from public.fam_public_status(current_setting('test.status')))='fixtureaudit',
   'numeric lookup retains public route and handle');
@@ -72,6 +80,7 @@ select pg_temp.verify(not exists(select 1 from public.fam_public_sitemap()), 're
 select pg_temp.verify(not exists(select 1 from public.fam_public_post('30000000-0000-0000-0000-000000000001')),
   'revoked membership closes the public detail projection');
 select pg_temp.verify(not exists(select 1 from public.fam_public_status(current_setting('test.status'))), 'revoked member cannot be found by numeric status');
+select pg_temp.verify(not exists(select 1 from public.fam_public_story(null,current_setting('test.status'))), 'revoked membership closes public metrics');
 reset role;
 with stamp as (select floor(extract(epoch from now()))::bigint n)
 select pg_temp.verify(not public.fam_reserve_public_photo('30000000-0000-0000-0000-000000000001',
@@ -83,6 +92,7 @@ update public.posts set is_public=false where id='30000000-0000-0000-0000-000000
 set local role anon;
 select pg_temp.verify(not exists(select 1 from public.fam_public_post('30000000-0000-0000-0000-000000000001')),
   'owner privacy change hides the post');
+select pg_temp.verify(not exists(select 1 from public.fam_public_story(null,current_setting('test.status'))), 'privacy change hides aggregate metrics too');
 reset role;
 update public.posts set is_public=true where id='30000000-0000-0000-0000-000000000001';
 delete from public.posts where id='30000000-0000-0000-0000-000000000001';
@@ -90,3 +100,4 @@ set local role anon;
 select pg_temp.verify(not exists(select 1 from public.fam_public_post('30000000-0000-0000-0000-000000000001'))
   and not exists(select 1 from public.fam_public_sitemap()), 'deletion removes both public lookups');
 rollback;
+

@@ -19,6 +19,15 @@ void main() {
     expect(build(true, handle: '').toString(), 'https://fam-media-api.mukhulwigati.workers.dev/post/$id');
   });
 
+  test('guest reader avoids Android verified links without trusting arbitrary input', () {
+    expect(famGuestReaderUri(status: '1000000034').toString(),
+      'https://fam-media-api.mukhulwigati.workers.dev/baca?status=1000000034');
+    expect(famGuestReaderUri(id: id).toString(),
+      'https://fam-media-api.mukhulwigati.workers.dev/baca?post=$id');
+    expect(famGuestReaderUri(status: '../private'), isNull);
+    expect(famGuestReaderUri(id: 'https://evil.example'), isNull);
+  });
+
   testWidgets('share menu copies only the private member link and offers relevant services', (tester) async {
     final copied = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -100,3 +109,4 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
