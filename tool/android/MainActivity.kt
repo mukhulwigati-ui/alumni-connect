@@ -1,6 +1,17 @@
 package id.alumniconnect.alumni_connect
 
+import android.app.Dialog
 import android.app.Notification
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -38,6 +49,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "fam-youtube-player", object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+                override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
+                    FamYoutubeView(context, this@MainActivity, args as? String)
+            }
+        )
         pendingLink = postLink(intent)
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/links")
         linkChannel?.setMethodCallHandler { call, result ->
@@ -157,5 +174,89 @@ class MainActivity : FlutterActivity() {
             activity.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             getSystemService(NotificationManager::class.java).createNotificationChannel(activity)
         }
+    }
+}
+
+/** Only embed a validated YouTube ID. Never load post text or expose a JS bridge. */
+private class FamYoutubeView(
+    context: Context,
+    private val host: MainActivity,
+    videoId: String?
+) : PlatformView {
+    private val player = WebView(context)
+    private var fullscreen: Dialog? = null
+    private var disposed = false
+
+    init {
+        player.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        player.setBackgroundColor(android.graphics.Color.BLACK)
+        player.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val uri = request.url
+                if (!disposed && request.hasGesture() && uri.scheme == "https" &&
+                    uri.host in setOf("www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be")) {
+                    try {
+                        host.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: android.content.ActivityNotFoundException) { /* keep player open */ }
+                }
+                return true
+            }
+        }
+        player.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+                if (disposed || host.isFinishing || host.isDestroyed || fullscreen != null) {
+                    callback.onCustomViewHidden()
+                    return
+                }
+                val dialog = Dialog(host, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                fullscreen = dialog
+                dialog.setContentView(view, ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                ))
+                dialog.setOnDismissListener {
+                    if (fullscreen === dialog) fullscreen = null
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    callback.onCustomViewHidden()
+                }
+                dialog.show()
+            }
+
+            override fun onHideCustomView() {
+                fullscreen?.dismiss()
+            }
+        }
+        if (videoId != null && Regex("[A-Za-z0-9_-]{11}").matches(videoId)) {
+            val html = """
+                <!doctype html><html><head>
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <meta name="referrer" content="strict-origin-when-cross-origin">
+                <style>html,body,iframe{margin:0;width:100%;height:100%;display:block;border:0;background:black}</style>
+                </head><body><iframe title="YouTube" allowfullscreen
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=0&amp;playsinline=1">
+                </iframe></body></html>
+            """.trimIndent()
+            player.loadDataWithBaseURL("https://${host.packageName}/", html, "text/html", "UTF-8", null)
+        }
+    }
+
+    override fun getView(): View = player
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        fullscreen?.dismiss()
+        player.stopLoading()
+        player.webChromeClient = null
+        (player.parent as? ViewGroup)?.removeView(player)
+        player.destroy()
     }
 }
