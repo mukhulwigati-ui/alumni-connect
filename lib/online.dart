@@ -3356,7 +3356,7 @@ update(() { sending = true; error = null; });
       const SizedBox(height: 16),
       const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
-      Text('Terhubung kembali dengan keluarga alumni FAM.', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant)),
+      Text('Terhubung kembali dengan keluarga Alumni Almuttaqin.', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant)),
       const SizedBox(height: 28),
       if (busy) const LinearProgressIndicator(),
       if (message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(message, style: const TextStyle(color: FamUi.error))),
