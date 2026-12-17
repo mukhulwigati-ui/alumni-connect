@@ -258,3 +258,27 @@ test('JPEG cache checks access for GET and HEAD, rejects revoked images and skip
   assert.equal((await get()).status,404);
   assert.equal(conversions,1);
 });
+
+test('public YouTube shares use the official video thumbnail without fetching video data', async t => {
+  let body, photo_attached=false;
+  t.mock.method(globalThis,'fetch', async url => {
+    assert.equal(url.pathname,'/rest/v1/rpc/fam_public_status');
+    return Response.json([{id,status_id:status,mention_handle:handle,body,photo_attached}]);
+  });
+  const page = async () => (await worker.fetch(new Request(appSite + '/' + handle + '/status/' + status),
+    {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',SUPABASE_PUBLISHABLE_KEY:'test'})).text();
+  for (const url of ['www.youtube.com/watch?v=HMfj3Zba-2A','youtu.be/HMfj3Zba-2A?si=test','youtube.com/shorts/HMfj3Zba-2A','m.youtube.com/live/HMfj3Zba-2A','youtube.com/embed/HMfj3Zba-2A']) {
+    body='https://' + url;
+    const html=await page();
+    assert.ok(html.includes('property="og:image" content="https://i.ytimg.com/vi/HMfj3Zba-2A/hqdefault.jpg"'));
+    assert.ok(html.includes('Tonton di YouTube') && !html.includes('fam_logo'));
+  }
+  for (const url of ['youtube.com.invalid/watch?v=HMfj3Zba-2A','evil@youtube.com/watch?v=HMfj3Zba-2A','youtu.be/short']) {
+    body='https://' + url;
+    assert.ok((await page()).includes('fam_logo'));
+  }
+  body='Kegiatan FAM\nhttps://youtu.be/HMfj3Zba-2A';
+  assert.ok((await page()).includes('<h1>Kegiatan FAM</h1>'));
+  photo_attached=true;
+  assert.ok((await page()).includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg"'));
+});
