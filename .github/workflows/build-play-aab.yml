@@ -1,0 +1,146 @@
+name: Build FAMEDIA Play Store AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Android versionCode (must increase on each Play upload and exceed legacy split APK codes)
+        type: string
+        default: '5001'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: fam-play-aab
+      cancel-in-progress: false
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.35.7'
+          cache: false
+      - name: Generate Android scaffold and target Android 16
+        run: |
+          set -euo pipefail
+          flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect --no-pub .
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle.kts')
+          text, count = re.subn(r'(?m)^(\s*(?:compileSdk|targetSdk)\s*=\s*)[^\n]+$', r'\g<1>36', p.read_text())
+          assert count == 2, 'Unexpected Flutter Android SDK scaffold'
+          p.write_text(text)
+          PY
+          python3 tool/configure_android.py
+          flutter pub get --enforce-lockfile
+      - name: Static analysis
+        run: flutter analyze lib
+      - name: Get official Android App Bundle validator
+        run: |
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' 'https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar' -o "$RUNNER_TEMP/bundletool.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" version
+      - name: Build signed production AAB
+        env:
+          FAM_ANDROID_SIGNED_RELEASE: 'true'
+          FAM_SIGN_KEYSTORE: ${{ secrets.FAM_ANDROID_KEYSTORE_BASE64 }}
+          FAM_SIGN_STORE_PASSWORD: ${{ secrets.FAM_ANDROID_STORE_PASSWORD }}
+          FAM_SIGN_ALIAS: ${{ secrets.FAM_ANDROID_KEY_ALIAS }}
+          FAM_SIGN_KEY_PASSWORD: ${{ secrets.FAM_ANDROID_KEY_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{3,8}$ ]]
+          test "$VERSION_CODE" -ge 5001
+          for name in FAM_SIGN_KEYSTORE FAM_SIGN_STORE_PASSWORD FAM_SIGN_ALIAS FAM_SIGN_KEY_PASSWORD EXPECTED_SHA256 MEDIA_API_URL; do
+            if [ -z "${!name}" ]; then printf 'Missing configuration: %s\n' "$name"; exit 1; fi
+          done
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          FAM_SIGN_STORE=$(mktemp "$RUNNER_TEMP/fam-play-signing.XXXXXX")
+          export FAM_SIGN_STORE
+          trap 'rm -f "$FAM_SIGN_STORE"' EXIT
+          printf '%s' "$FAM_SIGN_KEYSTORE" | base64 --decode > "$FAM_SIGN_STORE"
+          unset FAM_SIGN_KEYSTORE
+          actual=$(keytool -exportcert -keystore "$FAM_SIGN_STORE" -alias "$FAM_SIGN_ALIAS" -storepass:env FAM_SIGN_STORE_PASSWORD | sha256sum | awk '{print $1}')
+          test "$actual" = "$expected"
+          echo 'Existing FAM signing certificate verified.'
+          python3 tool/configure_android.py
+          flutter build appbundle --release --no-pub --build-number="$VERSION_CODE" --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+          aab=build/app/outputs/bundle/release/app-release.aab
+          test -s "$aab"
+          jarsigner -verify "$aab" > "$RUNNER_TEMP/jarsigner-report.txt"
+          grep -F 'jar verified.' "$RUNNER_TEMP/jarsigner-report.txt"
+          certificate=$(keytool -printcert -jarfile "$aab" -rfc | openssl x509 -outform DER | sha256sum | awk '{print $1}')
+          test "$certificate" = "$expected"
+          echo 'AAB signature matches the existing distribution certificate.'
+      - name: Validate bundle, manifest and 16 KB alignment
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          aab=build/app/outputs/bundle/release/app-release.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$aab"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$aab" > "$RUNNER_TEMP/fam-manifest.xml"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump config --bundle="$aab" > "$RUNNER_TEMP/fam-config.txt"
+          grep -F 'PAGE_ALIGNMENT_16K' "$RUNNER_TEMP/fam-config.txt"
+          python3 - "$aab" "$RUNNER_TEMP/fam-manifest.xml" <<'PY'
+          import os, struct, sys, zipfile, xml.etree.ElementTree as ET
+          ns = '{http://schemas.android.com/apk/res/android}'
+          manifest = ET.parse(sys.argv[2]).getroot()
+          assert manifest.attrib['package'] == 'id.alumniconnect.alumni_connect'
+          assert manifest.attrib[ns+'versionCode'] == os.environ['VERSION_CODE']
+          sdk = manifest.find('uses-sdk')
+          assert int(sdk.attrib[ns+'targetSdkVersion']) >= 36
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs = [n for n in z.namelist() if n.endswith('.so') and ('/lib/arm64-v8a/' in n or '/lib/x86_64/' in n)]
+              assert any('/lib/arm64-v8a/' in n for n in libs), 'ARM64 library missing'
+              for name in libs:
+                  data = z.read(name)
+                  assert data[:5] == b'\x7fELF\x02', name
+                  endian = '<' if data[5] == 1 else '>'
+                  offset = struct.unpack_from(endian+'Q', data, 32)[0]
+                  size, count = struct.unpack_from(endian+'HH', data, 54)
+                  for i in range(count):
+                      pos = offset + i*size
+                      if struct.unpack_from(endian+'I', data, pos)[0] == 1:
+                          align = struct.unpack_from(endian+'Q', data, pos+48)[0]
+                          assert align >= 16384, f'{name}: PT_LOAD alignment {align}'
+          print('Verified package, versionCode, API target, ARM64 and 16 KB ELF alignment.')
+          PY
+          mkdir -p play-store
+          cp "$aab" "play-store/FAMEDIA-v$VERSION_CODE.aab"
+          cd play-store
+          sha256sum "FAMEDIA-v$VERSION_CODE.aab" > SHA256SUMS
+          printf 'Validated signed Play Store AAB: FAMEDIA-v%s.aab\n\nSource commit: %s\n' "$VERSION_CODE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: FAMEDIA-Play-Store-AAB
+          path: play-store/
+          if-no-files-found: error
+          retention-days: 30
