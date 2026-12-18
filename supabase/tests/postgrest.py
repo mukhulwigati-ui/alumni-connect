@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -31,8 +32,19 @@ def token(actor):
     return f'{claims}.{encode(signature)}'
 
 
-def request(path, actor=None, params=None, body=None):
+PROOF_SECRET = 'synthetic-quota-key-32-characters'
+
+
+def worker_proof(name, args):
+    stamp = int(time.time())
+    message = '\n'.join(['fam-public-rpc-v1', name, args, str(stamp)]).encode()
+    return f'{stamp}.' + hmac.new(PROOF_SECRET.encode(), message, hashlib.sha256).hexdigest()
+
+
+def request(path, actor=None, params=None, body=None, proof=None):
     headers = {'Content-Type': 'application/json', 'Prefer': 'return=representation'}
+    if proof:
+        headers['x-fam-worker-proof'] = proof
     if actor:
         headers['Authorization'] = f'Bearer {token(actor)}'
     url = BASE + path + ('?' + urlencode(params) if params else '')
@@ -52,19 +64,27 @@ def main():
     guest = request('posts', params={'select': 'id'})
     assert guest[0] in (401, 403, 404), guest
     assert request('posts', actor=4, params={'select': 'id'}) == (200, [])
-    assert request('rpc/fam_public_post', body={'post_id': POST}) == (200, [])
+    for name, payload in [('fam_public_post', {'post_id': POST}), ('fam_public_sitemap', {}),
+                          ('fam_public_status', {'requested_status': '1000000000'}),
+                          ('fam_public_status_sitemap', {}),
+                          ('fam_public_story', {'post_id': POST, 'requested_status': None}),
+                          ('fam_card_jpeg', {'target': POST}),
+                          ('fam_photo_preview_id', {'requested_status': 1000000000})]:
+        for actor in (None, 2, 4):
+            status, detail = request('rpc/' + name, actor=actor, body=payload)
+            assert status in (401, 403) and detail.get('code') == '42501', (name, actor, status, detail)
     status, public = request('posts', actor=1, body={
         'school_id': SCHOOL, 'body': 'Undangan terbuka', 'is_public': True,
     })
     assert status == 201, (status, public)
     public_id = public[0]['id']
-    status, exposed = request('rpc/fam_public_post', body={'post_id': public_id})
-    assert status == 200 and len(exposed) == 1, (status, exposed)
-    assert set(exposed[0]) == {'id', 'body', 'created_at', 'photo_attached'}
-    assert request('rpc/fam_public_sitemap', body={}) == (200, [{'id': public_id}])
+    status, listed = request('rpc/fam_public_status_sitemap', body={},
+                             proof=worker_proof('fam_public_status_sitemap', ''))
+    assert status == 200, (status, listed)
     selector = {'post_id': public_id, 'requested_status': None}
     assert request('post_likes', actor=2, body={'post_id': public_id})[0] == 201
-    status, story = request('rpc/fam_public_story', body=selector)
+    status, story = request('rpc/fam_public_story', body=selector,
+                            proof=worker_proof('fam_public_story', public_id + '|'))
     assert status == 200 and len(story) == 1, (status, story)
     assert set(story[0]) == {'id', 'body', 'created_at', 'photo_attached', 'status_id',
                              'mention_handle', 'likes', 'replies', 'reposts', 'views'}
@@ -77,7 +97,8 @@ def main():
             ('post_bookmarks', {'post_id': public_id}),
         ]:
             assert request(table, actor=actor, body=payload)[0] in (401, 403, 404), (actor, table)
-    assert request('rpc/fam_public_story', body={'post_id': POST, 'requested_status': None}) == (200, [])
+    assert request('rpc/fam_public_story', body={'post_id': POST, 'requested_status': None},
+                   proof=worker_proof('fam_public_story', POST + '|')) == (200, [])
     for private_table in ['post_comments', 'memberships', 'post_bookmarks', 'reply_notifications']:
         assert request(private_table, params={'limit': '1'})[0] in (401, 403, 404)
 
