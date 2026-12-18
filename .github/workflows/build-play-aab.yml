@@ -44,7 +44,6 @@ jobs:
         run: |
           set -euo pipefail
           flutter create --platforms=android --org id.alumniconnect --project-name alumni_connect --no-pub .
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' >/dev/null
           python3 - <<'PY'
           from pathlib import Path
           import re
