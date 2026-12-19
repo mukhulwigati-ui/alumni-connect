@@ -16,6 +16,9 @@ const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
 // No paid storage or per-request database writes. The optional Cloudflare
 // binding is preferred; the bounded per-isolate fallback is best-effort only.
 const localLimits = new Map();
+const localPerIpLimit = 90;
+const localTotalLimit = 600; // Shared fallback for one isolate; not a global billing cap.
+let localTotal = { minute: -1, count: 0 };
 async function publicRateAllowed(request, env) {
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip) return true; // Local/staging tests; Cloudflare populates this header.
@@ -23,6 +26,8 @@ async function publicRateAllowed(request, env) {
     return (await env.FAM_PUBLIC_RATE_LIMIT.limit({key: ip})).success === true;
   }
   const minute = Math.floor(Date.now() / 60000);
+  if (localTotal.minute !== minute) localTotal = {minute, count: 0};
+  if (localTotal.count >= localTotalLimit) return false;
   let entry = localLimits.get(ip);
   if (!entry || entry.minute !== minute) {
     if (localLimits.size >= 4096) {
@@ -34,7 +39,9 @@ async function publicRateAllowed(request, env) {
     entry = {minute, count: 0};
     localLimits.set(ip, entry);
   }
-  return ++entry.count <= 90;
+  if (++entry.count > localPerIpLimit) return false;
+  localTotal.count++;
+  return true;
 }
 
 function escape(value) {
@@ -462,5 +469,6 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return (postId || requestedStatus) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+
 
 

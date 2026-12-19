@@ -370,3 +370,39 @@ test('Android browser-only reader resolves public stories and never reveals priv
   }
 });
 
+
+
+test('fallback rate limit protects upstream from single-IP and rotating-IP floods', async t => {
+  let minute = 1000000;
+  t.mock.method(Date, 'now', () => minute * 60000);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  const env = {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',
+    SUPABASE_PUBLISHABLE_KEY:'test'};
+  const request = ip => worker.fetch(new Request(appSite + '/sitemap.xml',
+    {headers:{'CF-Connecting-IP':ip}}),env);
+  for (let i=0;i<90;i++) assert.equal((await request('192.0.2.1')).status,200);
+  const blocked = await request('192.0.2.1');
+  assert.equal(blocked.status,429);
+  assert.equal(blocked.headers.get('Retry-After'),'60');
+  assert.equal(fetch.mock.callCount(),90);
+  // 510 other clients can use the shared capacity; the next is rejected before DB access.
+  for(let i=0;i<510;i++) assert.equal((await request('2001:db8::'+(i+1).toString(16))).status,200);
+  assert.equal((await request('192.0.2.2')).status,429);
+  assert.equal(fetch.mock.callCount(),600);
+  minute++;
+  assert.equal((await request('192.0.2.1')).status,200);
+  assert.equal(fetch.mock.callCount(),601);
+});
+
+test('native rate limiter outage fails closed without a database request', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  const env = {FAM_PUBLIC_SHARING:'true', SUPABASE_URL:'https://database.example',
+    SUPABASE_PUBLISHABLE_KEY:'test', FAM_PUBLIC_RATE_LIMIT:{
+      limit:async()=>{throw new Error('temporarily unavailable');}
+    }};
+  const result=await worker.fetch(new Request(appSite+'/sitemap.xml',
+    {headers:{'CF-Connecting-IP':'192.0.2.10'}}),env);
+  assert.equal(result.status,503);
+  assert.match(result.headers.get('X-Robots-Tag'),/noindex/);
+  assert.equal(fetch.mock.callCount(),0);
+});
