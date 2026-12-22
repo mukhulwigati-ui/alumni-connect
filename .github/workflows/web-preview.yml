@@ -153,6 +153,11 @@ jobs:
           node --test web_activation/activation.test.mjs
           mkdir -p build/web/aktivasi
           cp web_activation/index.html web_activation/activation.mjs web_activation/activation.css build/web/aktivasi/
+      - name: Test and install public policy pages
+        run: |
+          python3 -m unittest discover -s test -p test_public_policies.py
+          cp -R web_policy/privasi web_policy/ketentuan web_policy/hapus-akun build/web/
+          cp web_policy/kebijakan.css build/web/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
@@ -204,3 +209,5 @@ jobs:
 
       - name: Verify public SEO and private fallback
         run: python3 tool/verify_public_seo.py
+      - name: Verify public policy pages
+        run: python3 tool/verify_public_policies.py
