@@ -148,6 +148,11 @@ jobs:
           else:
               print('::warning::No valid distribution certificate; Android links will not be verified.')
           PY
+      - name: Test and install direct password activation page
+        run: |
+          node --test web_activation/activation.test.mjs
+          mkdir -p build/web/aktivasi
+          cp web_activation/index.html web_activation/activation.mjs web_activation/activation.css build/web/aktivasi/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
