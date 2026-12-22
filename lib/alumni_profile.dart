@@ -57,7 +57,7 @@ class AlumniProfileDetails extends StatelessWidget {
     final whatsapp = whatsAppUri(number);
     final city = profile['city']?.toString().trim() ?? '';
     final profession = profile['profession']?.toString().trim() ?? '';
-    final details = <(IconData, String)>[
+    final nickname = profile['nickname']?.toString().trim() ?? '';\n    final details = <(IconData, String)>[\n      if (nickname.isNotEmpty) (Icons.badge_outlined, 'Panggilan: $nickname'),
       if (profile['graduation_year'] != null)
         (Icons.school_outlined, 'Lulus ${profile['graduation_year']}'),
       if (profile['cohort_number'] != null)
