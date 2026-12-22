@@ -10,6 +10,7 @@ import 'alumni_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
 import 'fam_bulletin.dart';
+import 'fam_password.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -198,6 +199,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final fields = [
       'user_id,display_name,graduation_year,city,profession',
       if (own!.containsKey('gender')) 'gender,whatsapp_number',
+      if (own.containsKey('nickname')) 'nickname',
       if (!legacyBackend) 'mention_handle',
       if (own.containsKey('bio')) 'bio,cohort_number',
     ].join(',');
@@ -2605,12 +2607,31 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  Future<void> changePassword() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return;
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FamPasswordDialog(changePassword: (value) async {
+        if (db.auth.currentUser?.id != uid) throw StateError('Session changed');
+        await db.auth.updateUser(UserAttributes(password: value));
+        if (db.auth.currentUser?.id != uid) throw StateError('Session changed');
+      }),
+    );
+    if (changed == true && mounted && db.auth.currentUser?.id == uid) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password berhasil diubah.')));
+    }
+  }
+
   Future<void> editProfile() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
     final membership = members.where((r) => r['school_id'] == sid && r['user_id'] == uid).firstOrNull;
     if (uid == null || sid == null || membership == null) return;
     String n = membership['display_name']?.toString() ?? '';
+    final supportsNickname = membership.containsKey('nickname');
+    String nickname = membership['nickname']?.toString() ?? '';
     String y = membership['graduation_year']?.toString() ?? '';
     String bio = membership['bio']?.toString() ?? '';
     String handle = membership['mention_handle']?.toString() ?? '';
@@ -2627,6 +2648,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       content: SizedBox(width: 440, child: Form(key: key, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextFormField(initialValue: n, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama lengkap'), onChanged: (v) => n = v, validator: (v) => (v ?? '').trim().length < 2 ? 'Masukkan nama lengkap' : null),
         const SizedBox(height: 12),
+        if (supportsNickname) TextFormField(
+          initialValue: nickname, maxLength: 80,
+          decoration: const InputDecoration(labelText: 'Nama panggilan (opsional)'),
+          onChanged: (v) => nickname = v,
+        ),
         if (supportsBio) ...[
           TextFormField(initialValue: handle, maxLength: 30, decoration: const InputDecoration(labelText: 'Username', prefixText: '@'), onChanged: (v) => handle = v, validator: (v) => RegExp(r'^[a-z0-9_]{3,30}$').hasMatch((v ?? '').trim().toLowerCase()) ? null : 'Gunakan 3–30 huruf, angka atau garis bawah.'),
           TextFormField(initialValue: bio, maxLength: 160, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Bio (opsional)'), onChanged: (v) => bio = v),
@@ -2668,11 +2694,19 @@ class _OnlineHomeState extends State<OnlineHome> {
           ),
         ],
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')), FilledButton(onPressed: () { if (key.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Simpan perubahan'))],
+      actions: [
+        TextButton.icon(
+          onPressed: changePassword,
+          icon: const Icon(Icons.lock_outline), label: const Text('Ubah Password'),
+        ),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+        FilledButton(onPressed: () { if (key.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Simpan perubahan')),
+      ],
     ));
     if (result != true || !mounted || db.auth.currentUser?.id != uid) return;
     await run(() async {
       final updated = await db.from('memberships').update({
+        if (supportsNickname) 'nickname': nickname.trim().isEmpty ? null : nickname.trim(),
         'display_name': n.trim(), 'graduation_year': int.tryParse(y.trim()), 'city': c.trim(), 'profession': p.trim(),
         if (supportsBio) ...{'bio': bio.trim(), 'mention_handle': handle.trim().toLowerCase(), 'cohort_number': int.tryParse(batch.trim())},
         if (supportsContact) ...{
@@ -3399,6 +3433,28 @@ update(() { sending = true; error = null; });
         }
       });
     }
+    Future<void> accessByEmail() async {
+      if (!kIsWeb) {
+        try {
+          if (await launchUrl(Uri.parse('$officialSite/'), mode: LaunchMode.externalApplication)) return;
+        } catch (_) {}
+        if (mounted) setState(() => message = 'Buka famedia.web.id di browser untuk masuk melalui email.');
+        return;
+      }
+      final address = email.text.trim();
+      if (!address.contains('@')) {
+        setState(() => message = 'Masukkan email yang terdaftar terlebih dahulu.');
+        return;
+      }
+      await run(() async {
+        try {
+          await db.auth.signInWithOtp(email: address, shouldCreateUser: false, emailRedirectTo: '$officialSite/');
+          if (mounted) setState(() => message = 'Jika alamat terdaftar, periksa kotak masuk dan spam. Buka tautan di browser yang sama, lalu Edit profil > Ubah Password.');
+        } catch (_) {
+          if (mounted) setState(() => message = 'Tautan belum dapat dikirim. Periksa alamat email atau coba lagi nanti.');
+        }
+      });
+    }
     final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Center(child: famLogo(72)),
       const SizedBox(height: 16),
@@ -3431,6 +3487,7 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
+      TextButton(onPressed: busy ? null : accessByEmail, child: Text(kIsWeb ? 'Masuk lewat email / Lupa password' : 'Lupa password? Buka FAMEDIA Web')),
       const SizedBox(height: 30),
       Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
     ]))));
