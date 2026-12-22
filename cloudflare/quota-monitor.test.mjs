@@ -10,6 +10,7 @@ assert.throws(()=>storage(records,now+10000000),/stale/);
 let received=[];
 const account={workersInvocationsAdaptive:[{sum:{requests:25}}],r2OperationsAdaptiveGroups:operations,r2StorageAdaptiveGroups:records};
 const fetcher=async (url,options)=>{
+ assert.equal(options.redirect,'manual');
  const body=JSON.parse(options.body);
  if(url.includes('api.cloudflare.com')){
   assert.equal(options.headers.Authorization,'Bearer read-only-test');
@@ -52,6 +53,16 @@ await assert.rejects(refresh(env,now,async ()=>{
  providerCalls++; return new Response('sensitive provider body',{status:403});
 }), error=>error.message==='analytics HTTP 403');
 assert.equal(providerCalls,1);
+// Older Workers dates reject redirect:'error' before making any subrequest.
+// Manual mode must reject an actual redirect without sending secrets anywhere else.
+let redirectCalls=0;
+await assert.rejects(refresh(env,now,async (url,options)=>{
+ redirectCalls++;
+ assert.equal(url,'https://api.cloudflare.com/client/v4/graphql');
+ assert.equal(options.redirect,'manual');
+ return new Response(null,{status:302,headers:{Location:'https://example.invalid'}});
+}),error=>error.message==='analytics HTTP 302');
+assert.equal(redirectCalls,1);
 received=[];
 await assert.rejects(refresh(env,now,async (url,options)=>{
  if(url.includes('api.cloudflare.com'))return fetcher(url,options);
