@@ -1194,6 +1194,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     avatarUrls.clear();
     avatarBytes.clear();
     avatarExpires.clear();
+    avatarRetryAfter.clear();
     avatarsLoading.clear();
     feedComments.clear();
     feedMetrics.clear();
@@ -2505,6 +2506,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   final Map<String, Uint8List> avatarBytes = {};
   final Map<String, DateTime> avatarExpires = {};
   final Set<String> avatarsLoading = {};
+  final Map<String, DateTime> avatarRetryAfter = {};
   static const avatarUrlSeconds = 600;
 
   Future<void> loadAvatars(Iterable<String> ids) async {
@@ -2535,7 +2537,7 @@ class _OnlineHomeState extends State<OnlineHome> {
           avatarExpires[id] = now.add(Duration(seconds: url == null ? 120 : avatarUrlSeconds - 45));
         }
       });
-    } on StorageException {
+    } catch (_) {
       // A missing or unavailable avatar does not block the feed.
     } finally {
       if (db.auth.currentUser?.id == uid) avatarsLoading.removeAll(batch);
@@ -2744,9 +2746,33 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  void retryAvatar(String uid, String failedUrl) {
+    final viewer = db.auth.currentUser?.id;
+    if (viewer == null || avatarUrls[uid] != failedUrl ||
+        (avatarRetryAfter[uid]?.isAfter(DateTime.now()) ?? false)) return;
+    // A failed signed URL may have expired while a screen was open. Refresh
+    // it only once per minute, not on every image rebuild.
+    avatarRetryAfter[uid] = DateTime.now().add(const Duration(minutes: 1));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || db.auth.currentUser?.id != viewer || avatarUrls[uid] != failedUrl) return;
+      avatarExpires.remove(uid);
+      unawaited(loadAvatars([uid]));
+    });
+  }
+
   Widget avatar(String label, {double radius = 22, String? uid}) {
     final url = avatarUrls[uid];
-    return CircleAvatar(radius: radius, backgroundColor: colors.secondaryContainer, foregroundColor: colors.primary, child: ClipOval(child: avatarBytes[uid] != null ? Image.memory(avatarBytes[uid]!, width: radius*2, height: radius*2, fit: BoxFit.cover) : url == null ? Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800)) : Image.network(url, width: radius*2, height: radius*2, fit: BoxFit.cover, errorBuilder: (_, error, stack) => const Icon(Icons.person))));
+    final fallback = Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(),
+      style: const TextStyle(fontWeight: FontWeight.w800));
+    return CircleAvatar(radius: radius, backgroundColor: colors.secondaryContainer,
+      foregroundColor: colors.primary, child: ClipOval(child:
+        avatarBytes[uid] != null ? Image.memory(avatarBytes[uid]!, width: radius*2, height: radius*2,
+          fit: BoxFit.cover, errorBuilder: (_, error, stack) => fallback)
+        : url == null ? fallback : Image.network(url, width: radius*2, height: radius*2,
+          fit: BoxFit.cover, errorBuilder: (_, error, stack) {
+            if (uid != null) retryAvatar(uid, url);
+            return fallback;
+          })));
   }
 
 
@@ -3533,10 +3559,13 @@ update(() { sending = true; error = null; });
               if (membership != null && membership['status'] != 'approved') Text('Status keanggotaan: ${membership['status']}'),
               if (!approved) guestReaderButton(),
               if (approved && tab == 0) ...[
-                if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.campaign_outlined),
-                  title: const Text('Pengumuman FAM'), onTap: () => openBulletin()),
-                if (!desktop && !legacyBackend) ListTile(leading: const Icon(Icons.event_outlined),
-                  title: const Text('Agenda alumni'), onTap: () => openBulletin(agenda: true)),
+                if (!desktop && !legacyBackend) ...[
+                  FamBulletinShortcuts(
+                    onAnnouncements: () => openBulletin(),
+                    onAgenda: () => openBulletin(agenda: true),
+                  ),
+                  Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
+                ],
                 Container(color: colors.surface, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),

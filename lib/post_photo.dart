@@ -114,11 +114,35 @@ class PostPhotoClient {
     return bytes;
   }
 
+  // Retry one transient network/gateway failure. In particular, never
+  // automatically retry 401/403/404/429 or 503 (quota fail-closed).
+  @visibleForTesting
+  static Future<http.Response> readWithRetry(
+    Future<http.Response> Function() request, {
+    Future<void> Function()? pause,
+  }) async {
+    final wait = pause ?? () => Future<void>.delayed(const Duration(milliseconds: 750));
+    try {
+      final response = await request();
+      if (response.statusCode != 502 && response.statusCode != 504) return response;
+    } on TimeoutException {
+      // A slow or interrupted connection gets exactly one more attempt.
+    } on http.ClientException {
+      // Browser and native HTTP clients expose transport failures this way.
+    }
+    await wait();
+    return request();
+  }
+
   static Future<Uint8List> _download(String id, String token) async {
-    final response = await http.get(
-      _photoUri(id),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 20));
+    final response = await readWithRetry(() {
+      // Do not retry an old session after sign out or an account change.
+      if (_cacheToken != token) throw const PostPhotoReadException(401);
+      return http.get(
+        _photoUri(id),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 20));
+    });
     if (response.statusCode != 200) {
       throw PostPhotoReadException(response.statusCode);
     }
@@ -298,3 +322,4 @@ class PostPhotoPreview extends StatelessWidget {
     ),
   );
 }
+

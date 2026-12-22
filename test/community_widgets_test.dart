@@ -1,4 +1,5 @@
 import 'package:alumni_connect/online.dart';
+import 'package:alumni_connect/fam_bulletin.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,26 @@ void main() {
     expect(find.text('Admin FAM'), findsNothing);
     expect(find.text('Pengumuman FAM'), findsNothing);
     expect(find.text('Agenda alumni'), findsNothing);
+  });
+
+  testWidgets('bulletin shortcuts fit a narrow mobile screen and open separately', (tester) async {
+    var announcements = 0;
+    var agenda = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width: 320, child: FamBulletinShortcuts(
+        onAnnouncements: () => announcements++,
+        onAgenda: () => agenda++,
+      )),
+    ))));
+    final first = find.text('Pengumuman FAM');
+    final second = find.text('Agenda Alumni');
+    expect(tester.getCenter(first).dy, tester.getCenter(second).dy);
+    expect(tester.getSize(find.byType(FamBulletinShortcuts)).height, lessThan(90));
+    await tester.tap(first);
+    await tester.tap(second);
+    expect(announcements, 1);
+    expect(agenda, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('poll editor rejects duplicate options and saves distinct ones', (tester) async {
@@ -85,3 +106,4 @@ void main() {
     expect(views, greaterThan(0));
   });
 }
+

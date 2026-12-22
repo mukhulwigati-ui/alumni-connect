@@ -27,9 +27,29 @@ assert.equal(received.length,4);
 assert.equal(received[0].reset_at,'2026-12-17T00:00:00Z');
 assert.equal(received[1].reset_at,'2027-01-01T00:00:00Z');
 assert.equal(received[3].reset_at,null);
+let providerCalls=0;
+received=[];
+await refresh(env,now,async (url,options)=>{
+ if(url.includes('api.cloudflare.com') && ++providerCalls===1)return new Response(null,{status:502});
+ return fetcher(url,options);
+});
+assert.equal(providerCalls,2);
+assert.equal(received.length,4);
+providerCalls=0;
+await assert.rejects(refresh(env,now,async ()=>{
+ providerCalls++; return new Response('sensitive provider body',{status:403});
+}), error=>error.message==='analytics HTTP 403');
+assert.equal(providerCalls,1);
+received=[];
+await assert.rejects(refresh(env,now,async (url,options)=>{
+ if(url.includes('api.cloudflare.com'))return fetcher(url,options);
+ return new Response('sensitive ingest body',{status:401});
+}), error=>error.message.includes('ingest HTTP 401') && !error.message.includes('sensitive'));
+assert.equal(received.length,0);
 account.workersInvocationsAdaptive=[];received=[];
 await assert.rejects(refresh(env,now,fetcher),/worker_requests/);
 assert.equal(received.length,3);
 assert.ok(received.every(r=>r.metric!=='worker_requests'));
 await assert.rejects(refresh({...env,FAM_QUOTA_SUPABASE_URL:'https://example.invalid'},now,fetcher),/invalid destination/);
 console.log('quota monitor tests passed');
+

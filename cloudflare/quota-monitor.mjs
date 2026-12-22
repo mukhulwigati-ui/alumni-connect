@@ -50,32 +50,52 @@ export function storage(records, now) {
   }
   return total;
 }
-async function post(url, headers, body, fetcher) {
-  const response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(!response.ok){ await response.body?.cancel(); throw new Error('provider request failed'); }
+// Fixed diagnostics contain only stages and HTTP status; never provider
+// bodies, raw exceptions, tokens, signatures or request headers.
+class MonitorFailure extends Error {}
+async function post(url, headers, body, fetcher, stage) {
+  let response;
+  try {
+    response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  } catch {
+    throw new MonitorFailure(stage+' transport unavailable');
+  }
+  if(!response.ok){
+    await response.body?.cancel();
+    throw new MonitorFailure(stage+' HTTP '+response.status);
+  }
   return response;
 }
 export async function refresh(env, now=Date.now(), fetcher=fetch) {
   const accountId=env.FAM_CF_ACCOUNT, analytics=env.FAM_CF_ANALYTICS_TOKEN, secret=env.FAM_QUOTA_INGEST_SECRET;
-  if (!/^[a-f0-9]{32}$/i.test(accountId||'') || !analytics || !secret || secret.length<32 || !env.FAM_QUOTA_PUBLISHABLE_KEY) throw new Error('monitor unconfigured');
+  if (!/^[a-f0-9]{32}$/i.test(accountId||'') || !analytics || !secret || secret.length<32 || !env.FAM_QUOTA_PUBLISHABLE_KEY) throw new MonitorFailure('monitor unconfigured');
   const url=new URL(env.FAM_QUOTA_SUPABASE_URL);
-  if (url.protocol!=='https:' || url.hostname!=='wkcqdolvkggokbpiyelc.supabase.co' || url.username || url.password || url.port || url.search || url.hash) throw new Error('invalid destination');
+  if (url.protocol!=='https:' || url.hostname!=='wkcqdolvkggokbpiyelc.supabase.co' || url.username || url.password || url.port || url.search || url.hash) throw new MonitorFailure('invalid destination');
   const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const d=utcDay(now), m=utcMonth(now), reset=followingMonth(now);
-  const response=await post('https://api.cloudflare.com/client/v4/graphql',{Authorization:'Bearer '+analytics},
-    {query:QUERY,variables:{account:accountId,day:stamp(d),month:stamp(m),recent:stamp(now-7200000),now:stamp(now)}},fetcher);
+  const requestAnalytics = () => post('https://api.cloudflare.com/client/v4/graphql',{Authorization:'Bearer '+analytics},
+    {query:QUERY,variables:{account:accountId,day:stamp(d),month:stamp(m),recent:stamp(now-7200000),now:stamp(now)}},fetcher,'analytics');
+  let response;
+  try { response=await requestAnalytics(); }
+  catch (error) {
+    // Only retry a transient read from the provider; never retry an ingest
+    // write or an authorization/rate limit denial.
+    if (!(error instanceof MonitorFailure) ||
+        !/analytics (transport unavailable|HTTP 50[0234])$/.test(error.message)) throw error;
+    response=await requestAnalytics();
+  }
   const raw=await response.text();
-  if (raw.length>1000000) throw new Error('provider response too large');
+  if (raw.length>1000000) throw new MonitorFailure('provider response too large');
   const json=JSON.parse(raw);
   const accounts=json.data?.viewer?.accounts;
-  if (json.errors?.length || !Array.isArray(accounts) || accounts.length!==1) throw new Error('analytics unavailable');
+  if (json.errors?.length || !Array.isArray(accounts) || accounts.length!==1) throw new MonitorFailure('analytics response unavailable');
   const a=accounts[0];
   const failed=[];
   async function publish(metric,used,resetAt,source) {
     const payload=JSON.stringify({metric,used,observed_at:stamp(now),reset_at:resetAt===null?null:stamp(resetAt),source});
     const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('fam-quota-v1\n'+payload)));
     const signature=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
-    const rsp=await post(url.origin+'/rest/v1/rpc/fam_ingest_quota',{apikey:env.FAM_QUOTA_PUBLISHABLE_KEY},{payload,signature},fetcher);
+    const rsp=await post(url.origin+'/rest/v1/rpc/fam_ingest_quota',{apikey:env.FAM_QUOTA_PUBLISHABLE_KEY},{payload,signature},fetcher,'ingest');
     await rsp.body?.cancel();
   }
   // Keep R2 fresh even if daily Workers analytics is temporarily empty.
@@ -87,14 +107,23 @@ export async function refresh(env, now=Date.now(), fetcher=fetch) {
     ['r2_storage_bytes',()=>storage(a.r2StorageAdaptiveGroups,now),null,'provider'],
   ]) {
     try { await publish(metric, read(), resetAt, source); }
-    catch { failed.push(metric); }
+    catch (error) {
+      failed.push(metric+(error instanceof MonitorFailure ? ' ('+error.message+')' : ' (invalid or missing measurement)'));
+    }
   }
-  if(failed.length) throw new Error('quota observation incomplete: '+failed.join(','));
+  if(failed.length) throw new MonitorFailure('quota observation incomplete: '+failed.join(','));
 }
 export default {
   async fetch() { return new Response('Not found',{status:404}); },
   async scheduled(controller,env,ctx) {
-    // Never log provider bodies or credentials.
-    ctx.waitUntil(refresh(env).catch(()=>{throw new Error('Scheduled quota observation incomplete');}));
+    // Preserve safe stage/status diagnostics in Worker Logs. Await completion
+    // so the scheduler records the true outcome of each refresh.
+    try {
+      await refresh(env);
+      console.log('Quota observations refreshed');
+    } catch (error) {
+      throw new Error(error instanceof MonitorFailure ? error.message : 'Scheduled quota observation unexpected failure');
+    }
   },
 };
+
