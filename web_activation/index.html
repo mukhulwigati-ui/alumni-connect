@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://wkcqdolvkggokbpiyelc.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Buat Password | FAMEDIA</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="./activation.css">
+<script type="module" src="./activation.mjs"></script>
+</head>
+<body>
+<main>
+  <section class="card">
+    <header>
+      <img src="/images/fam_logo.png" alt="" width="64" height="64">
+      <div class="brand">FAM FALUJA</div>
+      <h1 id="title">Buat Password</h1>
+      <p id="description">Aktifkan akun FAMEDIA dan buat password pribadi.</p>
+    </header>
+    <form id="password-form" hidden>
+      <label for="password">Password baru</label>
+      <input id="password" type="password" autocomplete="new-password" minlength="10" required>
+      <label for="confirmation">Ulangi password baru</label>
+      <input id="confirmation" type="password" autocomplete="new-password" minlength="10" required>
+      <label class="show"><input id="show" type="checkbox"> Tampilkan password</label>
+      <p class="hint">Minimal 10 karakter. Gunakan password yang unik.</p>
+      <button id="save" type="submit">Aktifkan dan simpan password</button>
+    </form>
+    <form id="recovery-form" hidden>
+      <label for="email">Email yang terdaftar</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <button id="send" type="submit">Kirim tautan pembuatan password</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <button id="request-new" type="button" class="secondary" hidden>Minta tautan baru</button>
+    <a href="/" class="login">Kembali ke FAMEDIA</a>
+    <noscript>Aktifkan JavaScript untuk membuat password.</noscript>
+  </section>
+</main>
+</body>
+</html>
