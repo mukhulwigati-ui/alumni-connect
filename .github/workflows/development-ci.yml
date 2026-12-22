@@ -31,6 +31,7 @@ jobs:
       - run: flutter build web --no-pub --release --base-href /
       - run: python3 -m unittest discover -s test -p test_web_release.py
       - run: python3 -m unittest discover -s test -p test_public_home_seo.py
+      - run: python3 -m unittest discover -s test -p test_public_policies.py
       - run: python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
   database-worker:
     runs-on: ubuntu-latest
