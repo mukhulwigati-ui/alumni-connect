@@ -3284,12 +3284,19 @@ update(() { sending = true; error = null; });
                       constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
                       onSelected: (value) {
                         if (value == 'profile') { returnToCommunityTab(2); }
+                        if (value == 'privacy') { openPolicyPage('/privasi/'); }
+                        if (value == 'terms') { openPolicyPage('/ketentuan/'); }
+                        if (value == 'delete-account') { openPolicyPage('/hapus-akun/'); }
                         if (value == 'logout' && !busy) { returnToCommunityTab(0); run(signOut); }
                       },
                       itemBuilder: (_) => [
                         PopupMenuItem(enabled: false, child: Row(children: [avatar(label, uid: uid), const SizedBox(width: 12), Expanded(child: Text(label, style: TextStyle(color: colors.onSurface, fontWeight: FontWeight.w700))), Icon(Icons.check, color: colors.primary)])),
                         const PopupMenuDivider(),
                         const PopupMenuItem(value: 'profile', child: Text('Profil saya')),
+                        const PopupMenuItem(value: 'privacy', child: Text('Kebijakan Privasi')),
+                        const PopupMenuItem(value: 'terms', child: Text('Ketentuan Layanan')),
+                        const PopupMenuItem(value: 'delete-account', child: Text('Hapus akun')),
+                        const PopupMenuDivider(),
                         PopupMenuItem(value: 'logout', enabled: !busy, child: Text('Keluar dari $label')),
                       ],
                       child: ListTile(
@@ -3403,6 +3410,28 @@ update(() { sending = true; error = null; });
     );
   }
 
+  Future<void> openPolicyPage(String path) async {
+    const allowed = ['/privasi/', '/ketentuan/', '/hapus-akun/'];
+    if (!allowed.contains(path)) return;
+    final uri = Uri.parse('$officialSite$path');
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank')) return;
+    } catch (_) {}
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Buka ${uri.toString()} di browser.')),
+    );
+  }
+
+  Widget loginPolicyLinks() => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 4,
+    children: [
+      TextButton(onPressed: () => openPolicyPage('/privasi/'), child: const Text('Kebijakan Privasi')),
+      TextButton(onPressed: () => openPolicyPage('/ketentuan/'), child: const Text('Ketentuan Layanan')),
+      TextButton(onPressed: () => openPolicyPage('/hapus-akun/'), child: const Text('Hapus akun')),
+    ],
+  );
+
   Widget loginPage(BuildContext context) {
     final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 960 && MediaQuery.sizeOf(context).height >= 520;
     final branding = Container(
@@ -3497,6 +3526,7 @@ update(() { sending = true; error = null; });
       }, child: const Text('Buat / Lupa password')),
       const SizedBox(height: 30),
       Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+      loginPolicyLinks(),
     ]))));
     return Scaffold(body: SafeArea(child: Stack(fit: StackFit.expand, children: [
       if (wide)
@@ -3580,6 +3610,9 @@ update(() { sending = true; error = null; });
                 case 'saved': selectTab(4); break;
                  case 'umkm': selectTab(6); break;
                  case 'data-saver': toggleDataSaver(); break;
+                case 'privacy': openPolicyPage('/privasi/'); break;
+                case 'terms': openPolicyPage('/ketentuan/'); break;
+                case 'delete-account': openPolicyPage('/hapus-akun/'); break;
                 case 'logout': run(signOut); break;
               }
             },
@@ -3591,6 +3624,10 @@ update(() { sending = true; error = null; });
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
               if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'privacy', child: ListTile(leading: Icon(Icons.privacy_tip_outlined), title: Text('Kebijakan Privasi'))),
+              const PopupMenuItem(value: 'terms', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Ketentuan Layanan'))),
+              const PopupMenuItem(value: 'delete-account', child: ListTile(leading: Icon(Icons.person_remove_outlined), title: Text('Hapus akun'))),
               const PopupMenuDivider(),
               PopupMenuItem(value: 'logout', enabled: !busy, child: const ListTile(leading: Icon(Icons.logout), title: Text('Keluar'))),
             ],
@@ -3841,6 +3878,13 @@ update(() { sending = true; error = null; });
                   onBannerEdit: busy ? null : editBanner,
                   onAvatarEdit: busy ? null : () => run(uploadAvatar),
                   onPreferences: busy ? null : openMemberPreferences,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.person_remove_outlined),
+                  title: const Text('Hapus akun'),
+                  subtitle: const Text('Ajukan penghapusan akun dan data terkait'),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () => openPolicyPage('/hapus-akun/'),
                 ),
                 profileActivity(school!, user.id, user.id, membership['display_name']?.toString() ?? 'Alumni',
                   role: switch (managementRole) {
