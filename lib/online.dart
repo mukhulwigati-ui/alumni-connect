@@ -1253,12 +1253,28 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (loadedUser != null && loadedUser != uid) setState(clearAccount);
     await refreshQuotaMode();
     if (quotaMode >= 4) return;
-    final [s, m] = await Future.wait([
+    final [s, initialMemberships] = await Future.wait([
       db.from('schools').select('id,name').order('name'),
       db.from('memberships').select().eq('user_id', uid),
     ]);
     if (!mounted || db.auth.currentUser?.id != uid) return;
     final next = s.any((r) => r['id'] == famId) ? famId : null;
+    var m = initialMemberships;
+    var activatedAlumni = false;
+    if (next != null && !m.any((r) => r['school_id'] == next)) {
+      // The database verifies the caller's confirmed email against the private
+      // imported roster. No email, user id, or role can be supplied by the app.
+      try {
+        activatedAlumni = await db.rpc('fam_claim_imported_alumni') == true;
+        if (activatedAlumni) {
+          m = await db.from('memberships').select().eq('user_id', uid);
+        }
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202') rethrow;
+        // Older installations may not have the verified-claim RPC yet.
+      }
+    }
+    if (!mounted || db.auth.currentUser?.id != uid) return;
     final approved = m.any((r) => r['school_id'] == next && r['status'] == 'approved');
     if (approved && next != null) {
       famEgressMeter.activate(uid, next);
@@ -1329,6 +1345,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     ]);
     if (mounted && db.auth.currentUser?.id == uid && identical(posts, p)) {
       setState(() => rankedFeedPosts = rankFamTimeline(p, feedMetrics, now: DateTime.now()));
+    }
+    if (activatedAlumni && approved && mounted && db.auth.currentUser?.id == uid) {
+      setState(() => tab = 2);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && db.auth.currentUser?.id == uid) {
+          unawaited(changePassword(firstActivation: true));
+        }
+      });
     }
   }
 
@@ -2607,13 +2631,13 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
-  Future<void> changePassword() async {
+  Future<void> changePassword({bool firstActivation = false}) async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
     final changed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => FamPasswordDialog(changePassword: (value) async {
+      builder: (_) => FamPasswordDialog(firstActivation: firstActivation, changePassword: (value) async {
         if (db.auth.currentUser?.id != uid) throw StateError('Session changed');
         await db.auth.updateUser(UserAttributes(password: value));
         if (db.auth.currentUser?.id != uid) throw StateError('Session changed');
@@ -2696,7 +2720,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       ])))),
       actions: [
         TextButton.icon(
-          onPressed: changePassword,
+          onPressed: () => changePassword(),
           icon: const Icon(Icons.lock_outline), label: const Text('Ubah Password'),
         ),
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
