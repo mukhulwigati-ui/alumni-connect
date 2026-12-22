@@ -359,7 +359,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final sid = school;
     if (sid == null) return;
     await openCommunityPage(
-      agenda ? 'Agenda alumni' : 'Pengumuman FAM',
+      agenda ? 'Agenda alumni' : 'Pengumuman',
       (_) => FamBulletinPage(sid: sid, isAdmin: isAdmin, agenda: agenda),
     );
   }
@@ -3260,7 +3260,7 @@ update(() { sending = true; error = null; });
                           if (!visible.contains(index))
                             PopupMenuItem(value: '$index', child: Text(item.$2)),
                         if (!legacyBackend) ...[
-                          const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman FAM')),
+                          const PopupMenuItem(value: 'bulletin', child: Text('Pengumuman')),
                           const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
                         ],
                         if (managementRole != null) PopupMenuItem(value: 'admin', child: Text(managementRole!.title)),
@@ -3611,7 +3611,7 @@ update(() { sending = true; error = null; });
               if (approved) PopupMenuItem(value: 'data-saver', child: ListTile(leading: const Icon(Icons.data_saver_on), title: Text(dataSaverMenuLabel))),
                if (approved) const PopupMenuItem(value: 'umkm', child: ListTile(leading: Icon(Icons.storefront_outlined), title: Text('UMKM Alumni'))),
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
-              if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman FAM'))),
+              if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
               if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
               const PopupMenuDivider(),
@@ -3762,7 +3762,7 @@ update(() { sending = true; error = null; });
                     ]),
                   ),
                   if (!legacyBackend) ...[
-                    ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman FAM'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin()),
+                    ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin()),
                     ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin(agenda: true)),
                     trendingPanel(),
                   ],

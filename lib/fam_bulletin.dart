@@ -41,7 +41,7 @@ class FamBulletinShortcuts extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: Row(children: [
-          action(Icons.campaign_outlined, 'Pengumuman FAM', onAnnouncements),
+          action(Icons.campaign_outlined, 'Pengumuman', onAnnouncements),
           SizedBox(height: 24, child: VerticalDivider(width: 1, color: colors.outlineVariant)),
           action(Icons.event_outlined, 'Agenda Alumni', onAgenda),
         ]),
@@ -64,7 +64,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
   static const pageSize = 20;
   String get table => widget.agenda ? 'alumni_events' : 'fam_announcements';
   String get entry => widget.agenda ? 'kegiatan' : 'pengumuman';
-  String get title => widget.agenda ? 'Agenda alumni' : 'Pengumuman FAM';
+  String get title => widget.agenda ? 'Agenda alumni' : 'Pengumuman';
   bool past = false;
   DateTime cutoff = DateTime.now().toUtc();
 

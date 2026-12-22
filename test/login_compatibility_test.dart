@@ -588,7 +588,7 @@ void main() {
     await tester.pumpAndSettle();
     expectThreeColumns();
 
-    await navigate('Pengumuman FAM');
+    await navigate('Pengumuman');
     expectThreeColumns();
     expect(inContent('Belum ada pengumuman resmi.'), findsOneWidget);
     await navigate('Agenda alumni');

@@ -27,7 +27,7 @@ void main() {
 
     expect(find.text('Masuk ke FAM FALUJA'), findsOneWidget);
     expect(find.text('Admin FAM'), findsNothing);
-    expect(find.text('Pengumuman FAM'), findsNothing);
+    expect(find.text('Pengumuman'), findsNothing);
     expect(find.text('Agenda alumni'), findsNothing);
   });
 
@@ -40,7 +40,7 @@ void main() {
         onAgenda: () => agenda++,
       )),
     ))));
-    final first = find.text('Pengumuman FAM');
+    final first = find.text('Pengumuman');
     final second = find.text('Agenda Alumni');
     expect(tester.getCenter(first).dy, tester.getCenter(second).dy);
     expect(tester.getSize(find.byType(FamBulletinShortcuts)).height, lessThan(90));
