@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 /// Password changes are separate from ordinary profile edits. The caller must
 /// perform the authenticated Supabase update, not store a password in a profile.
 class FamPasswordDialog extends StatefulWidget {
-  const FamPasswordDialog({super.key, required this.changePassword});
+  const FamPasswordDialog({super.key, required this.changePassword, this.firstActivation = false});
+  final bool firstActivation;
   final Future<void> Function(String password) changePassword;
 
   @override
@@ -41,14 +42,16 @@ class _FamPasswordDialogState extends State<FamPasswordDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Ubah Password'),
+    title: Text(widget.firstActivation ? 'Buat Password' : 'Ubah Password'),
     content: SizedBox(width: 400, child: Form(
       key: _form,
       child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Gunakan minimal 10 karakter dengan kombinasi yang sulit ditebak.'),
+          Text(widget.firstActivation
+              ? 'Akun alumni berhasil diaktifkan. Buat password pribadi minimal 10 karakter untuk masuk berikutnya.'
+              : 'Gunakan minimal 10 karakter dengan kombinasi yang sulit ditebak.'),
           const SizedBox(height: 16),
           TextFormField(
             controller: _password,
