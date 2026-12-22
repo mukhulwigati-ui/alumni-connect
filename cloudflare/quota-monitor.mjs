@@ -57,7 +57,10 @@ async function post(url, headers, body, fetcher, stage) {
   let response;
   try {
     response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
-  } catch {
+  } catch (error) {
+    // Classify local runtime errors without leaking headers, URLs or provider messages.
+    if (error instanceof TypeError && /illegal invocation|incorrect this/i.test(error.message))
+      throw new MonitorFailure(stage+' fetch invocation invalid');
     throw new MonitorFailure(stage+' transport unavailable');
   }
   if(!response.ok){
@@ -66,7 +69,7 @@ async function post(url, headers, body, fetcher, stage) {
   }
   return response;
 }
-export async function refresh(env, now=Date.now(), fetcher=fetch) {
+export async function refresh(env, now=Date.now(), fetcher=(input,init)=>globalThis.fetch(input,init)) {
   const accountId=env.FAM_CF_ACCOUNT, analytics=env.FAM_CF_ANALYTICS_TOKEN, secret=env.FAM_QUOTA_INGEST_SECRET;
   if (!/^[a-f0-9]{32}$/i.test(accountId||'') || !analytics || !secret || secret.length<32 || !env.FAM_QUOTA_PUBLISHABLE_KEY) throw new MonitorFailure('monitor unconfigured');
   const url=new URL(env.FAM_QUOTA_SUPABASE_URL);
