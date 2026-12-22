@@ -44,6 +44,7 @@ jobs:
       - run: npm ci --prefix cloudflare
       - run: supabase/tests/run-postgrest.sh --media
       - run: node cloudflare/quota-monitor.test.mjs
+      - run: node --test web_activation/activation.test.mjs
       - run: node --test test/push_payload_test.mjs
       - run: node --test cloudflare/cleanup.test.mjs cloudflare/legacy-webp-cutover.test.mjs cloudflare/public-sharing.test.mjs
       - run: python3 -m pip install Pillow==13.0.0

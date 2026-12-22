@@ -3511,7 +3511,13 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
-      TextButton(onPressed: busy ? null : accessByEmail, child: Text(kIsWeb ? 'Masuk lewat email / Lupa password' : 'Lupa password? Buka FAMEDIA Web')),
+      if (kIsWeb) TextButton(onPressed: busy ? null : accessByEmail, child: const Text('Masuk lewat email')),
+      TextButton(onPressed: busy ? null : () async {
+        try {
+          if (await launchUrl(Uri.parse('$officialSite/aktivasi/'), mode: LaunchMode.externalApplication, webOnlyWindowName: '_self')) return;
+        } catch (_) {}
+        if (mounted) setState(() => message = 'Buka famedia.web.id/aktivasi/ di browser untuk membuat password.');
+      }, child: const Text('Buat / Lupa password')),
       const SizedBox(height: 30),
       Text('Forum Alumni Al Muttaqin • Jepara', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
     ]))));
