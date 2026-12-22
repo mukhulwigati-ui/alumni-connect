@@ -29,6 +29,9 @@ void main() {
     expect(find.text('Masuk'), findsOneWidget);
     expect(find.text('Buat akun baru'), findsOneWidget);
     expect(find.text('Buat / Lupa password'), findsOneWidget);
+    expect(find.text('Kebijakan Privasi'), findsOneWidget);
+    expect(find.text('Ketentuan Layanan'), findsOneWidget);
+    expect(find.text('Hapus akun'), findsOneWidget);
     expect(find.text('Masuk lewat email'), findsNothing);
     expect(find.text('Admin FAM'), findsNothing);
     expect(find.text('Pengumuman'), findsNothing);
