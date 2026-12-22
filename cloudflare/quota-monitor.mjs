@@ -56,7 +56,10 @@ class MonitorFailure extends Error {}
 async function post(url, headers, body, fetcher, stage) {
   let response;
   try {
-    response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+    // Workers compatibility date 2026-12-01 does not enable redirect:'error'.
+    // Manual mode avoids forwarding credentials; the non-2xx guard below
+    // rejects every redirect without reading its destination.
+    response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json',...headers},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(20000)});
   } catch (error) {
     // Classify local runtime errors without leaking headers, URLs or provider messages.
     if (error instanceof TypeError && /illegal invocation|incorrect this/i.test(error.message))
