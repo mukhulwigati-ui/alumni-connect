@@ -3457,28 +3457,6 @@ update(() { sending = true; error = null; });
         }
       });
     }
-    Future<void> accessByEmail() async {
-      if (!kIsWeb) {
-        try {
-          if (await launchUrl(Uri.parse('$officialSite/'), mode: LaunchMode.externalApplication)) return;
-        } catch (_) {}
-        if (mounted) setState(() => message = 'Buka famedia.web.id di browser untuk masuk melalui email.');
-        return;
-      }
-      final address = email.text.trim();
-      if (!address.contains('@')) {
-        setState(() => message = 'Masukkan email yang terdaftar terlebih dahulu.');
-        return;
-      }
-      await run(() async {
-        try {
-          await db.auth.signInWithOtp(email: address, shouldCreateUser: false, emailRedirectTo: '$officialSite/');
-          if (mounted) setState(() => message = 'Jika alamat terdaftar, periksa kotak masuk dan spam. Buka tautan di browser yang sama, lalu Edit profil > Ubah Password.');
-        } catch (_) {
-          if (mounted) setState(() => message = 'Tautan belum dapat dikirim. Periksa alamat email atau coba lagi nanti.');
-        }
-      });
-    }
     final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Center(child: famLogo(72)),
       const SizedBox(height: 16),
@@ -3511,7 +3489,6 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
-      if (kIsWeb) TextButton(onPressed: busy ? null : accessByEmail, child: const Text('Masuk lewat email')),
       TextButton(onPressed: busy ? null : () async {
         try {
           if (await launchUrl(Uri.parse('$officialSite/aktivasi/'), mode: LaunchMode.externalApplication, webOnlyWindowName: '_self')) return;

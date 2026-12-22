@@ -26,6 +26,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Masuk ke FAM FALUJA'), findsOneWidget);
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(find.text('Buat akun baru'), findsOneWidget);
+    expect(find.text('Buat / Lupa password'), findsOneWidget);
+    expect(find.text('Masuk lewat email'), findsNothing);
     expect(find.text('Admin FAM'), findsNothing);
     expect(find.text('Pengumuman'), findsNothing);
     expect(find.text('Agenda alumni'), findsNothing);
