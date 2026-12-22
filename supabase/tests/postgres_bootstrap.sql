@@ -7,7 +7,7 @@ create schema extensions;
 create extension pgcrypto with schema extensions;
 create schema vault;
 create schema net;
-create table auth.users(id uuid primary key);
+create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$
   select coalesce(
     nullif(current_setting('request.jwt.claim.sub', true), ''),
