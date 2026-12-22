@@ -27,6 +27,18 @@ assert.equal(received.length,4);
 assert.equal(received[0].reset_at,'2026-12-17T00:00:00Z');
 assert.equal(received[1].reset_at,'2027-01-01T00:00:00Z');
 assert.equal(received[3].reset_at,null);
+// Node's fetch permits detached invocation, unlike Workers runtime methods.
+// Emulate a strict global receiver and test the default path (not an injected fetcher).
+const originalFetch=globalThis.fetch;
+try {
+ globalThis.fetch=function(url,options){
+  assert.equal(this,globalThis);
+  return fetcher(url,options);
+ };
+ received=[];
+ await refresh(env,now);
+ assert.equal(received.length,4);
+} finally { globalThis.fetch=originalFetch; }
 let providerCalls=0;
 received=[];
 await refresh(env,now,async (url,options)=>{
