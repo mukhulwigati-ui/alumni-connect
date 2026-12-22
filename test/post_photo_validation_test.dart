@@ -1,10 +1,48 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 void main() {
+  test('photo reads retry once on a timeout or transient gateway error', () async {
+    for (final first in [502, 504, null]) {
+      var calls = 0;
+      final result = await PostPhotoClient.readWithRetry(() async {
+        if (++calls == 1) {
+          if (first == null) throw TimeoutException('network');
+          return http.Response('', first);
+        }
+        return http.Response('photo', 200);
+      }, pause: () async {});
+      expect(result.statusCode, 200);
+      expect(calls, 2);
+    }
+  });
+
+  test('photo reads never auto-retry access, missing-photo or quota errors', () async {
+    for (final status in [401, 403, 404, 429, 503]) {
+      var calls = 0;
+      final result = await PostPhotoClient.readWithRetry(() async {
+        calls++;
+        return http.Response('', status);
+      }, pause: () async {});
+      expect(result.statusCode, status);
+      expect(calls, 1);
+    }
+  });
+
+  test('photo transport failure stops after one retry', () async {
+    var calls = 0;
+    await expectLater(PostPhotoClient.readWithRetry(() async {
+      calls++;
+      throw http.ClientException('offline');
+    }, pause: () async {}), throwsA(isA<http.ClientException>()));
+    expect(calls, 2);
+  });
+
   test('accepts supported photo signatures', () {
     for (final bytes in [
       Uint8List.fromList([255, 216, 255, 0]),
@@ -79,3 +117,4 @@ void main() {
   });
 
 }
+

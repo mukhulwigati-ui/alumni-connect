@@ -2,6 +2,54 @@ import 'fam_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Compact navigation, deliberately outside the post composer.
+class FamBulletinShortcuts extends StatelessWidget {
+  const FamBulletinShortcuts({
+    super.key,
+    required this.onAnnouncements,
+    required this.onAgenda,
+  });
+
+  final VoidCallback onAnnouncements;
+  final VoidCallback onAgenda;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget action(IconData icon, String label, VoidCallback onTap) =>
+        Expanded(child: TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: colors.onSurfaceVariant,
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 18),
+            const SizedBox(width: 6),
+            Flexible(child: Text(label, textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+          ]),
+        ));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      child: Material(
+        color: colors.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(children: [
+          action(Icons.campaign_outlined, 'Pengumuman FAM', onAnnouncements),
+          SizedBox(height: 24, child: VerticalDivider(width: 1, color: colors.outlineVariant)),
+          action(Icons.event_outlined, 'Agenda Alumni', onAgenda),
+        ]),
+      ),
+    );
+  }
+}
+
 class FamBulletinPage extends StatefulWidget {
   const FamBulletinPage({super.key, required this.sid, required this.isAdmin, this.agenda = false});
   final String sid;
@@ -452,3 +500,4 @@ class _BulletinEditorState extends State<_BulletinEditor> {
     ],
   );
 }
+
