@@ -1,6 +1,6 @@
 """Prepare branded web icons and a lightweight, crawler-friendly social image.
 
-Keep the legacy logo URL unchanged for the organization schema/Worker fallbacks.
+Keep the legacy logo URL unchanged for organization schema and old references.
 The versioned JPEG is a public brand image only: no alumni content is used.
 """
 import argparse
@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 
 ORIGIN = 'https://famedia.web.id/'
-SOCIAL_PATH = 'images/fam_social_card_v3.jpg'
+SOCIAL_PATH = 'images/fam_social_card_v4.jpg'
+PREVIOUS_SOCIAL_PATH = 'images/fam_social_card_v3.jpg'
 SOCIAL_URL = ORIGIN + SOCIAL_PATH
 SOCIAL_WIDTH = 1200
 SOCIAL_HEIGHT = 630
@@ -44,7 +45,7 @@ def install(web: Path, source: Path) -> None:
     (web / 'images').mkdir(exist_ok=True)
     copyfile(source, web / 'images/fam_logo.png')
 
-    # Preserve the smaller legacy brand asset used by the Worker and schema.
+    # Preserve the smaller legacy brand asset used by existing references and schema.
     social = image.copy()
     legacy_path = web / 'images/fam_logo_social_v2.png'
     for edge in (600, 512, 400, 320, 256):
@@ -55,11 +56,13 @@ def install(web: Path, source: Path) -> None:
     if legacy_path.stat().st_size > SOCIAL_MAX_BYTES:
         raise ValueError('Legacy social logo is too large')
 
-    # Contain (never crop or stretch) the original FAM artwork; the dark
-    # surround matches the official artwork and retains the central mark.
+    # Contain (never crop or stretch) the original FAM artwork. The logo
+    # has large transparent regions and dark-green lettering; flattening
+    # onto black makes the green mark nearly invisible in link previews.
+    # Use an opaque warm-white background for every crawler and theme.
     artwork = image.copy()
     artwork.thumbnail((SOCIAL_WIDTH, SOCIAL_HEIGHT), Image.Resampling.LANCZOS)
-    card = Image.new('RGBA', (SOCIAL_WIDTH, SOCIAL_HEIGHT), (0, 0, 0, 255))
+    card = Image.new('RGBA', (SOCIAL_WIDTH, SOCIAL_HEIGHT), (250, 248, 242, 255))
     card.alpha_composite(artwork, ((SOCIAL_WIDTH - artwork.width) // 2,
                                   (SOCIAL_HEIGHT - artwork.height) // 2))
     card = card.convert('RGB')
@@ -68,7 +71,11 @@ def install(web: Path, source: Path) -> None:
         output = io.BytesIO()
         card.save(output, format='JPEG', quality=quality, optimize=True, progressive=False)
         if output.tell() <= SOCIAL_MAX_BYTES:
-            (web / SOCIAL_PATH).write_bytes(output.getvalue())
+            data = output.getvalue()
+            (web / SOCIAL_PATH).write_bytes(data)
+            # Existing shares may still point to v3 in a crawler cache. Keep
+            # that URL working with the light image once its cache expires.
+            (web / PREVIOUS_SOCIAL_PATH).write_bytes(data)
             break
     else:
         raise ValueError('Social card exceeds the crawler byte budget')

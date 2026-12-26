@@ -3,7 +3,9 @@ import { mediaQuotaMode } from './media.mjs';
 const appSite = 'https://famedia.web.id';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const brand = 'FAMEDIA';
-const logo = appSite + '/images/fam_logo_social_v2.png';
+const logo = appSite + '/images/fam_social_card_v4.jpg';
+const logoDimensions = {'og:image:width': '1200', 'og:image:height': '630'};
+const logoAlt = 'Logo FAM FALUJA';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
 const statusPath = /^\/([a-z0-9_]{3,30})\/status\/([0-9]{1,19})\/?$/;
@@ -264,11 +266,12 @@ async function publicPage(request, id, post) {
     'og:type': 'article', 'og:locale': 'id_ID', 'og:site_name': brand,
     'og:title': title, 'og:description': description, 'og:url': canonical,
     'og:image': post.photo_attached ? thumbnail(id) : image, 'og:image:secure_url': post.photo_attached ? thumbnail(id) : image,
-    ...(post.photo_attached || video ? { 'og:image:type': 'image/jpeg' } : {}), 'og:image:alt': title,
+    'og:image:type': 'image/jpeg', ...(image === logo ? logoDimensions : {}),
+    'og:image:alt': image === logo ? logoAlt : title,
   };
   const twitter = {
     'twitter:card': 'summary_large_image', 'twitter:title': title,
-    'twitter:description': description, 'twitter:image': image, 'twitter:image:alt': title,
+    'twitter:description': description, 'twitter:image': image, 'twitter:image:alt': image === logo ? logoAlt : title,
   };
   const head = `<meta name="robots" content="index, follow"><meta name="description" content="${escape(description)}">
 <link rel="canonical" href="${canonical}">
@@ -394,9 +397,11 @@ export async function handlePublicSharing(request, env) {
 <meta property="og:url" content="${canonical}">
 <meta property="og:image" content="${image}">
 <meta property="og:image:secure_url" content="${image}">
-${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
+<meta property="og:image:type" content="image/jpeg">
+${image === logo ? Object.entries({...logoDimensions, 'og:image:alt': logoAlt}).map(([name, value]) => `<meta property="${name}" content="${value}">`).join('\n') : ''}
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="${image}">`;
+<meta name="twitter:image" content="${image}">
+${image === logo ? `<meta name="twitter:image:alt" content="${logoAlt}">` : ''}`;
     return reply(request, 200, shell(title, head,
       `<article><h1>${title}</h1><p>Masuk untuk membaca postingan dan komentar.</p><a href="${login}">Masuk ke FAMEDIA</a></article>`),
       'text/html; charset=utf-8', robots);

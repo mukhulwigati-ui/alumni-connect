@@ -6,6 +6,17 @@ const id = '30000000-0000-0000-0000-000000000001';
 const privateId = '30000000-0000-0000-0000-000000000002';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const appSite = 'https://famedia.web.id';
+const brandCard = appSite + '/images/fam_social_card_v4.jpg';
+function assertGenericCard(html) {
+  assert.ok(html.includes(`property="og:image" content="${brandCard}"`));
+  assert.ok(html.includes(`property="og:image:secure_url" content="${brandCard}"`));
+  assert.ok(html.includes('property="og:image:type" content="image/jpeg"'));
+  assert.ok(html.includes('property="og:image:width" content="1200"'));
+  assert.ok(html.includes('property="og:image:height" content="630"'));
+  assert.ok(html.includes('property="og:image:alt" content="Logo FAM FALUJA"'));
+  assert.ok(html.includes(`name="twitter:image" content="${brandCard}"`));
+  assert.ok(html.includes('name="twitter:image:alt" content="Logo FAM FALUJA"'));
+}
 const status = '1000000001';
 const handle = 'alumni_test';
 const worker = withPhotoMedia({ fetch: () => new Response('legacy') });
@@ -62,6 +73,8 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /name="twitter:card" content="summary_large_image"/);
     assert.ok(html.includes(`rel="canonical" href="${appSite}/${handle}/status/${status}"`));
     assert.ok(html.includes(`property="og:image" content="${appSite}/thumbnail/${id}.jpg"`));
+    assert.doesNotMatch(html, /og:image:width|og:image:height/);
+    assert.ok(!html.includes(brandCard));
     assert.ok(html.includes(`?status=${status}&amp;join=1`));
     assert.ok(html.includes('application/ld+json'));
     assert.match(html, /12 Suka/);
@@ -136,7 +149,8 @@ test('disabled or unavailable backend cannot expose an opted-in story', async (t
 
 
 test('main domain forwards ordinary website requests to Pages without using RPC or FCM', async (t) => {
-  const paths = ['/', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png', '/.well-known/assetlinks.json'];
+  const paths = ['/', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png',
+    '/images/fam_social_card_v3.jpg', '/images/fam_social_card_v4.jpg', '/.well-known/assetlinks.json'];
   const seen = [];
   t.mock.method(globalThis, 'fetch', async (request) => {
     assert.ok(request instanceof Request);
@@ -233,11 +247,22 @@ test('photo-only card uses opt-in, hides all content and leaves member navigatio
     assert.match(res.headers.get('X-Robots-Tag'), /noindex/);
     const html = await res.text();
     assert.ok(html.includes('property="og:image" content="' + appSite + '/thumbnail/' + id + '.jpg?v=2"'));
+    assert.doesNotMatch(html, /og:image:width|og:image:height/);
+    assert.ok(!html.includes(brandCard));
     assert.ok(html.includes('href="' + appSite + '/?status=' + status + '"'));
   }
   approved = false;
-  const html = await (await worker.fetch(new Request(appSite + '/foto/' + status), env)).text();
-  assert.ok(!html.includes(id) && html.includes('fam_logo'));
+  for (const userAgent of ['WhatsApp/2.26', 'facebookexternalhit/1.1']) {
+    const denied = await worker.fetch(new Request(appSite + '/foto/' + status, {
+      headers: {'User-Agent': userAgent},
+    }), env);
+    assert.match(denied.headers.get('X-Robots-Tag'), /noindex/);
+    const html = await denied.text();
+    assertGenericCard(html);
+    assert.ok(!html.includes(id));
+    assert.match(html, /Postingan khusus anggota FAM/);
+    assert.doesNotMatch(html, /og:type" content="article|share-media|\/thumbnail\//);
+  }
   const {handlePublicSharing} = await import('./public-sharing.mjs');
   assert.equal(await handlePublicSharing(new Request(appSite + '/?status=' + status), env), null);
 });
@@ -268,6 +293,24 @@ test('JPEG cache checks access for GET and HEAD, rejects revoked images and skip
   assert.equal(conversions,1);
 });
 
+test('public text-only posts use the opaque generic card for social crawlers', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.pathname, '/rest/v1/rpc/fam_public_story');
+    return Response.json([{id, status_id: status, mention_handle: handle,
+      body:'Kabar publik', photo_attached:false}]);
+  });
+  const env = { FAM_PUBLIC_SHARING: 'true', SUPABASE_URL: 'https://database.example', SUPABASE_PUBLISHABLE_KEY: 'test' };
+  for (const userAgent of ['WhatsApp/2.26', 'facebookexternalhit/1.1']) {
+    const req = new Request(appSite + '/' + handle + '/status/' + status, {
+      headers: {'User-Agent': userAgent},
+    });
+    const response = await worker.fetch(req, env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-Robots-Tag'), 'index, follow');
+    assertGenericCard(await response.text());
+  }
+});
+
 test('public YouTube shares use the official video thumbnail without fetching video data', async t => {
   let body, photo_attached=false;
   t.mock.method(globalThis,'fetch', async url => {
@@ -281,13 +324,14 @@ test('public YouTube shares use the official video thumbnail without fetching vi
     body='https://' + url;
     const html=await page();
     assert.ok(html.includes('property="og:image" content="https://i.ytimg.com/vi/HMfj3Zba-2A/hqdefault.jpg"'));
-    assert.ok(html.includes('Tonton di YouTube') && !html.includes('fam_logo'));
+    assert.ok(html.includes('Tonton di YouTube') && !html.includes(brandCard));
+    assert.doesNotMatch(html, /og:image:width|og:image:height/);
     assert.ok(html.includes('https://www.youtube-nocookie.com/embed/HMfj3Zba-2A'));
     assert.ok(html.includes('loading="lazy"'));
   }
   for (const url of ['youtube.com.invalid/watch?v=HMfj3Zba-2A','evil@youtube.com/watch?v=HMfj3Zba-2A','youtu.be/short']) {
     body='https://' + url;
-    assert.ok((await page()).includes('fam_logo'));
+    assertGenericCard(await page());
   }
   body='Kegiatan FAM\nhttps://youtu.be/HMfj3Zba-2A';
   assert.ok((await page()).includes('<h1>Kegiatan FAM</h1>'));
