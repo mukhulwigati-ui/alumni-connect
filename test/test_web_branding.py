@@ -12,12 +12,12 @@ from urllib.request import Request, urlopen
 from PIL import Image
 
 from tool.install_web_branding import (
-    install, SOCIAL_PATH, SOCIAL_WIDTH, SOCIAL_HEIGHT, SOCIAL_MAX_BYTES,
+    install, SOCIAL_PATH, PREVIOUS_SOCIAL_PATH, SOCIAL_WIDTH, SOCIAL_HEIGHT, SOCIAL_MAX_BYTES,
     FALLBACK_TITLE, FALLBACK_DESCRIPTION,
 )
 from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, DESCRIPTION
 from tool.verify_public_seo import (
-    CRAWLERS, require_social_metadata, verify_social_card,
+    CRAWLERS, require_light_card, require_social_metadata, verify_social_card,
 )
 
 LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
@@ -42,6 +42,8 @@ class BrandingTest(unittest.TestCase):
             self.assertTrue((web / 'icons/Icon-512.png').exists())
             self.assertEqual(json.loads((web / 'manifest.json').read_text())['name'], 'FAM FALUJA')
             actual_card = (web / SOCIAL_PATH).read_bytes()
+            self.assertTrue(SOCIAL_PATH.endswith('v4.jpg'))
+            self.assertEqual((web / PREVIOUS_SOCIAL_PATH).read_bytes(), actual_card)
             self.assertLessEqual(len(actual_card), SOCIAL_MAX_BYTES)
             with Image.open(BytesIO(actual_card)) as card:
                 card.load()
@@ -50,8 +52,12 @@ class BrandingTest(unittest.TestCase):
                 self.assertEqual(card.mode, 'RGB')
                 self.assertFalse(card.getexif())
                 self.assertFalse(card.info.get('progressive', False))
-                # Confirm the brand artwork is visible rather than a blank image.
-                self.assertTrue(any(lo < hi for lo, hi in card.getextrema()))
+                require_light_card(card)
+                # A black background (v3 failure) and a blank light image
+                # must both fail the same production pixel contract.
+                for fill in ((0, 0, 0), (250, 248, 242)):
+                    with self.assertRaises(AssertionError):
+                        require_light_card(Image.new('RGB', card.size, fill))
 
             prepare(web)
             home = (web / 'index.html').read_text(encoding='utf-8')

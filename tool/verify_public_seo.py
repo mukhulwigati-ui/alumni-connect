@@ -83,6 +83,19 @@ def get_card_response(path, user_agent):
         return response.status, response.headers.get_content_type(), response.read(limit)
 
 
+def require_light_card(card):
+    # Reject the observed black-card regression as well as a blank white
+    # replacement. Validate decoded pixels, not just dimensions or MIME.
+    assert card.mode == 'RGB', 'Social card must be opaque RGB'
+    for point in ((8, 8), (card.width - 9, 8),
+                  (8, card.height - 9), (card.width - 9, card.height - 9)):
+        assert min(card.getpixel(point)) >= 230, 'Social card must have a light background'
+    histogram = card.convert('L').histogram()
+    pixels = card.width * card.height
+    assert sum(histogram[220:]) >= pixels * 0.60, 'Social card is too dark'
+    assert sum(histogram[:65]) >= pixels * 0.04, 'Dark-green brand mark is not visible'
+
+
 def verify_social_card(fetch=get_card_response):
     from PIL import Image
     for user_agent in CRAWLERS:
@@ -96,7 +109,8 @@ def verify_social_card(fetch=get_card_response):
             assert card.format == 'JPEG' and card.size == (SOCIAL_WIDTH, SOCIAL_HEIGHT), \
                 'Social card encoding or dimensions do not match metadata'
             card.load()
-    print('Social card verified: both WhatsApp and Facebook user agents can read HTML and 1200×630 JPEG.')
+            require_light_card(card)
+    print('Social card verified: both WhatsApp and Facebook user agents can read HTML and light 1200×630 JPEG.')
 
 
 def get(path):
