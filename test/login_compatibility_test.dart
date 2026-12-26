@@ -920,7 +920,7 @@ void main() {
     await tester.tap(inContent('Konsul Jepara'));
     await tester.pumpAndSettle();
     expect(inContent('Alumni penulis uji'), findsOneWidget);
-    await db.auth.signOut();
+    await tester.runAsync(() => db.auth.signOut(scope: SignOutScope.local).timeout(const Duration(seconds: 10)));
     await tester.pumpAndSettle();
     expect(find.text('Konsul Jepara'), findsNothing);
     expect(find.text('Alumni penulis uji'), findsNothing);
