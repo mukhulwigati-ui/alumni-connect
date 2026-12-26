@@ -12,6 +12,7 @@ void main() {
       var reads = 0;
       var preferences = 0;
       var blocks = 0;
+      final photoRequests = <List<String>>[];
       final scheme = ColorScheme.fromSeed(seedColor: Colors.green, brightness: width < 500 ? Brightness.light : Brightness.dark);
       final rows = <Map<String,dynamic>>[
         {'id':3,'sender_id':'me','body':'Pesan keluar terakhir','created_at':'2020-01-02T09:05:00'},
@@ -23,24 +24,34 @@ void main() {
         viewer:'me',isCurrent:()=>true,initialPeer: const FamInboxPeer('peer',name),
         readThreads: (_) async => [],
         readMessages: (_,__) async { reads++; return rows; },
+        readAvatarUrls: (ids) async { photoRequests.add(ids); return {'peer':'https://example.invalid/avatar', 'other':'https://example.invalid/other'}; },
         send: (_,__) async => true, markRead: (_,__) async {},
         report: (_,__) async {}, block: (_) async { blocks++; },
         startConversation: () {}, onUnreadChanged: () {},
         managePreferences: () async { preferences++; },
       )));
       await tester.pumpAndSettle();
-      expect(find.text(name), findsOneWidget);
+      expect(find.text(name), findsNWidgets(2));
+      expect(photoRequests, [['peer']]);
+      expect(find.byKey(const ValueKey('inbox-avatar-peer-19')), findsOneWidget);
+      expect(find.byKey(const ValueKey('inbox-avatar-peer-15')), findsOneWidget);
+      expect(find.byKey(const ValueKey('inbox-avatar-other-15')), findsNothing);
       expect(find.text('Pesan pribadi'), findsOneWidget);
       expect(find.text('2 Jan 2020'), findsOneWidget);
       expect(find.text('1 Jan 2020'), findsOneWidget);
       expect(find.text('09:05'), findsOneWidget);
       expect(find.text('09:04'), findsNothing);
-      expect(tester.widget<Text>(find.text('Pesan keluar terakhir')).style!.color, scheme.onPrimary);
+      expect(tester.widget<Text>(find.text('Pesan keluar terakhir')).style!.color, Colors.white);
       expect(tester.widget<Text>(find.text('Pesan masuk satu')).style!.color, scheme.onSurface);
       expect(find.byKey(const ValueKey('inbox-message-editor')), findsOneWidget);
       expect(find.byIcon(Icons.attach_file), findsNothing);
       expect(find.byIcon(Icons.video_call), findsNothing);
-      expect(find.byTooltip('Laporkan pesan'), findsOneWidget);
+      expect(find.byIcon(Icons.outlined_flag), findsNothing);
+      await tester.longPress(find.text('Pesan masuk satu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Laporkan pesan'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Opsi percakapan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Muat ulang pesan'));
