@@ -1,0 +1,33 @@
+name: Alumni invite runner isolated tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tool/fam_alumni_invite_runner.py'
+      - 'test/test_fam_alumni_invite_runner.py'
+      - 'ops/production-migrations/20261227034500_fam_alumni_invite_runner.sql'
+      - 'ops/tests/alumni_invite_runner_*'
+      - '.github/workflows/fam-alumni-invite-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s test -p test_fam_alumni_invite_runner.py
+      - name: Exact migration on isolated synthetic PostgreSQL database
+        run: |
+          set -euo pipefail
+          container=$(docker run --detach --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine)
+          trap 'docker stop "$container" >/dev/null' EXIT
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for file in ops/tests/alumni_invite_runner_bootstrap.sql ops/production-migrations/20261227034500_fam_alumni_invite_runner.sql ops/tests/alumni_invite_runner_verify.sql; do
+            docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres < "$file"
+          done
