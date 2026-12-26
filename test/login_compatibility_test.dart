@@ -37,6 +37,7 @@ void main() {
   var loseCommentResponse = false;
   var modern = false;
   var pinFixture = false;
+  var visitorPinFixture = false;
   String? fixturePinId;
   final pinWrites = <String?>[];
   String? managementRoleOverride;
@@ -104,7 +105,7 @@ void main() {
               return json({'code': '42703', 'message': 'column memberships.mention_handle does not exist'}, status: 400);
             }
             final filter = request.url.queryParameters['user_id'];
-            if (filter == 'eq.$authorId') return json(author);
+            if (filter == 'eq.$authorId') return json(visitorPinFixture ? {...author, 'pinned_post_id': postId} : author);
             if (filter?.startsWith('in.') == true) return json([author]);
             if (modern && filter == null) return json([member, author]);
             return json([if (pinFixture) {...member, 'pinned_post_id': fixturePinId} else member]);
@@ -136,12 +137,18 @@ void main() {
                 'post_bookmarks': [],
               }]);
             }
-            final row = modern ? {...post, 'body': 'Postingan alumni di desktop'} : post;
+            final row = visitorPinFixture
+              ? {...post, 'body': '[UMKM FAM]\nKopi uji\nHarga: 15000\nWhatsApp: https://wa.me/628111111111', 'is_repost': false, 'photo_attached': false}
+              : modern ? {...post, 'body': 'Postingan alumni di desktop'} : post;
             final idFilter = request.url.queryParameters['id'];
             final matching = [...newPhotoPosts, row].where((p) => 'eq.${p['id']}' == idFilter).firstOrNull;
             if (pinFixture && request.url.queryParameters['author_id'] == 'eq.$userId') {
               if (idFilter?.startsWith('eq.') == true) return json(matching ?? {});
               return json(newPhotoPosts.where((p) => idFilter != "neq.${p['id']}").toList());
+            }
+            if (visitorPinFixture && request.url.queryParameters['author_id'] == 'eq.$authorId') {
+              if (idFilter == 'eq.$postId') return json(row);
+              if (idFilter == 'neq.$postId') return json([]);
             }
             if (modern && request.url.queryParameters['author_id'] != null) {
               return json(request.url.queryParameters['author_id'] == 'eq.$authorId' ? [row] : []);
@@ -893,7 +900,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('own post menu pins and unpins using scoped RPC', (tester) async {
+  testWidgets('own profile pins replaces and unpins using scoped RPC', (tester) async {
     final visibility = VisibilityDetectorController.instance;
     final interval = visibility.updateInterval;
     visibility.updateInterval = Duration.zero;
@@ -919,28 +926,23 @@ void main() {
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
-    final own = find.byKey(const ValueKey(ownId));
-    if (own.evaluate().isEmpty) await tester.scrollUntilVisible(own, 200, scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(own);
-    final menu = find.descendant(of: own, matching: find.byTooltip('Opsi postingan'));
-    await tester.ensureVisible(menu);
-    await tester.tap(menu);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sematkan ke profil'));
-    await tester.pumpAndSettle();
-    expect(pinWrites, [ownId]);
-    final second = find.byKey(const ValueKey(secondId));
-    if (second.evaluate().isEmpty) await tester.scrollUntilVisible(second, 200, scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(second);
-    final secondMenu = find.descendant(of: second, matching: find.byTooltip('Opsi postingan'));
-    await tester.ensureVisible(secondMenu);
-    await tester.tap(secondMenu);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sematkan ke profil'));
-    await tester.pumpAndSettle();
-    expect(pinWrites, [ownId, secondId]);
     await tester.tap(find.text('Profil'));
     await tester.pumpAndSettle();
+    Future<void> selectPin(String id, String action) async {
+      final text = id == ownId ? 'Postingan pin uji' : '[UMKM FAM] Dagangan pin uji';
+      final row = find.ancestor(of: find.text(text), matching: find.byKey(ValueKey(id))).first;
+      if (row.evaluate().isEmpty) await tester.scrollUntilVisible(find.text(text), 200, scrollable: find.byType(Scrollable).first);
+      final menu = find.descendant(of: row, matching: find.byTooltip('Opsi sematkan postingan'));
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    await selectPin(ownId, 'Sematkan ke profil');
+    expect(pinWrites, [ownId]);
+    await selectPin(secondId, 'Sematkan ke profil');
+    expect(pinWrites, [ownId, secondId]);
     if (find.text('Disematkan').evaluate().isEmpty) await tester.scrollUntilVisible(find.text('Disematkan'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Disematkan'), findsOneWidget);
     expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
@@ -954,6 +956,41 @@ void main() {
     await tester.tap(find.text('Lepas sematan'));
     await tester.pumpAndSettle();
     expect(pinWrites, [ownId, secondId, null]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('visitor opens pinned UMKM detail and sees WhatsApp contact without management', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true; pinFixture = true; visitorPinFixture = true;
+    addTearDown(() { visibility.updateInterval = interval; modern = false; pinFixture = false; visitorPinFixture = false; });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alumni').first);
+    await tester.pumpAndSettle();
+    final profile = find.text('Alumni penulis uji').first;
+    await tester.ensureVisible(profile);
+    await tester.tap(profile);
+    await tester.pumpAndSettle();
+    final action = find.text('Lihat dagangan');
+    if (action.evaluate().isEmpty) await tester.scrollUntilVisible(action, 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Disematkan'), findsOneWidget);
+    expect(find.byTooltip('Opsi sematkan postingan'), findsNothing);
+    expect(action, findsOneWidget);
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(find.text('Hubungi via WhatsApp'), findsOneWidget);
+    expect(requests.any((u) => u.path == '/rest/v1/posts' && u.queryParameters['id'] == 'eq.$postId' && u.queryParameters['school_id'] == 'eq.$schoolId'), isTrue);
+    expect(pinWrites, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

@@ -378,6 +378,15 @@ class _OnlineHomeState extends State<OnlineHome> {
               ),
             ),
           ),
+          if (!reply && !repost && body.startsWith(promotionPrefix))
+            Align(alignment: Alignment.centerLeft, child: Padding(
+              padding: const EdgeInsets.only(left: 56),
+              child: TextButton.icon(
+                icon: const Icon(Icons.storefront_outlined),
+                label: const Text('Lihat dagangan'),
+                onPressed: busy ? null : () => openDiscussion(id, null),
+              ),
+            )),
           Padding(
             padding: const EdgeInsets.fromLTRB(56, 0, 12, 4),
             child: ProfileDiscussionAction(
