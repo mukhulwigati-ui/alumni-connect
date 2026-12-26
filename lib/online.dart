@@ -518,9 +518,12 @@ class _OnlineHomeState extends State<OnlineHome> {
                             Text('· ${relativeTime(row['created_at'])}', style: muted),
                           ],
                         ),
-                        if (reply || repost) Text(
-                          reply ? 'Balasan' : 'Posting ulang',
-                          style: muted,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: _PostKindLabel(
+                            label: reply ? 'BALASAN' : repost ? 'POSTING ULANG' : 'POSTINGAN',
+                            icon: reply ? Icons.reply_rounded : repost ? Icons.repeat : Icons.article_outlined,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         if (body.isNotEmpty) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
@@ -894,11 +897,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { foundPosts = append ? [...foundPosts,...rows] : rows; moreFound = rows.length == 20; });
   }
 
-  Widget famLogo(double size) => Container(
+  Widget famLogo(double size, {Key? key}) => Container(
+    key: key,
     width: size, height: size,
     padding: EdgeInsets.all(size * .08),
     decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAM'),
+    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAMEDIA'),
   );
 
   Widget searchModeSelector() => Padding(
@@ -1472,7 +1476,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                       child: Row(children: [
                         replyAvatar(),
                         const SizedBox(width: 10),
-                        Expanded(child: Text('Posting balasan Anda',
+                        Expanded(child: Text('Tulis komentar pada postingan',
                           style: TextStyle(fontSize: 15, color: colors.onSurfaceVariant),
                           maxLines: 1, overflow: TextOverflow.ellipsis)),
                         Icon(Icons.open_in_full, size: 18, color: colors.onSurfaceVariant),
@@ -2373,44 +2377,35 @@ class _OnlineHomeState extends State<OnlineHome> {
               composer: true,
               onClose: () => Navigator.of(dialogContext).pop(),
               avatar: replyAvatar(),
-              target: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: 42, child: Column(children: [
-                        avatar(label, uid: author, radius: 21),
-                        const SizedBox(height: 4),
-                        Expanded(child: Container(width: 2, color: colors.outlineVariant)),
-                        const SizedBox(height: 4),
-                      ])),
-                      const SizedBox(width: 12),
-                      Expanded(child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                            Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                            Text('· ${relativeTime(target['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant)),
-                          ]),
-                          const SizedBox(height: 4),
-                          Text(target['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
-                          const SizedBox(height: 16),
-                          Text.rich(TextSpan(
-                            style: TextStyle(color: colors.onSurfaceVariant),
-                            children: [
-                              const TextSpan(text: 'Membalas '),
-                              TextSpan(text: feedHandles[author] == null ? label : '@${feedHandles[author]}',
-                                style: TextStyle(color: colors.primary)),
-                            ],
-                          )),
-                          const SizedBox(height: 12),
-                        ],
-                      )),
-                    ],
-                  ),
+              replyingToComment: parent != null,
+              target: Container(
+                margin: const EdgeInsets.only(top: 8, bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  border: Border.all(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(14),
                 ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _PostKindLabel(label: parent == null ? 'POSTINGAN' : 'KOMENTAR YANG DIBALAS',
+                    icon: parent == null ? Icons.article_outlined : Icons.reply_rounded),
+                  const SizedBox(height: 8),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    avatar(label, uid: author, radius: 16),
+                    const SizedBox(width: 8),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        Text('· ${relativeTime(target['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text(target['body'].toString(), maxLines: 6, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, height: 1.4)),
+                    ])),
+                  ]),
+                ]),
               ),
+              replyingTo: feedHandles[author] == null ? label : '@${feedHandles[author]}',
               onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
               onSubmit: (body, submissionId) => submitComment(post, body, submissionId, parent: parent),
             ),
@@ -2421,10 +2416,10 @@ class _OnlineHomeState extends State<OnlineHome> {
     );
   }
 
-  Widget replyAvatar() {
+  Widget replyAvatar({double radius = 21}) {
     final uid = db.auth.currentUser?.id;
     final member = members.where((row) => row['user_id'] == uid && row['school_id'] == school).firstOrNull;
-    return avatar(member?['display_name']?.toString() ?? 'Alumni', uid: uid, radius: 21);
+    return avatar(member?['display_name']?.toString() ?? 'Alumni', uid: uid, radius: radius);
   }
 
   Future<bool> submitComment(Map<String, dynamic> post, String body, String submissionId, {
@@ -2524,93 +2519,151 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   Widget commentRow(Map<String,dynamic> p, Map<String,dynamic> c, Map<String?, List<Map<String,dynamic>>> children, {
     int depth=0, String? highlightedComment, GlobalKey? commentTarget,
-    ValueChanged<Map<String,dynamic>>? onInlineReply,
+    ValueChanged<Map<String,dynamic>>? onInlineReply, Map<String,dynamic>? parentComment,
+    String? activeReplyId,
   }) {
     final id = c['id'].toString();
     final uid = c['author_id'].toString();
     final label = feedNames[uid] ?? 'Alumni';
     final replies = children[id] ?? [];
+    final isReply = c['parent_id'] != null;
+    final selected = id == activeReplyId;
+    final highlighted = id == highlightedComment;
+    final parentName = parentComment == null ? null : (feedNames[parentComment['author_id']] ?? 'Alumni');
     final canReport = !legacyBackend && uid != db.auth.currentUser?.id &&
         c['body'] != '[Komentar dihapus oleh pengelola]';
-    return Padding(
-      padding: EdgeInsets.zero,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        PostImpression(
-          key: ValueKey('comment-$id'),
-          onVisible: () => queueCommentView(id),
-          child: _CommentHoverSurface(
-            key: id == highlightedComment ? commentTarget : null,
-            background: id == highlightedComment ? colors.secondaryContainer : colors.surface,
-            hoverColor: colors.onSurface.withValues(alpha: 0.035),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-              child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 42, child: Column(children: [
-                  profileLink(uid, label, avatar(label, radius: 21, uid: uid)),
-                  if (expandedReplies.contains(id) && replies.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Expanded(child: Container(width: 2, color: colors.outlineVariant)),
-                  ],
-                ])),
-                const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                    Expanded(child: Wrap(spacing: 5, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                      profileLink(uid, label, Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-                      if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid),
-                      if (feedHandles[uid] case final handle?)
-                        Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
-                      Text('· ${relativeTime(c['created_at'])}',
-                        style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
-                    ])),
-                    if (canReport) PopupMenuButton<String>(
-                      tooltip: 'Opsi komentar',
-                      enabled: !busy,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 160),
-                      iconSize: 18,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        child: Icon(Icons.more_horiz, size: 18, color: colors.onSurfaceVariant),
-                      ),
-                      onSelected: (_) => reportComment(id),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'report', child: Text('Laporkan komentar')),
-                      ],
+    final muted = colors.onSurfaceVariant;
+    final title = TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: colors.onSurface);
+    final meta = TextStyle(fontSize: 11.5, color: muted);
+    final bubbleColor = selected || highlighted ? colors.secondaryContainer : colors.surface;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      LayoutBuilder(builder: (context, constraints) {
+        // Indent just the comment row, not its whole subtree. Bound indentation
+        // so deep conversations keep readable width even on small phones.
+        final compact = constraints.maxWidth < 400;
+        final level = isReply ? max(1, depth) : 0;
+        final indent = min(level, compact ? 2 : 3) * (compact ? 14.0 : 20.0);
+        return Padding(
+          key: ValueKey('comment-indent-$id'),
+          padding: EdgeInsets.fromLTRB(indent, 5, 0, 5),
+          child: PostImpression(
+            key: ValueKey('comment-$id'),
+            onVisible: () => queueCommentView(id),
+            child: _CommentHoverSurface(
+              key: highlighted ? commentTarget : null,
+              background: colors.surfaceContainerLow,
+              hoverColor: colors.onSurface.withValues(alpha: .025),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: isReply ? Border(left: BorderSide(color: colors.outlineVariant, width: 2)) : null,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.only(left: isReply ? 7 : 0),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: profileLink(uid, label, avatar(label, radius: isReply ? 13 : 16, uid: uid)),
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Container(
+                        key: ValueKey('comment-bubble-$id'),
+                        padding: const EdgeInsets.fromLTRB(10, 6, 8, 9),
+                        decoration: BoxDecoration(
+                          color: bubbleColor,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(color: selected ? colors.primary : colors.outlineVariant,
+                            width: selected ? 1.5 : .7),
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(child: Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              profileLink(uid, label, Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: title)),
+                              if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid),
+                              if (feedHandles[uid] case final handle?)
+                                Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis, style: meta),
+                              Text('· ${relativeTime(c['created_at'])}', style: meta),
+                            ])),
+                            if (canReport) PopupMenuButton<String>(
+                              tooltip: 'Opsi komentar',
+                              enabled: !busy,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 160),
+                              iconSize: 18,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                                child: Icon(Icons.more_horiz, size: 18, color: muted),
+                              ),
+                              onSelected: (_) => reportComment(id),
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'report', child: Text('Laporkan komentar')),
+                              ],
+                            ),
+                          ]),
+                          if (isReply) Padding(
+                            padding: const EdgeInsets.only(top: 3, bottom: 2),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Icon(Icons.subdirectory_arrow_right_rounded, size: 15, color: muted),
+                              const SizedBox(width: 3),
+                              Expanded(child: Text(parentName == null ? 'Balasan · komentar induk belum dimuat' : 'Membalas $parentName',
+                                key: ValueKey('comment-parent-$id'),
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: muted))),
+                            ]),
+                          ),
+                          if (selected) Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text('Sedang dibalas', style: TextStyle(fontSize: 11.5,
+                              fontWeight: FontWeight.w700, color: colors.onSecondaryContainer)),
+                          ),
+                          const SizedBox(height: 4),
+                          mentionText(c['body'].toString(), style: TextStyle(fontSize: 14, height: 1.4, color: colors.onSurface)),
+                        ]),
+                      ),
+                      Wrap(spacing: 8, runSpacing: 0, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        Tooltip(
+                          message: 'Balas komentar',
+                          child: TextButton.icon(
+                            onPressed: busy ? null : () {
+                              if (onInlineReply != null) {
+                                onInlineReply(c);
+                              } else {
+                                unawaited(writeComment(p, parent: id));
+                              }
+                            },
+                            icon: const Icon(Icons.reply_rounded, size: 17),
+                            label: const Text('Balas'),
+                            style: TextButton.styleFrom(minimumSize: const Size(0, 44),
+                              padding: const EdgeInsets.symmetric(horizontal: 7),
+                              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          ),
+                        ),
+                        if (replies.isNotEmpty) TextButton(
+                          onPressed: () => updatePostDetail(() => expandedReplies.contains(id) ? expandedReplies.remove(id) : expandedReplies.add(id)),
+                          style: TextButton.styleFrom(minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 7), alignment: Alignment.centerLeft,
+                            textStyle: const TextStyle(fontSize: 12)),
+                          child: Text(expandedReplies.contains(id) ? 'Sembunyikan balasan' : 'Lihat ${replies.length} balasan'),
+                        ),
+                        if (commentViewCounts.containsKey(id))
+                          Tooltip(message: 'Tayangan', child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.bar_chart, size: 15, color: muted),
+                            const SizedBox(width: 3),
+                            Text('${commentViewCounts[id]}', style: meta),
+                          ])),
+                      ]),
+                    ])),
                   ]),
-                  const SizedBox(height: 2),
-                  mentionText(c['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? 'Balas' : 'Balas · ${replies.length}', 'Balas komentar',
-                      busy ? null : () {
-                        if (onInlineReply != null) {
-                          onInlineReply(c);
-                        } else {
-                          unawaited(writeComment(p, parent: id));
-                        }
-                      }),
-                    if (commentViewCounts.containsKey(id))
-                      actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
-                  ]),
-                  if (replies.isNotEmpty) TextButton(
-                    onPressed: () => updatePostDetail(() => expandedReplies.contains(id) ? expandedReplies.remove(id) : expandedReplies.add(id)),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft,
-                      minimumSize: const Size(0, 30), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    child: Text(expandedReplies.contains(id) ? 'Sembunyikan balasan' : 'Lihat ${replies.length} balasan'),
-                  ),
-                ])),
-              ])),
+                ),
+              ),
             ),
           ),
-        ),
-        if (expandedReplies.contains(id)) for (final reply in replies)
-          commentRow(p, reply, children, depth: depth + 1, highlightedComment: highlightedComment,
-            commentTarget: commentTarget, onInlineReply: onInlineReply),
-      ]),
-    );
+        );
+      }),
+      if (expandedReplies.contains(id)) for (final reply in replies)
+        commentRow(p, reply, children, depth: depth + 1, highlightedComment: highlightedComment,
+          commentTarget: commentTarget, onInlineReply: onInlineReply, parentComment: c,
+          activeReplyId: activeReplyId),
+    ]);
   }
   Widget actionIcon(IconData icon, String? count, String hint, VoidCallback? action, {bool active=false}) {
     return Flexible(child: Tooltip(message:hint,child:GestureDetector(
@@ -3173,7 +3226,8 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     }
     final metrics = feedMetrics[id];
-    final totalComments = metrics?['comments'] ?? 0;
+    final rawCommentCount = metrics?['comments'];
+    final totalComments = rawCommentCount ?? 0;
     final liked = metrics?['liked'] == true;
     PopupMenuItem<String> menuAction(String key, IconData icon, String title) {
       final tint = key == 'delete' ? colors.error : colors.onSurface;
@@ -3236,6 +3290,10 @@ class _OnlineHomeState extends State<OnlineHome> {
         ])]);
       // Detail content is laid out independently of the author avatar.
       final content = <Widget>[
+      if (showThread) const Padding(
+        padding: EdgeInsets.only(bottom: 5),
+        child: _PostKindLabel(label: 'POSTINGAN', icon: Icons.article_outlined),
+      ),
       if (p['is_public'] == true) Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.public, size: 13, color: colors.onSurfaceVariant),
         const SizedBox(width: 4),
@@ -3325,57 +3383,60 @@ class _OnlineHomeState extends State<OnlineHome> {
             ]),
       ),
       Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
-      if (showThread) ...[
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: PopupMenuButton<String>(
-              tooltip: 'Urutkan komentar yang dimuat',
-              initialValue: sort,
-              onSelected: (value) => updatePostDetail(() => commentSort[id] = value),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'newest', child: Text('Terbaru')),
-                PopupMenuItem(value: 'active', child: Text('Terbanyak balasan')),
-                PopupMenuItem(value: 'oldest', child: Text('Terlama')),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(switch (sort) {
-                    'active' => 'Terbanyak balasan',
-                    'oldest' => 'Terlama',
-                    _ => 'Terbaru',
-                  }, style: TextStyle(color: colors.onSurfaceVariant,
-                    fontSize: 14, fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 3),
-                  Icon(Icons.keyboard_arrow_down, size: 16, color: colors.onSurfaceVariant),
-                ]),
+      if (showThread)
+        _CommentPanel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _CommentSectionHeading(
+              count: rawCommentCount is num ? rawCommentCount.toInt() : null,
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Urutkan komentar yang dimuat',
+                initialValue: sort,
+                onSelected: (value) => updatePostDetail(() => commentSort[id] = value),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'newest', child: Text('Terbaru')),
+                  PopupMenuItem(value: 'active', child: Text('Terbanyak balasan')),
+                  PopupMenuItem(value: 'oldest', child: Text('Terlama')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 13),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(switch (sort) {
+                      'active' => 'Terbanyak balasan',
+                      'oldest' => 'Terlama',
+                      _ => 'Terbaru',
+                    }, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13,
+                      fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 3),
+                    Icon(Icons.keyboard_arrow_down, size: 16, color: colors.onSurfaceVariant),
+                  ]),
+                ),
               ),
             ),
-          ),
+            if (!mobileReply)
+              _CommentComposerCard(
+                label: 'Komentar baru pada postingan',
+                child: _PostReplyEditor(
+                  key: replyEditor,
+                  avatar: replyAvatar(radius: 15),
+                  replyingTo: feedHandles[uid] == null ? label : '@${feedHandles[uid]}',
+                  onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
+                  onSubmit: (body, submissionId) => submitComment(p, body, submissionId),
+                ),
+              ),
+            if (roots.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('Belum ada komentar. Mulai percakapan.',
+                  style: TextStyle(color: colors.onSurfaceVariant)),
+              ),
+            for (final c in roots)
+              commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
+            if (moreComments.contains(id)) TextButton(
+              onPressed: busy ? null : () => quietly('comments:$id', () async { await loadComments(id, append: true); if (mounted) updatePostDetail(() {}); }),
+              child: const Text('Muat komentar berikutnya'),
+            ),
+          ]),
         ),
-        Divider(height: 1, thickness: .6, color: colors.outlineVariant),
-        if (!mobileReply) Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: _PostReplyEditor(
-            key: replyEditor,
-            avatar: replyAvatar(),
-            replyingTo: feedHandles[uid] == null ? label : '@${feedHandles[uid]}',
-            onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
-            onSubmit: (body, submissionId) => submitComment(p, body, submissionId),
-          ),
-        ),
-        if (!mobileReply) Divider(height: 1, color: colors.outlineVariant),
-        for (final c in roots) ...[
-          commentRow(p, c, children, highlightedComment: highlightedComment, commentTarget: commentTarget),
-          Divider(height: 1, color: colors.outlineVariant),
-        ],
-        if (moreComments.contains(id)) TextButton(
-          onPressed: busy ? null : () => quietly('comments:$id', () async { await loadComments(id, append: true); if (mounted) updatePostDetail(() {}); }),
-          child: const Text('Muat komentar berikutnya'),
-        ),
-      ],
     ]);
   }
 
@@ -4122,10 +4183,11 @@ update(() { sending = true; error = null; });
                     Padding(
                       padding: EdgeInsets.fromLTRB(6, 4, 6, compact ? 4 : 14),
                       child: Row(children: [
-                        famLogo(36),
+                        famLogo(compact ? 44 : 48, key: const ValueKey('desktop-fam-logo')),
                         const SizedBox(width: 8),
-                        Expanded(child: Text('FAM FALUJA', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800))),
+                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                          child: Text('FAM FALUJA', maxLines: 1,
+                            style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800)))),
                         if (widget.onToggleTheme != null) themeToggle(),
                       ]),
                     ),
@@ -4597,7 +4659,7 @@ update(() { sending = true; error = null; });
                 ),
             ],
           )) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(36), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 72, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(52, key: const ValueKey('mobile-fam-logo')), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
           if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
@@ -5911,6 +5973,131 @@ class _FamLinkedTextState extends State<FamLinkedText> {
   }
 }
 
+/// Compact role marker that distinguishes an activity from its discussion
+/// without relying on colour alone.
+class _PostKindLabel extends StatelessWidget {
+  const _PostKindLabel({required this.label, required this.icon});
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center, spacing: 4,
+      children: [
+        Icon(icon, size: 12, color: colors.onSurfaceVariant),
+        Text(label, style: TextStyle(fontSize: 10.5, letterSpacing: .65,
+          fontWeight: FontWeight.w700, color: colors.onSurfaceVariant)),
+      ],
+    );
+  }
+}
+
+class _CommentPanel extends StatelessWidget {
+  const _CommentPanel({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 5, 10, 12),
+      padding: const EdgeInsets.fromLTRB(9, 5, 9, 9),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _CommentSectionHeading extends StatelessWidget {
+  const _CommentSectionHeading({this.count, this.trailing});
+  final int? count;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final heading = Semantics(header: true, child: Wrap(
+      spacing: 6, crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Icon(Icons.chat_bubble_outline, size: 19, color: colors.primary),
+        Text(count == null ? 'Komentar' : 'Komentar ($count)',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: colors.onSurface)),
+      ],
+    ));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 5),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (trailing == null) return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: heading);
+        final compact = constraints.maxWidth < 430 || MediaQuery.textScalerOf(context).scale(1) > 1.5;
+        if (compact) return Wrap(
+          alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8, children: [heading, trailing!],
+        );
+        return Row(children: [Expanded(child: heading), trailing!]);
+      }),
+    );
+  }
+}
+
+class _CommentComposerCard extends StatelessWidget {
+  const _CommentComposerCard({
+    required this.label, required this.child, this.quote, this.onCancel,
+  });
+  final String label;
+  final Widget child;
+  final String? quote;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final replying = quote != null;
+    return Container(
+      key: const ValueKey('comment-composer-card'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 9, 10, 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border.all(color: replying ? colors.primary : colors.outlineVariant,
+          width: replying ? 1.2 : .8),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Icon(replying ? Icons.reply_rounded : Icons.edit_outlined,
+            color: colors.primary, size: 17),
+          const SizedBox(width: 6),
+          Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w700,
+            fontSize: 13, color: colors.onSurface))),
+          if (replying)
+            IconButton(tooltip: 'Batal membalas komentar', onPressed: onCancel,
+              icon: const Icon(Icons.close, size: 18)),
+        ]),
+        if (quote case final quoted?)
+          Container(
+            key: const ValueKey('comment-composer-target'),
+            margin: const EdgeInsets.only(top: 4, bottom: 7),
+            padding: const EdgeInsets.fromLTRB(9, 5, 8, 5),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              border: Border(left: BorderSide(color: colors.primary, width: 3)),
+            ),
+            child: Text(quoted, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, height: 1.35, color: colors.onSurfaceVariant)),
+          ),
+        const SizedBox(height: 6),
+        child,
+      ]),
+    );
+  }
+}
+
 /// An on-demand, school-scoped discussion inside a profile activity tile.
 /// A fresh visible-post read gates every load and send. No comment cache is
 /// rendered until that read and the first comment page have succeeded.
@@ -6145,35 +6332,50 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
     final tint = Theme.of(context).colorScheme;
     final sending = home.pendingCommentText.containsKey(widget.postId);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Divider(height: 1, color: tint.outlineVariant),
-      if (selected != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 2, 0),
-          child: Row(children: [
-            Expanded(child: Text('Membalas ${home.feedNames[selected['author_id']] ?? 'Alumni'}',
-              style: TextStyle(fontSize: 13, color: tint.primary, fontWeight: FontWeight.w600))),
-            IconButton(tooltip: 'Batal membalas komentar', onPressed: sending ? null : () => chooseReply(null),
-              icon: const Icon(Icons.close, size: 18)),
+      if (widget.commentId != null)
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: tint.surface,
+            border: Border.all(color: tint.outlineVariant),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const _PostKindLabel(label: 'POSTINGAN YANG DIBALAS', icon: Icons.article_outlined),
+            const SizedBox(height: 5),
+            Text(visible['body']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13.5, height: 1.4)),
           ]),
         ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      _CommentComposerCard(
+        label: selected == null ? 'Komentar baru pada postingan'
+          : 'Membalas ${home.feedNames[selected['author_id']] ?? 'Alumni'}',
+        quote: selected?['body']?.toString(),
+        onCancel: sending ? null : () => chooseReply(null),
         child: _PostReplyEditor(
           key: editorKey,
-          avatar: home.replyAvatar(),
+          avatar: home.replyAvatar(radius: 15),
+          replyingToComment: selected != null,
           onSubmit: submit,
+          onClose: selected == null ? null : () {
+            if (!current || !expanded || replyTarget?['id'] != selected['id']) return;
+            setState(() {
+              replyTarget = null;
+              editorEpoch++;
+              editorKey = GlobalKey<_PostReplyEditorState>();
+            });
+          },
           onMention: home.legacyBackend ? null : (editor) => home.insertMention(editor, 4000),
         ),
       ),
       if (all.isEmpty && !loading)
-        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
           child: Text('Belum ada komentar. Mulai percakapan.',
             style: TextStyle(color: tint.onSurfaceVariant))),
-      for (final comment in children[null] ?? <Map<String,dynamic>>[]) ...[
+      for (final comment in children[null] ?? <Map<String,dynamic>>[])
         home.commentRow(visible, comment, children,
-          highlightedComment: widget.commentId, onInlineReply: chooseReply),
-        Divider(height: 1, color: tint.outlineVariant),
-      ],
+          highlightedComment: widget.commentId, onInlineReply: chooseReply, activeReplyId: selected?['id'] as String?),
       if (home.moreComments.contains(widget.postId))
         TextButton(onPressed: loading || sending ? null : () => load(append: true),
           child: const Text('Muat komentar berikutnya')),
@@ -6187,31 +6389,39 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
       if (!current) return const SizedBox.shrink();
       final revoked = postInvalidated;
       final rawCount = unavailable || failed || revoked || !countReady ? null : home.feedMetrics[widget.postId]?['comments'];
-      final count = rawCount is num ? rawCount.toInt() : null;
       final visible = post;
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(44, 0, 12, 4),
-          child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 12)),
-            onPressed: home.busy || (!expanded && loading) ? null : () {
-              if (expanded) {
-                hide();
-              } else {
-                setState(() => expanded = true);
-                unawaited(load());
-              }
-            },
-            icon: const Icon(Icons.chat_bubble_outline, size: 19),
-            label: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text(expanded ? 'Sembunyikan komentar' :
-                (widget.commentId == null ? 'Lihat & tulis komentar' : 'Lihat percakapan')),
-              if (count != null) Text('· $count komentar'),
-            ]),
-          )),
-        ),
-        if (expanded) ...[
+      final count = rawCount is num ? rawCount.toInt() :
+        (visible != null && !failed && !revoked && !home.moreComments.contains(widget.postId) ? rows.length : null);
+      if (!expanded) return Padding(
+        padding: const EdgeInsets.fromLTRB(44, 0, 12, 4),
+        child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          style: TextButton.styleFrom(minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12)),
+          onPressed: home.busy || loading ? null : () {
+            setState(() => expanded = true);
+            unawaited(load());
+          },
+          icon: const Icon(Icons.chat_bubble_outline, size: 19),
+          label: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(widget.commentId == null ? 'Lihat & tulis komentar' : 'Lihat percakapan'),
+            if (count != null) Text('· $count komentar'),
+          ]),
+        )),
+      );
+      return _CommentPanel(
+        key: ValueKey('profile-comment-panel-${widget.postId}'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _CommentSectionHeading(
+            count: count,
+            trailing: TextButton.icon(
+              onPressed: home.busy ? null : hide,
+              icon: const Icon(Icons.expand_less, size: 18),
+              label: const Text('Sembunyikan komentar'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 7),
+                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ),
           if (loading) const LinearProgressIndicator(minHeight: 2),
           if (failed || unavailable || revoked)
             Padding(
@@ -6223,8 +6433,8 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
               ]),
             ),
           if (visible != null && !failed && !unavailable && !revoked) thread(context, visible),
-        ],
-      ]);
+        ]),
+      );
     },
   );
 }
@@ -6234,7 +6444,7 @@ class _PostReplyEditor extends StatefulWidget {
     super.key,
     required this.avatar,
     required this.onSubmit,
-    this.composer = false,
+    this.composer = false, this.replyingToComment = false,
     this.target,
     this.replyingTo,
     this.onClose,
@@ -6244,6 +6454,7 @@ class _PostReplyEditor extends StatefulWidget {
   final Widget avatar;
   final Future<bool> Function(String body, String submissionId) onSubmit;
   final bool composer;
+  final bool replyingToComment;
   final Widget? target;
   final String? replyingTo;
   final VoidCallback? onClose;
@@ -6305,6 +6516,14 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final tint = Theme.of(context).colorScheme;
+    final hint = widget.replyingToComment ? 'Tulis balasan…' : 'Tulis komentar…';
+    final sendLabel = widget.replyingToComment ? 'Kirim balasan' : 'Kirim komentar';
+    final failure = widget.replyingToComment ? 'Balasan gagal dikirim. Coba lagi.' : 'Komentar gagal dikirim. Coba lagi.';
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tint.outlineVariant),
+    );
     if (!widget.composer) {
       final field = Expanded(child: TextField(
         key: const ValueKey('reply-inline-input'),
@@ -6314,14 +6533,15 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         minLines: 1,
         maxLines: 6,
         maxLength: 4000,
-        style: const TextStyle(fontSize: 17, height: 1.4),
+        style: const TextStyle(fontSize: 14.5, height: 1.4),
         onChanged: (_) => setState(() => failed = false),
-        decoration: const InputDecoration(
-          hintText: 'Posting balasan Anda',
-          filled: false, isDense: true,
-          contentPadding: EdgeInsets.symmetric(vertical: 10),
-          border: InputBorder.none, enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none, counterText: '',
+        decoration: InputDecoration(
+          hintText: hint,
+          filled: true, fillColor: tint.surfaceContainerLow, isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          border: inputBorder, enabledBorder: inputBorder,
+          focusedBorder: inputBorder.copyWith(borderSide: BorderSide(color: tint.primary, width: 1.5)),
+          counterText: '',
         ),
       ));
       final mention = widget.onMention == null ? null : IconButton(
@@ -6336,7 +6556,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         onPressed: sending || editor.text.trim().isEmpty ? null : submit,
         style: FilledButton.styleFrom(shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),
-        child: Text(sending ? 'Mengirim…' : 'Balas'),
+        child: Text(sending ? 'Mengirim…' : sendLabel),
       );
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 430 || MediaQuery.textScalerOf(context).scale(1) > 1.5;
@@ -6357,7 +6577,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             send,
           ]),
           if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
-            child: Text('Balasan gagal dikirim. Coba lagi.',
+            child: Text(failure,
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
         ]);
       });
@@ -6383,8 +6603,8 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
                 Text.rich(TextSpan(
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   children: [
-                    const TextSpan(text: 'Membalas '),
-                    TextSpan(text: recipient, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+                    TextSpan(text: widget.replyingToComment ? 'Membalas komentar ' : 'Komentar pada postingan '),
+                    TextSpan(text: recipient, style: TextStyle(color: tint.primary, fontWeight: FontWeight.w600)),
                   ],
                 )),
               TextField(
@@ -6396,14 +6616,15 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             minLines: widget.composer ? 3 : 1,
             maxLines: 6,
             maxLength: 4000,
-            style: const TextStyle(fontSize: 19, height: 1.4),
+            style: const TextStyle(fontSize: 16, height: 1.4),
             onChanged: (_) => setState(() => failed = false),
-            decoration: const InputDecoration(
-              hintText: 'Posting balasan Anda',
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
+            decoration: InputDecoration(
+              hintText: hint,
+              filled: true, fillColor: tint.surfaceContainerLow,
+              contentPadding: const EdgeInsets.all(12),
+              border: inputBorder,
+              enabledBorder: inputBorder,
+              focusedBorder: inputBorder.copyWith(borderSide: BorderSide(color: tint.primary, width: 1.5)),
               counterText: '',
             ),
               ),
@@ -6412,7 +6633,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         ],
       ),
       if (failed) Text(
-        'Balasan gagal dikirim. Coba lagi.',
+        failure,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
       Row(children: [
@@ -6429,7 +6650,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
           key: ValueKey(widget.composer ? 'reply-composer-submit' : 'reply-inline-submit'),
           onPressed: sending || editor.text.trim().isEmpty ? null : submit,
           style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
-          child: Text(sending ? 'Mengirim…' : 'Balas'),
+          child: Text(sending ? 'Mengirim…' : sendLabel),
         ),
       ]),
     ],
