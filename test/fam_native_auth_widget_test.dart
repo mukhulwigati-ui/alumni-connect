@@ -40,13 +40,18 @@ void main() {
       ),
       httpClient: MockClient((request) async {
         requests.add(request);
+        final limited = request.url.path == '/auth/v1/resend' &&
+            (jsonDecode(request.body) as Map)['email'] == 'limited@example.invalid';
         final body = switch (request.url.path) {
           '/auth/v1/signup' => {'id': 'synthetic-user', 'aud': 'authenticated', 'email': 'alumni@example.invalid'},
           '/auth/v1/recover' => <String, dynamic>{},
+          '/auth/v1/resend' => limited
+              ? {'msg': 'For security purposes, wait', 'error_code': 'over_email_send_rate_limit'}
+              : <String, dynamic>{},
           _ => {'msg': 'Synthetic expired link', 'code': 400},
         };
-        return http.Response(jsonEncode(body),
-          request.url.path == '/auth/v1/signup' || request.url.path == '/auth/v1/recover' ? 200 : 400,
+        return http.Response(jsonEncode(body), limited ? 429 :
+          const ['/auth/v1/signup', '/auth/v1/recover', '/auth/v1/resend'].contains(request.url.path) ? 200 : 400,
           headers: {'content-type': 'application/json'}, request: request);
       }),
     );
@@ -66,7 +71,46 @@ void main() {
     final request = requests.singleWhere((r) => r.url.path == '/auth/v1/signup');
     expect(request.url.queryParameters['redirect_to'], kIsWeb ? 'https://famedia.web.id/' : famAuthCallback);
     expect(jsonDecode(request.body)['code_challenge_method'], 's256');
-    expect(find.textContaining(kIsWeb ? 'Periksa email' : 'Buka email konfirmasi'), findsOneWidget);
+    expect(find.textContaining('Periksa Kotak Masuk, Spam dan Promosi'), findsOneWidget);
+    final resend = find.text('Kirim ulang link aktivasi');
+    await tester.ensureVisible(resend);
+    await tester.pumpAndSettle();
+    await tester.tap(resend);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tunggu minimal 60 detik'), findsOneWidget);
+    expect(requests.where((r) => r.url.path == '/auth/v1/resend'), isEmpty);
+  });
+
+  testWidgets('resend activation needs only email and handles rate limits', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    final emailField = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.labelText == 'Email');
+    final resend = find.text('Kirim ulang link aktivasi');
+
+    Future<void> tapResend() async {
+      await tester.ensureVisible(resend);
+      await tester.pumpAndSettle();
+      await tester.tap(resend);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(emailField, 'resend@example.invalid');
+    await tapResend();
+    final sent = requests.singleWhere((r) => r.url.path == '/auth/v1/resend');
+    expect(sent.url.queryParameters['redirect_to'], kIsWeb ? 'https://famedia.web.id/' : famAuthCallback);
+    final body = jsonDecode(sent.body) as Map;
+    expect(body['email'], 'resend@example.invalid');
+    expect(body['type'], 'signup');
+    expect(body.containsKey('password'), isFalse);
+    expect(find.textContaining('Periksa Kotak Masuk, Spam dan Promosi'), findsOneWidget);
+    expect(Supabase.instance.client.auth.currentSession, isNull);
+    await tapResend();
+    expect(find.textContaining('Tunggu minimal 60 detik'), findsOneWidget);
+    expect(requests.where((r) => r.url.path == '/auth/v1/resend').length, 1);
+    await tester.enterText(emailField, 'limited@example.invalid');
+    await tapResend();
+    expect(find.textContaining('Permintaan email dibatasi sementara'), findsOneWidget);
+    expect(requests.where((r) => r.url.path == '/auth/v1/resend').length, 2);
   });
 
   testWidgets('native password recovery is requested in app, not by launching browser', (tester) async {
