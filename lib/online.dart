@@ -313,6 +313,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (db.auth.currentUser?.id != viewer || school != sid) return const SizedBox.shrink();
       final reply = activity == ProfileActivityTab.replies;
       final id = row['id'] as String;
+      Future<void> openDiscussion(String postId, String? commentId) async {
+        if (!mounted || db.auth.currentUser?.id != viewer || school != sid ||
+            !members.any((member) => member['school_id'] == sid &&
+                member['user_id'] == viewer && member['status'] == 'approved')) return;
+        await openPostDetail(postId, commentId: commentId);
+      }
       final original = row['original'] as Map<String, dynamic>?;
       final originalBody = original?['body']?.toString();
       final repost = activity == ProfileActivityTab.reposts;
@@ -335,7 +341,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         children: [
           InkWell(
             hoverColor: colors.onSurface.withValues(alpha: 0.035),
-            onTap: () => openPostDetail(reply ? row['post_id'] as String : id, commentId: reply ? id : null),
+            onTap: busy ? null : () => openDiscussion(reply ? row['post_id'] as String : id, reply ? id : null),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
               child: Row(
@@ -391,6 +397,15 @@ class _OnlineHomeState extends State<OnlineHome> {
                   Icon(Icons.chevron_right, size: 17, color: colors.onSurfaceVariant),
                 ],
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(56, 0, 12, 4),
+            child: ProfileDiscussionAction(
+              activity: activity,
+              row: row,
+              enabled: !busy,
+              openDiscussion: openDiscussion,
             ),
           ),
           const Divider(height: 1),
@@ -2246,7 +2261,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                   const SizedBox(height: 2),
                   mentionText(c['body'].toString(), style: const TextStyle(fontSize: 15, height: 1.4)),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? null : '${replies.length}', 'Balas komentar',
+                    actionIcon(Icons.chat_bubble_outline, replies.isEmpty ? 'Balas' : 'Balas · ${replies.length}', 'Balas komentar',
                       busy ? null : () => writeComment(p, parent: id)),
                     if (commentViewCounts.containsKey(id))
                       actionIcon(Icons.bar_chart, '${commentViewCounts[id]}', 'Tayangan', null),
