@@ -14,6 +14,8 @@ select pg_temp.denied('select public.fam_dm_threads(''7612b62c-9db4-46a8-8fb2-77
 select pg_temp.denied('select public.fam_dm_unread(''7612b62c-9db4-46a8-8fb2-77be080e25d1'')');
 select pg_temp.denied('select public.fam_dm_send(''7612b62c-9db4-46a8-8fb2-77be080e25d1'',''20000000-0000-0000-0000-000000000002'',''anonymous'')');
 reset role;
+insert into auth.users(id) values ('20000000-0000-0000-0000-000000000006');
+insert into public.memberships(school_id,user_id,display_name,status) values ('7612b62c-9db4-46a8-8fb2-77be080e25d1','20000000-0000-0000-0000-000000000006','Unrelated member','approved');
 set local role authenticated;
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000001';
 select pg_temp.denied('select * from fam_private.direct_messages');
@@ -49,6 +51,10 @@ select public.fam_dm_report('7612b62c-9db4-46a8-8fb2-77be080e25d1',:report_id,'S
 select public.fam_dm_report('7612b62c-9db4-46a8-8fb2-77be080e25d1',:report_id,'Repeated reason');
 select pg_temp.denied('select public.fam_dm_reports_pending(''7612b62c-9db4-46a8-8fb2-77be080e25d1'')');
 
+set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000006';
+select pg_temp.ok(jsonb_array_length(public.fam_dm_threads('7612b62c-9db4-46a8-8fb2-77be080e25d1'))=0,'ordinary unrelated member cannot list conversation');
+select pg_temp.ok(jsonb_array_length(public.fam_dm_read('7612b62c-9db4-46a8-8fb2-77be080e25d1','20000000-0000-0000-0000-000000000001'))=0,'ordinary unrelated member cannot read conversation');
+select pg_temp.denied('select public.fam_dm_reports_pending(''7612b62c-9db4-46a8-8fb2-77be080e25d1'')');
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000003';
 select pg_temp.ok(jsonb_array_length(public.fam_dm_threads('7612b62c-9db4-46a8-8fb2-77be080e25d1'))=0,'admin not thread participant');
 select pg_temp.ok(jsonb_array_length(public.fam_dm_read('7612b62c-9db4-46a8-8fb2-77be080e25d1','20000000-0000-0000-0000-000000000001'))=0,'admin cannot read other messages');

@@ -209,7 +209,7 @@ $$;
 -- Preserve existing role-scoped summary fields; message-report total excludes
 -- either participant, exactly matching the moderation queue.
 create or replace function fam_private.management_summary(sid uuid)
-returns jsonb language plpgsql stable security definer set search_path='' as $
+returns jsonb language plpgsql stable security definer set search_path='' as $dm_summary$
 declare r text := fam_private.management_role(sid); result jsonb;
 begin
   if r is null or r not in ('super_admin','admin','moderator') then
@@ -234,7 +234,7 @@ begin
   end if;
   return result;
 end;
-$;
+$dm_summary$;
 revoke all on function fam_private.management_summary(uuid) from public,anon,authenticated;
 grant execute on function fam_private.management_summary(uuid) to authenticated;
 
