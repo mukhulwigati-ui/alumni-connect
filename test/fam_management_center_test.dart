@@ -91,6 +91,39 @@ void main() {
     }
   }
 
+  testWidgets('prioritizes pending registrations and refreshes after review', (tester) async {
+    var pending = 3;
+    var visits = 0;
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.admin,
+      loadSummary: () async => {'approved': 25, 'pending': pending,
+        'posts_7d': 4, 'open_reports': 2, 'my_resolved_7d': 1},
+      openAdministration: () async { visits++; pending = 0; },
+      openReports: () async {},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('3 pendaftaran perlu ditinjau'), findsOneWidget);
+    expect(find.text('2 laporan konten terbuka'), findsOneWidget);
+    await tester.ensureVisible(find.text('3 pendaftaran perlu ditinjau'));
+    await tester.tap(find.text('3 pendaftaran perlu ditinjau'));
+    await tester.pumpAndSettle();
+    expect(visits, 1);
+    expect(find.text('Tidak ada pendaftaran tertunda'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('moderator dashboard does not expose registration counts', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.moderator,
+      loadSummary: () async => {'pending': 99, 'open_reports': 2, 'my_resolved_7d': 1},
+      openAdministration: () async {},
+      openReports: () async {},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pendaftaran perlu ditinjau'), findsNothing);
+    expect(find.text('2 laporan konten terbuka'), findsOneWidget);
+  });
+
   testWidgets('unconnected moderation action remains disabled', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: FamManagementCenter(role: FamManagementRole.moderator)));
     expect(find.text('Belum tersedia'), findsOneWidget);
