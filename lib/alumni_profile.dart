@@ -557,6 +557,8 @@ class FamProfileRoleBadge extends StatelessWidget {
       'super_admin' => ('Super Admin', const Color(0xFF362604), const Color(0xFF765016), const Color(0xFFDDBB64), const Color(0xFFFFE6A3), Icons.verified_user_outlined),
       'admin' => ('Admin FAM', const Color(0xFF073F32), const Color(0xFF136B50), const Color(0xFF69CBA4), const Color(0xFFE0FFF1), Icons.admin_panel_settings_outlined),
       'moderator' => ('Moderator', const Color(0xFF153353), const Color(0xFF245D92), const Color(0xFF8DC7F5), const Color(0xFFE7F4FF), Icons.shield_outlined),
+      'checking' => ('Memeriksa jabatan…', colors.secondaryContainer, colors.secondaryContainer, colors.outlineVariant, colors.onSecondaryContainer, Icons.hourglass_top),
+      'unavailable' => ('Jabatan belum terverifikasi', colors.errorContainer, colors.errorContainer, colors.outlineVariant, colors.onErrorContainer, Icons.info_outline),
       _ => ('Anggota FAM', colors.secondaryContainer, colors.secondaryContainer, colors.outlineVariant, colors.onSecondaryContainer, Icons.person_outline),
     };
     final elevated = role == 'super_admin' || role == 'admin' || role == 'moderator';

@@ -11,6 +11,56 @@ void main() {
     expect(FamManagementRole.fromServer(null), isNull);
   });
 
+  const immediateRetries = [Duration.zero, Duration.zero, Duration.zero];
+
+  test('temporary role failure recovers the authoritative super admin role', () async {
+    var attempts = 0;
+    final result = await verifyFamManagementRole(() async {
+      if (++attempts == 1) throw StateError('temporary failure');
+      return 'super_admin';
+    }, retryDelays: immediateRetries);
+    expect(result.verified, isTrue);
+    expect(result.role, FamManagementRole.superAdmin);
+    expect(attempts, 2);
+  });
+
+  test('persistent errors are unverified, not ordinary membership', () async {
+    var attempts = 0;
+    final result = await verifyFamManagementRole(() async {
+      attempts++;
+      throw StateError('unavailable');
+    }, retryDelays: immediateRetries);
+    expect(result.verified, isFalse);
+    expect(result.role, isNull);
+    expect(attempts, 3);
+  });
+
+  test('explicit member response is authoritative', () async {
+    for (final value in [null, 'member']) {
+      final result = await verifyFamManagementRole(() async => value,
+          retryDelays: immediateRetries);
+      expect(result.verified, isTrue);
+      expect(result.role, isNull);
+    }
+  });
+
+  test('unexpected roles never confer privileges', () async {
+    final result = await verifyFamManagementRole(() async => 'unexpected',
+        retryDelays: immediateRetries);
+    expect(result.verified, isFalse);
+    expect(result.role, isNull);
+  });
+
+  test('role response from an expired session is rejected', () async {
+    var current = true;
+    final result = await verifyFamManagementRole(() async {
+      current = false;
+      return 'super_admin';
+    }, retryDelays: immediateRetries, isCurrent: () => current);
+    expect(result.verified, isFalse);
+    expect(result.role, isNull);
+  });
+
   for (final role in FamManagementRole.values) {
     for (final width in [360.0, 1100.0]) {
       testWidgets('${role.name} exposes only permitted menu at $width', (tester) async {
