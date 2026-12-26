@@ -40,8 +40,13 @@ class FamNotificationEntry {
   final FamNotificationKind kind;
   final Map<String, dynamic> row;
   bool get unread => row['read_at'] == null;
-  DateTime? get time => DateTime.tryParse((kind == FamNotificationKind.reply
-      ? (row['post_comments'] as Map?)?['created_at'] : row['created_at']).toString());
+  DateTime? get time {
+    final reply = row['post_comments'];
+    final timestamp = kind == FamNotificationKind.reply
+        ? (reply is Map ? reply['created_at'] : null)
+        : row['created_at'];
+    return DateTime.tryParse(timestamp.toString());
+  }
 }
 
 List<FamNotificationEntry> famNotificationEntries({

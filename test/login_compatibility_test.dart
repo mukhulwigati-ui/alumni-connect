@@ -1157,34 +1157,6 @@ void main() {
     }));
   }, skip: !PostPhotoClient.enabled);
 
-}
-
-
-class _FlyerPicker extends ImagePickerPlatform {
-  _FlyerPicker(this.bytes);
-
-  final Uint8List bytes;
-
-  @override
-  Future<XFile?> getImageFromSource({
-    required ImageSource source,
-    ImagePickerOptions options = const ImagePickerOptions(),
-  }) async => _FlyerFile(bytes);
-}
-
-class _FlyerFile extends XFile {
-  _FlyerFile(this.bytes) : super('flyer.png');
-
-  final Uint8List bytes;
-
-  @override
-  String get name => 'flyer.png';
-
-  @override
-  Future<int> length() async => bytes.length;
-
-  @override
-  Future<Uint8List> readAsBytes() async => bytes;
   testWidgets('first contribution requires current explicit terms receipt and visitor can report a profile', (tester) async {
     final visibility = VisibilityDetectorController.instance;
     final interval = visibility.updateInterval;
@@ -1241,5 +1213,34 @@ class _FlyerFile extends XFile {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+}
+
+
+class _FlyerPicker extends ImagePickerPlatform {
+  _FlyerPicker(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => _FlyerFile(bytes);
+}
+
+class _FlyerFile extends XFile {
+  _FlyerFile(this.bytes) : super('flyer.png');
+
+  final Uint8List bytes;
+
+  @override
+  String get name => 'flyer.png';
+
+  @override
+  Future<int> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
 
 }
