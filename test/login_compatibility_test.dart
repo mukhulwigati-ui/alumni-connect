@@ -35,6 +35,7 @@ void main() {
   var liked = false;
   var rejectComment = false;
   var denyProfileDiscussion = false;
+  var paginateProfileDiscussion = false;
   var termsAccepted = true;
   final profileReportWrites = <Map<String,dynamic>>[];
   final dmMessages = <Map<String,dynamic>>[];
@@ -246,6 +247,13 @@ void main() {
             }
             final id = request.url.queryParameters['id'];
             if (id != null) return json(comments.where((row) => 'eq.${row['id']}' == id).firstOrNull ?? {});
+            if (paginateProfileDiscussion && request.url.queryParameters['post_id'] == 'eq.$postId') {
+              final cursor = request.url.queryParameters['created_at'];
+              final page = comments.where((row) => row['post_id'] == postId &&
+                (cursor == null || row['created_at'].toString().compareTo(cursor.substring(4)) < 0)).toList()
+                ..sort((a,b) => b['created_at'].toString().compareTo(a['created_at'].toString()));
+              return json(page.take(int.tryParse(request.url.queryParameters['limit'] ?? '') ?? 30).toList());
+            }
             return json(comments);
           case '/rest/v1/rpc/fam_quota_mode':
             return json(communityQuota);
@@ -306,6 +314,10 @@ void main() {
           case '/rest/v1/alumni_mentions':
           case '/rest/v1/rpc/fam_trending':
           case '/rest/v1/rpc/fam_post_metrics':
+            if (paginateProfileDiscussion) return json([{
+              'post_id': postId, 'comments': comments.length, 'likes': 0, 'liked': false, 'bookmarked': false,
+            }]);
+            return json([]);
           case '/rest/v1/rpc/fam_record_post_views':
           case '/rest/v1/rpc/fam_pending':
           case '/rest/v1/rpc/fam_reports_pending':
@@ -1532,5 +1544,82 @@ class _FlyerFile extends XFile {
 
   @override
   Future<Uint8List> readAsBytes() async => bytes;
+
+  testWidgets('mobile profile discussion paginates inline and requires terms before sending', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    termsAccepted = false;
+    paginateProfileDiscussion = true;
+    for (var i = 0; i < 32; i++) {
+      comments.add({
+        'id': '40000000-0000-4000-9000-${(1000 + i).toString().padLeft(12,'0')}',
+        'author_id': authorId, 'post_id': postId,
+        'body': 'Komentar paginasi ${i.toString().padLeft(2,'0')}',
+        'created_at': DateTime.utc(2024, 1, 1).add(Duration(minutes: i)).toIso8601String(),
+        'parent_id': null,
+      });
+    }
+    addTearDown(() {
+      visibility.updateInterval = interval;
+      modern = false; termsAccepted = true; paginateProfileDiscussion = false;
+      comments.removeWhere((row) => row['body'].toString().startsWith('Komentar paginasi ') ||
+          row['body'] == 'Komentar mobile setelah persetujuan');
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360,800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alumni').first);
+    await tester.pumpAndSettle();
+    final visitor = find.text('Alumni penulis uji').first;
+    await tester.ensureVisible(visitor);
+    await tester.tap(visitor);
+    await tester.pumpAndSettle();
+    final discussion = find.text('Lihat & tulis komentar');
+    if (discussion.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(discussion, 200, scrollable: find.byType(Scrollable).first);
+    }
+    await tester.ensureVisible(discussion);
+    await tester.tap(discussion);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(find.text('Komentar paginasi 00', findRichText: true), findsNothing);
+    final more = find.text('Muat komentar berikutnya');
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Komentar paginasi 00', findRichText: true), findsOneWidget);
+    expect(more, findsNothing);
+    expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
+        uri.queryParameters['post_id'] == 'eq.$postId' &&
+        uri.queryParameters.containsKey('created_at')), isTrue);
+
+    final editor = find.byKey(const ValueKey('reply-inline-input'));
+    final send = find.byKey(const ValueKey('reply-inline-submit'));
+    await tester.ensureVisible(editor);
+    await tester.enterText(editor, 'Komentar mobile setelah persetujuan');
+    await tester.pump();
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
+    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan'), isFalse);
+    await tester.tap(find.text('Saya setuju'));
+    await tester.pumpAndSettle();
+    expect(termsAccepted, isTrue);
+    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan' &&
+      row['post_id'] == postId && row['parent_id'] == null), isTrue);
+    expect(find.text('Profil alumni'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
 }
