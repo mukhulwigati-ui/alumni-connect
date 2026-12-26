@@ -115,7 +115,7 @@ void main() {
         activity: ProfileActivityTab.posts,
         row: row,
         enabled: enabled,
-        openDiscussion: (_, _) async { calls++; },
+        openDiscussion: (postId, commentId) async { calls++; },
       ))));
       expect(tester.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
       await tester.tap(find.text('Lihat & tulis komentar'));
