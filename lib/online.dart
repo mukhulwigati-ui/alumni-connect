@@ -1,5 +1,6 @@
 import 'fam_theme.dart';
 import 'fam_management_center.dart';
+import 'fam_statistic_navigation.dart';
 import 'fam_egress.dart';
 import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
@@ -417,7 +418,105 @@ class _OnlineHomeState extends State<OnlineHome> {
       return;
     }
     final canAdmin = role != FamManagementRole.moderator;
-    Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
+    bool currentSession() => mounted && db.auth.currentUser?.id == uid && school == sid;
+    Future<bool> verifyAccess({bool moderation = false}) async {
+      if (!currentSession()) return false;
+      await checkAdmin(sid, uid);
+      if (!currentSession()) return false;
+      final allowed = moderation ? managementRole != null : isAdmin;
+      if (!allowed) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Hak akses pengelolaan belum dapat diverifikasi.')),
+      );
+      return allowed;
+    }
+    Future<void> reports() async {
+      if (await verifyAccess(moderation: true)) {
+        await openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
+      }
+    }
+    Future<void> bulletin({bool agenda = false}) async {
+      if (await verifyAccess()) await openBulletin(agenda: agenda);
+    }
+    Future<void> detail(FamDashboardMetric metric) async {
+      final moderation = metric == FamDashboardMetric.resolved;
+      if (!await verifyAccess(moderation: moderation)) return;
+      bool detailAuthorized = true;
+      bool canRead() => currentSession() && detailAuthorized &&
+          (moderation ? managementRole != null : isAdmin);
+      // The child can request its first page during its own initState. Verify
+      // on the server without rebuilding the parent while the child is mounting.
+      Future<bool> verifyDetailRead() async {
+        final result = await verifyFamManagementRole(
+          () async => await db.rpc('fam_management_role', params: {'sid': sid}),
+          isCurrent: currentSession,
+        );
+        final current = result.role;
+        return currentSession() && result.verified && current != null &&
+            (moderation || current == FamManagementRole.admin || current == FamManagementRole.superAdmin);
+      }
+      await openCommunityPage(metric.destination, (_) => FamStatisticDetailPage(
+        metric: metric,
+        isCurrent: canRead,
+        readPage: (snapshot, offset) async {
+          if (!await verifyDetailRead()) {
+            detailAuthorized = false;
+            throw StateError('Access denied');
+          }
+          final start = snapshot.subtract(const Duration(days: 7)).toIso8601String();
+          final end = snapshot.toIso8601String();
+          final last = offset + FamStatisticDetailPage.pageSize - 1;
+          final List<Map<String,dynamic>> rows;
+          switch (metric) {
+            case FamDashboardMetric.approved:
+              rows = await db.from('memberships')
+                  .select('user_id,display_name,graduation_year,city,profession')
+                  .eq('school_id', sid).eq('status', 'approved')
+                  .order('display_name').order('user_id').range(offset, last);
+              break;
+            case FamDashboardMetric.posts:
+              rows = await db.from('posts').select('id,body,created_at')
+                  .eq('school_id', sid).gte('created_at', start).lte('created_at', end)
+                  .order('created_at', ascending: false).order('id', ascending: false).range(offset, last);
+              break;
+            case FamDashboardMetric.comments:
+              rows = await db.from('post_comments').select('id,body,created_at,post_id,posts!inner(school_id)')
+                  .eq('posts.school_id', sid).gte('created_at', start).lte('created_at', end)
+                  .order('created_at', ascending: false).order('id', ascending: false).range(offset, last);
+              break;
+            case FamDashboardMetric.resolved:
+              final result = await db.rpc('fam_my_resolved_reports', params: {'sid': sid, 'page_offset': offset});
+              rows = (result as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
+              break;
+            default:
+              throw StateError('Unsupported detail');
+          }
+          if (!canRead()) throw StateError('Session changed');
+          return rows;
+        },
+        openItem: (row) async {
+          if (!await verifyAccess(moderation: moderation)) {
+            detailAuthorized = false;
+            throw StateError('Access denied');
+          }
+          switch (metric) {
+            case FamDashboardMetric.approved:
+              await openAlumniProfile(row['user_id'] as String);
+              break;
+            case FamDashboardMetric.posts:
+              await openPostDetail(row['id'] as String);
+              break;
+            case FamDashboardMetric.comments:
+              await openPostDetail(row['post_id'] as String, commentId: row['id'] as String);
+              break;
+            case FamDashboardMetric.resolved:
+              await openPostDetail(row['post_id'] as String);
+              break;
+            default:
+              throw StateError('Unsupported detail');
+          }
+        },
+      ));
+    }
     Future<void> administration() async {
       await checkAdmin(sid, uid);
       if (!mounted || db.auth.currentUser?.id != uid || school != sid || !isAdmin) return;
@@ -425,9 +524,11 @@ class _OnlineHomeState extends State<OnlineHome> {
         sid: sid,
         canEditQuota: managementRole == FamManagementRole.superAdmin,
         openReports: reports,
-        openAnnouncements: () => openBulletin(),
-        openAgenda: () => openBulletin(agenda: true),
-        openDirectory: () async { returnToCommunityTab(1); },
+        openAnnouncements: () => bulletin(),
+        openAgenda: () => bulletin(agenda: true),
+        openDirectory: () => detail(FamDashboardMetric.approved),
+        openPosts: () => detail(FamDashboardMetric.posts),
+        openComments: () => detail(FamDashboardMetric.comments),
       ));
     }
     if (registration != null) {
@@ -456,6 +557,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       },
       openAdministration: canAdmin ? administration : null,
       openReports: reports,
+      openDirectory: canAdmin ? () => detail(FamDashboardMetric.approved) : null,
+      openPosts: canAdmin ? () => detail(FamDashboardMetric.posts) : null,
+      openResolvedReports: () => detail(FamDashboardMetric.resolved),
       openRoles: canAdmin ? () async {
         await checkAdmin(sid, uid);
         if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
@@ -4517,17 +4621,19 @@ class _AlumniMentionPickerState extends State<AlumniMentionPicker> {
 
 class FamAdminPage extends StatefulWidget {
   const FamAdminPage({super.key, required this.sid, required this.openReports,
-    required this.openAnnouncements, required this.openAgenda, required this.openDirectory, this.canEditQuota = false}) : quotaOnly = false;
+    required this.openAnnouncements, required this.openAgenda, required this.openDirectory, this.openPosts, this.openComments, this.canEditQuota = false}) : quotaOnly = false;
   const FamAdminPage.quotaOnly({super.key, required this.sid, this.canEditQuota = false})
-    : quotaOnly = true, openReports = null, openAnnouncements = null, openAgenda = null, openDirectory = null;
+    : quotaOnly = true, openReports = null, openAnnouncements = null, openAgenda = null, openDirectory = null, openPosts = null, openComments = null;
   final bool quotaOnly;
   final bool canEditQuota;
   final String sid;
-  final Future<void> Function()? openReports, openAnnouncements, openAgenda, openDirectory;
+  final Future<void> Function()? openReports, openAnnouncements, openAgenda, openDirectory, openPosts, openComments;
   @override
   State<FamAdminPage> createState() => _FamAdminPageState();
 }
 class _FamAdminPageState extends State<FamAdminPage> {
+  final ScrollController adminScroll = ScrollController();
+  bool openingMetric = false;
   List<Map<String,dynamic>> rows = [];
   bool loading = true;
   bool more = false;
@@ -4814,6 +4920,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
   @override
   void dispose() {
     quotaRefreshTimer?.cancel();
+    adminScroll.dispose();
     super.dispose();
   }
   Future<void> refresh({bool append = false}) async {
@@ -4828,7 +4935,11 @@ class _FamAdminPageState extends State<FamAdminPage> {
       final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
       final next = (result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
       if (mounted) setState(() { rows = append ? [...rows,...next] : next; more = next.length == 30; });
-    } catch (_) { if (mounted) setState(() => error = 'Tidak dapat memuat pendaftaran. Periksa hak akses dan koneksi.'); }
+    } catch (_) { if (mounted) setState(() {
+      rows = [];
+      more = false;
+      error = 'Tidak dapat memuat pendaftaran. Periksa hak akses dan koneksi.';
+    }); }
     finally { if (mounted) setState(() => loading = false); }
   }
   Future<void> decide(Map<String,dynamic> row, String decision) async {
@@ -4840,6 +4951,28 @@ class _FamAdminPageState extends State<FamAdminPage> {
       if (mounted) await refresh();
     } catch (_) { if (mounted) setState(() { loading = false; error = 'Keputusan gagal disimpan. Muat ulang daftar.'; }); }
   }
+  Future<void> reviewPending() async {
+    if (adminScroll.hasClients) {
+      await adminScroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+    if (mounted && !loading) await refresh();
+  }
+
+  Future<void> navigateMetric(Future<void> Function() action) async {
+    if (openingMetric) return;
+    setState(() => openingMetric = true);
+    try {
+      await action();
+      if (mounted) await loadStats();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Rincian tidak dapat dibuka. Coba lagi.')),
+      );
+    } finally {
+      if (mounted) setState(() => openingMetric = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Theme.of(context).colorScheme.surface,
@@ -4854,7 +4987,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
     body: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
       child: ListView(
-        primary: true,
+        controller: adminScroll,
         padding: const EdgeInsets.all(16),
         children: [
           if (!widget.quotaOnly) ...[
@@ -4885,36 +5018,31 @@ class _FamAdminPageState extends State<FamAdminPage> {
           if (more) TextButton(onPressed: loading ? null : () => refresh(append: true), child: const Text('Muat berikutnya')),
           const SizedBox(height: 16),
           const Text('Statistik komunitas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          const Text('Ketuk setiap kartu untuk melihat atau mengelola rinciannya.'),
           const SizedBox(height: 12),
           if (statsError) const Text('Statistik gagal dimuat. Ketuk muat ulang untuk mencoba lagi.'),
           if (stats.isNotEmpty) LayoutBuilder(builder: (context, constraints) {
             final columns = constraints.maxWidth >= 560 ? 3 : (constraints.maxWidth >= 300 ? 2 : 1);
             final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
             return Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final (key, label, icon) in const [
-                ('approved', 'Alumni terverifikasi', Icons.people_outline),
-                ('pending', 'Pendaftaran menunggu', Icons.how_to_reg_outlined),
-                ('posts_7d', 'Postingan · 7 hari', Icons.article_outlined),
-                ('comments_7d', 'Komentar · 7 hari', Icons.chat_bubble_outline),
-                ('open_reports', 'Laporan terbuka', Icons.flag_outlined),
-                ('announcements', 'Pengumuman resmi', Icons.campaign_outlined),
-                ('upcoming_events', 'Agenda mendatang', Icons.event_outlined),
+              for (final (metric, action) in <(FamDashboardMetric, Future<void> Function()?)>[
+                (FamDashboardMetric.approved, widget.openDirectory),
+                (FamDashboardMetric.pending, reviewPending),
+                (FamDashboardMetric.posts, widget.openPosts),
+                (FamDashboardMetric.comments, widget.openComments),
+                (FamDashboardMetric.reports, widget.openReports),
+                (FamDashboardMetric.announcements, widget.openAnnouncements),
+                (FamDashboardMetric.agenda, widget.openAgenda),
               ])
-                Container(
+                SizedBox(
                   width: width,
-                  constraints: const BoxConstraints(minHeight: 108),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: FamUi.panelRadius,
-                    border: Border.all(color: const Color(0xFFF0F2F1)),
+                  child: FamStatisticCard(
+                    key: ValueKey('admin-${metric.field}'),
+                    metric: metric,
+                    value: stats[metric.field],
+                    onTap: action == null || openingMetric ? null : () => navigateMetric(action),
                   ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Icon(icon, size: 18, color: const Color(0xFF164D30)),
-                    const SizedBox(height: 4),
-                    Text('${stats[key] ?? '—'}', style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800)),
-                    Text(label, style: const TextStyle(color: Color(0xFF53665D))),
-                  ]),
                 ),
             ]);
           }),
@@ -4933,7 +5061,7 @@ class _FamAdminPageState extends State<FamAdminPage> {
               title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(description),
               trailing: const Icon(Icons.chevron_right),
-              onTap: action == null ? null : () async { await action(); if (mounted) await loadStats(); },
+              onTap: action == null || openingMetric ? null : () => navigateMetric(action),
             ),
             const Divider(height: 1),
           ],

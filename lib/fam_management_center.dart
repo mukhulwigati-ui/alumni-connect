@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'fam_statistic_navigation.dart';
 
 /// Presentation only. Privileged actions must also be authorized by the server.
 enum FamManagementRole {
@@ -55,11 +56,15 @@ class FamManagementCenter extends StatefulWidget {
     this.openReports,
     this.openRoles,
     this.openAudit,
+    this.openDirectory,
+    this.openPosts,
+    this.openResolvedReports,
     this.loadSummary,
   });
 
   final FamManagementRole role;
   final Future<void> Function()? openAdministration, openReports, openRoles, openAudit;
+  final Future<void> Function()? openDirectory, openPosts, openResolvedReports;
 
   final Future<Map<String,dynamic>> Function()? loadSummary;
   @override
@@ -196,27 +201,25 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                     const SizedBox(height: 16),
                   ],
                   Text('Statistik aktivitas', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  const Text('Ketuk kartu untuk membuka rincian.'),
                   const SizedBox(height: 8),
                   LayoutBuilder(builder: (context, constraints) {
                     final columns = constraints.maxWidth >= 720 ? 3 : constraints.maxWidth >= 300 ? 2 : 1;
                     final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
                     return Wrap(spacing: 10, runSpacing: 10, children: [
-                      for (final (key, label, icon) in [
+                      for (final (metric, action) in <(FamDashboardMetric, Future<void> Function()?)>[
                         if (!isModerator) ...[
-                          ('approved', 'Alumni terverifikasi', Icons.people_outline),
-                          ('posts_7d', 'Postingan · 7 hari', Icons.article_outlined),
+                          (FamDashboardMetric.approved, widget.openDirectory),
+                          (FamDashboardMetric.posts, widget.openPosts),
                         ],
-                        ('my_resolved_7d', 'Laporan Anda selesai · 7 hari', Icons.task_alt),
+                        (FamDashboardMetric.resolved, widget.openResolvedReports),
                       ])
-                        SizedBox(width: width, child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(border: Border.all(color: colors.outlineVariant), borderRadius: BorderRadius.circular(10)),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Icon(icon, color: colors.primary),
-                            const SizedBox(height: 8),
-                            Text(summary[key] is num ? summary[key].toString() : '—', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                            Text(label, style: theme.textTheme.bodyMedium),
-                          ]),
+                        SizedBox(width: width, child: FamStatisticCard(
+                          key: ValueKey('center-${metric.field}'),
+                          metric: metric,
+                          value: summary[metric.field],
+                          onTap: action == null || opening || loading || failed ? null : () => openTask(action),
                         )),
                     ]);
                   }),
