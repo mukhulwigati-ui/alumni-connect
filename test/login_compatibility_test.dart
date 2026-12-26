@@ -31,6 +31,7 @@ void main() {
   });
   tearDown(() { PostPhotoDraft.encoder = originalEncoder; PostPhotoClient.diskCacheEnabled = true; });
   final requests = <Uri>[];
+  final activationRequests = <http.Request>[];
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var rejectComment = false;
@@ -84,6 +85,16 @@ void main() {
         );
         final select = request.url.queryParameters['select'] ?? '';
         switch (request.url.path) {
+          case '/auth/v1/signup':
+            activationRequests.add(request);
+            return json({'id': userId, 'aud': 'authenticated', 'email': 'new@example.invalid', 'created_at': now.toIso8601String()});
+          case '/auth/v1/resend':
+            activationRequests.add(request);
+            final body = jsonDecode(request.body) as Map;
+            if (body['email'] == 'limited@example.invalid') {
+              return json({'code': 'over_email_send_rate_limit', 'msg': 'For security purposes, wait'}, status: 429);
+            }
+            return json({});
           case '/auth/v1/token':
             String encode(Object value) => base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
             final expiry = now.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
@@ -301,6 +312,55 @@ void main() {
     await tester.tap(find.byTooltip('Sembunyikan kata sandi'));
     await tester.pump();
     expect(tester.widget<TextField>(field).obscureText, true);
+  });
+
+  testWidgets('activation guidance, resend without password and rate limit are clear', (tester) async {
+    activationRequests.clear();
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    final emailField = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.labelText == 'Email');
+    final passwordField = find.byWidgetPredicate((widget) => widget is TextField && widget.decoration?.labelText == 'Kata sandi');
+    final signup = find.text('Buat akun baru');
+    final resend = find.text('Kirim ulang link aktivasi');
+
+    Future<void> tapVisible(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(emailField, 'new@example.invalid');
+    await tapVisible(signup);
+    expect(find.textContaining('isi email dan buat kata sandi terlebih dahulu'), findsOneWidget);
+    expect(activationRequests, isEmpty);
+
+    await tester.enterText(passwordField, 'password fixture');
+    await tapVisible(signup);
+    expect(find.textContaining('Periksa Kotak Masuk, Spam dan Promosi'), findsOneWidget);
+    expect(activationRequests.single.url.path, '/auth/v1/signup');
+    await tapVisible(resend);
+    expect(find.textContaining('Tunggu minimal 60 detik'), findsOneWidget);
+    expect(activationRequests.length, 1);
+
+    await tester.enterText(emailField, 'resend@example.invalid');
+    await tester.enterText(passwordField, '');
+    await tapVisible(resend);
+    expect(find.textContaining('Periksa Kotak Masuk, Spam dan Promosi'), findsOneWidget);
+    expect(activationRequests.length, 2);
+    final sent = activationRequests.last;
+    expect(sent.url.path, '/auth/v1/resend');
+    expect(sent.url.queryParameters['redirect_to'], startsWith('https://famedia.web.id/'));
+    final body = jsonDecode(sent.body) as Map;
+    expect(body['email'], 'resend@example.invalid');
+    expect(body['type'], 'signup');
+    expect(body.containsKey('password'), isFalse);
+    expect(Supabase.instance.client.auth.currentSession, isNull);
+
+    await tester.enterText(emailField, 'limited@example.invalid');
+    await tapVisible(resend);
+    expect(find.textContaining('Permintaan email dibatasi sementara'), findsOneWidget);
+    expect(activationRequests.length, 3);
   });
 
   testWidgets('approved user can load feed and reply inbox on the current production schema', (tester) async {
