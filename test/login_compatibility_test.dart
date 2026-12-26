@@ -1613,6 +1613,46 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+
+  testWidgets('enlarged FAMEDIA home mark preserves header actions at 320px in light and dark', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    addTearDown(() { modern = false; visibility.updateInterval = interval; });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320,900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      await tester.pumpWidget(MaterialApp(theme: famTheme(brightness: brightness),
+        home: OnlineHome(onToggleTheme: () {})));
+      await tester.pumpAndSettle();
+      final logo = find.byKey(const ValueKey('mobile-fam-logo'));
+      expect(tester.getSize(logo), const Size(52,52));
+      final image = find.descendant(of: logo, matching: find.byType(Image));
+      expect(tester.widget<Image>(image).fit, BoxFit.contain);
+      expect(tester.widget<Image>(image).semanticLabel, 'Logo FAMEDIA');
+      final search = find.byTooltip('Cari alumni atau postingan');
+      final menu = find.byTooltip('Menu FAM');
+      expect(search.hitTestable(), findsOneWidget);
+      expect(menu.hitTestable(), findsOneWidget);
+      expect(tester.getRect(logo).overlaps(tester.getRect(search)), isFalse);
+      expect(tester.getRect(logo).overlaps(tester.getRect(menu)), isFalse);
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.physicalSize = const Size(1280,900);
+    await tester.pumpAndSettle();
+    final desktopLogo = find.byKey(const ValueKey('desktop-fam-logo'));
+    expect(tester.getSize(desktopLogo), const Size(48,48));
+    expect(tester.widget<Image>(find.descendant(of: desktopLogo, matching: find.byType(Image))).fit, BoxFit.contain);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
 }
 
 

@@ -894,11 +894,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     setState(() { foundPosts = append ? [...foundPosts,...rows] : rows; moreFound = rows.length == 20; });
   }
 
-  Widget famLogo(double size) => Container(
+  Widget famLogo(double size, {Key? key}) => Container(
+    key: key,
     width: size, height: size,
     padding: EdgeInsets.all(size * .08),
     decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAM'),
+    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAMEDIA'),
   );
 
   Widget searchModeSelector() => Padding(
@@ -4122,10 +4123,11 @@ update(() { sending = true; error = null; });
                     Padding(
                       padding: EdgeInsets.fromLTRB(6, 4, 6, compact ? 4 : 14),
                       child: Row(children: [
-                        famLogo(36),
+                        famLogo(compact ? 44 : 48, key: const ValueKey('desktop-fam-logo')),
                         const SizedBox(width: 8),
-                        Expanded(child: Text('FAM FALUJA', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800))),
+                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                          child: Text('FAM FALUJA', maxLines: 1,
+                            style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800)))),
                         if (widget.onToggleTheme != null) themeToggle(),
                       ]),
                     ),
@@ -4597,7 +4599,7 @@ update(() { sending = true; error = null; });
                 ),
             ],
           )) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(36), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 72, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(52, key: const ValueKey('mobile-fam-logo')), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
           if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
