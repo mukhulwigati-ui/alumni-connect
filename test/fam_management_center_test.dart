@@ -124,6 +124,54 @@ void main() {
     expect(find.text('2 laporan konten terbuka'), findsOneWidget);
   });
 
+  testWidgets('activity cards route to matching detail and refresh their metrics', (tester) async {
+    final chosen = <String>[];
+    var loads = 0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 1100);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.superAdmin,
+      loadSummary: () async { loads++; return {'approved': 14, 'pending': 0,
+        'posts_7d': 11, 'open_reports': 0, 'my_resolved_7d': 0}; },
+      openDirectory: () async { chosen.add('directory'); },
+      openPosts: () async { chosen.add('posts'); },
+      openResolvedReports: () async { chosen.add('resolved'); },
+    )));
+    await tester.pumpAndSettle();
+    for (final field in ['approved', 'posts_7d', 'my_resolved_7d']) {
+      final card = find.byKey(ValueKey('center-$field'));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+    }
+    expect(chosen, ['directory', 'posts', 'resolved']);
+    expect(loads, 4);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('moderator cannot see member/post cards even with supplied callbacks', (tester) async {
+    var adminVisits = 0;
+    var resolvedVisits = 0;
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.moderator,
+      loadSummary: () async => {'approved': 99, 'posts_7d': 99, 'my_resolved_7d': 0},
+      openDirectory: () async { adminVisits++; },
+      openPosts: () async { adminVisits++; },
+      openResolvedReports: () async { resolvedVisits++; },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('center-approved')), findsNothing);
+    expect(find.byKey(const ValueKey('center-posts_7d')), findsNothing);
+    final resolution = find.byKey(const ValueKey('center-my_resolved_7d'));
+    await tester.ensureVisible(resolution);
+    await tester.tap(resolution);
+    await tester.pumpAndSettle();
+    expect(adminVisits, 0);
+    expect(resolvedVisits, 1);
+  });
+
   testWidgets('unconnected moderation action remains disabled', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: FamManagementCenter(role: FamManagementRole.moderator)));
     expect(find.text('Belum tersedia'), findsOneWidget);

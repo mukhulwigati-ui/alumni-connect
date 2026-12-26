@@ -199,7 +199,10 @@ void main() {
             mediaOverride = jsonDecode(request.body) as Map<String, dynamic>;
             return http.Response('', 204, request: request);
           case '/rest/v1/rpc/fam_dashboard':
-            return json({'approved': 2, 'pending': 0, 'posts_7d': 1});
+            return json({'approved': 2, 'pending': 0, 'posts_7d': 1, 'comments_7d': 1,
+              'open_reports': 0, 'announcements': 0, 'upcoming_events': 1});
+          case '/rest/v1/rpc/fam_my_resolved_reports':
+            return json([{'id': 10, 'post_id': postId, 'reason': 'Laporan selesai uji', 'resolved_at': now.toIso8601String()}]);
           case '/rest/v1/alumni_events':
             if (request.url.queryParameters['or']?.startsWith('(ends_at.lt.') ?? false) {
               return json([]);
@@ -621,6 +624,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(registrationReadAt, isNotNull);
     expect(find.text('Pendaftaran anggota'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('admin statistic cards navigate directly with scoped data and fresh authorization', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    managementRoleOverride = 'super_admin';
+    addTearDown(() {
+      visibility.updateInterval = interval;
+      modern = false;
+      managementRoleOverride = null;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 850);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Menu FAM'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Super Admin Center'));
+    await tester.pumpAndSettle();
+    final centerResolved = find.byKey(const ValueKey('center-my_resolved_7d'));
+    await tester.scrollUntilVisible(centerResolved, 150, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(centerResolved);
+    await tester.tap(centerResolved);
+    await tester.pumpAndSettle();
+    expect(find.text('Laporan saya selesai'), findsOneWidget);
+    expect(find.text('Laporan selesai uji'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/rpc/fam_my_resolved_reports'), isTrue);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    final administration = find.text('Administrasi komunitas');
+    await tester.scrollUntilVisible(administration, 180, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(administration);
+    await tester.tap(administration);
+    await tester.pumpAndSettle();
+    expect(find.text('Admin FAM'), findsOneWidget);
+
+    Future<void> tapStat(String field) async {
+      final scroll = find.byType(Scrollable).first;
+      tester.state<ScrollableState>(scroll).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final card = find.byKey(ValueKey('admin-$field'));
+      await tester.scrollUntilVisible(card, 180, scrollable: scroll);
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+    }
+    Future<void> closeDetail() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Admin FAM'), findsOneWidget);
+    }
+
+    await tapStat('approved');
+    expect(find.text('Direktori alumni'), findsOneWidget);
+    expect(find.text('Alumni penulis uji'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/memberships' &&
+      uri.queryParameters['school_id'] == 'eq.$schoolId' && uri.queryParameters['status'] == 'eq.approved'), isTrue);
+    await closeDetail();
+    await tapStat('posts_7d');
+    expect(find.text('Postingan 7 hari terakhir'), findsOneWidget);
+    expect(find.text('Postingan alumni di desktop'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
+      uri.queryParameters['school_id'] == 'eq.$schoolId' &&
+      (uri.queryParametersAll['created_at'] ?? []).any((value) => value.startsWith('gte.')) &&
+      (uri.queryParametersAll['created_at'] ?? []).any((value) => value.startsWith('lte.'))), isTrue);
+    await closeDetail();
+    await tapStat('comments_7d');
+    expect(find.text('Komentar 7 hari terakhir'), findsOneWidget);
+    expect(find.text('Komentar pada notifikasi'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
+      uri.queryParameters['posts.school_id'] == 'eq.$schoolId' &&
+      (uri.queryParametersAll['created_at'] ?? []).any((value) => value.startsWith('gte.'))), isTrue);
+    await closeDetail();
+    await tapStat('open_reports');
+    expect(find.text('Tidak ada laporan terbuka.'), findsOneWidget);
+    await closeDetail();
+    await tapStat('announcements');
+    expect(find.text('Pengumuman'), findsOneWidget);
+    await closeDetail();
+    await tapStat('upcoming_events');
+    expect(find.text('Agenda alumni'), findsOneWidget);
+    expect(find.text('Silaturahmi uji'), findsOneWidget);
+    await closeDetail();
+    await tapStat('pending');
+    expect(find.text('Pendaftaran anggota').hitTestable(), findsOneWidget);
+
+    managementRoleOverride = 'member';
+    await tapStat('approved');
+    expect(find.text('Direktori alumni'), findsNothing);
+    expect(find.text('Hak akses pengelolaan belum dapat diverifikasi.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
