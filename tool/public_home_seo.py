@@ -40,6 +40,18 @@ def prepare(directory: Path) -> None:
     home = home.replace("</head>", markup + "</head>", 1)
     (directory / "404.html").write_text(private, encoding="utf-8")
     index.write_text(home, encoding="utf-8")
+    # A direct HTTPS app link still has a usable browser fallback, even if
+    # Android verification is disabled or the app is not installed.
+    open_app = directory / "buka-aplikasi" / "index.html"
+    open_app.parent.mkdir(parents=True, exist_ok=True)
+    open_app.write_text(
+        '<!doctype html><html lang="id"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="referrer" content="no-referrer">' + PRIVATE +
+        '<title>Buka FAMEDIA</title></head><body>'
+        '<main><h1>FAMEDIA</h1><p>Jika aplikasi belum terbuka, Anda dapat tetap memakai versi web.</p>'
+        '<a href="/?app=web">Lanjutkan di web</a></main></body></html>',
+        encoding="utf-8")
     (directory / "robots.txt").write_text("User-agent: *\nDisallow:\nSitemap: " + ORIGIN + "sitemap.xml\n", encoding="utf-8")
 
 

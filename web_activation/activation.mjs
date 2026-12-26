@@ -51,6 +51,7 @@ function setupPage() {
   // The token belongs in the fragment, never in a server URL, log or storage.
   let activation = readActivation(location.hash);
   const hadFragment = Boolean(location.hash);
+  const hasCode = new URLSearchParams(location.search).has('code');
   history.replaceState(null, '', location.pathname);
   const client = createActivationClient();
   const $ = id => document.getElementById(id);
@@ -80,6 +81,7 @@ function setupPage() {
   } else {
     showRecovery();
     if (hadFragment) status('Tautan tidak valid. Silakan minta tautan baru.', true);
+    else if (hasCode) status('Kembali ke aplikasi FAMEDIA di perangkat tempat Anda memulai pendaftaran, lalu masuk dengan password Anda. Untuk reset password, buka tautan terbaru di perangkat tersebut atau minta tautan baru.');
   }
   $('show').addEventListener('change', () => {
     const type = $('show').checked ? 'text' : 'password';

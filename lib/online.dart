@@ -11,6 +11,9 @@ import 'post_photo.dart';
 import 'push.dart';
 import 'fam_bulletin.dart';
 import 'fam_password.dart';
+import 'fam_auth_links.dart';
+import 'fam_open_app_stub.dart'
+  if (dart.library.js_interop) 'fam_open_app_web.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -1086,6 +1089,165 @@ class _OnlineHomeState extends State<OnlineHome> {
   String? pendingStatusId;
   bool resolvingStatusLink = false;
 
+  FamActivationLink? nativeActivation;
+  bool nativeActivationBusy = false;
+  String? nativePasswordUser;
+  String? passwordAlreadyCreatedFor;
+  final activationPassword = TextEditingController();
+  final activationConfirmation = TextEditingController();
+
+  void receiveNativeLink(String? value) {
+    final uri = Uri.tryParse(value ?? '');
+    if (uri != null && isFamAuthCallback(uri)) {
+      // Never replace an existing account with one received from an email
+      // link. Verify only after the user explicitly continues in the app.
+      if (nativeActivationBusy || nativePasswordUser != null) return;
+      if (db.auth.currentUser != null) {
+        if (mounted) setState(() => message = 'Keluar dahulu dari akun saat ini, lalu buka kembali tautan aktivasi.');
+        return;
+      }
+      final link = FamActivationLink.parse(uri);
+      if (mounted) setState(() {
+        nativeActivation = link;
+        message = link == null ? 'Tautan tidak valid atau kedaluwarsa. Minta tautan baru.' : '';
+      });
+      return;
+    }
+    // The credential-free /buka-aplikasi/ link opens the current app home
+    // with its own account session (or the login form if signed out).
+    receivePostLink(value);
+  }
+
+  Future<void> continueNativeActivation() async {
+    final link = nativeActivation;
+    if (link == null || busy || nativeActivationBusy || db.auth.currentUser != null) return;
+    setState(() { nativeActivationBusy = true; message = ''; });
+    try {
+      var needsPassword = link.kind == FamActivationKind.invite || link.kind == FamActivationKind.recovery;
+      if (link.kind == FamActivationKind.pkce) {
+        final response = await db.auth.exchangeCodeForSession(link.value);
+        needsPassword = response.redirectType == AuthChangeEvent.passwordRecovery.name;
+      } else {
+        await db.auth.verifyOTP(
+          tokenHash: link.value,
+          type: switch (link.kind) {
+            FamActivationKind.signup => OtpType.signup,
+            FamActivationKind.invite => OtpType.invite,
+            FamActivationKind.recovery => OtpType.recovery,
+            FamActivationKind.pkce => throw StateError('Unexpected callback type'),
+          },
+        );
+      }
+      final uid = db.auth.currentUser?.id;
+      if (!mounted || uid == null) throw StateError('Missing verified session');
+      setState(() {
+        nativeActivation = null;
+        password.clear();
+        if (needsPassword) {
+          nativePasswordUser = uid;
+          activationPassword.clear();
+          activationConfirmation.clear();
+        } else {
+          // Signup already collected a password; no duplicate prompt.
+          passwordAlreadyCreatedFor = uid;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        nativeActivation = null;
+        message = 'Tautan tidak dapat digunakan. Buka email terbaru di perangkat yang sama, atau minta tautan baru.';
+      });
+    } finally {
+      if (mounted) setState(() => nativeActivationBusy = false);
+    }
+  }
+
+  Future<void> saveNativeActivationPassword() async {
+    final uid = nativePasswordUser;
+    if (uid == null || db.auth.currentUser?.id != uid || nativeActivationBusy) return;
+    if (activationPassword.text.length < 10 || activationPassword.text != activationConfirmation.text) {
+      setState(() => message = 'Password minimal 10 karakter dan kedua isian harus sama.');
+      return;
+    }
+    setState(() { nativeActivationBusy = true; message = ''; });
+    try {
+      await db.auth.updateUser(UserAttributes(password: activationPassword.text));
+      if (!mounted || db.auth.currentUser?.id != uid) return;
+      setState(() {
+        passwordAlreadyCreatedFor = uid;
+        nativePasswordUser = null;
+        activationPassword.clear();
+        activationConfirmation.clear();
+      });
+    } catch (_) {
+      if (mounted) setState(() => message = 'Password belum berhasil disimpan. Periksa koneksi dan coba lagi.');
+    } finally {
+      if (mounted) setState(() => nativeActivationBusy = false);
+    }
+  }
+
+  Widget nativeActivationPage() => Scaffold(
+    appBar: AppBar(title: const Text('Aktivasi akun FAMEDIA')),
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(child: famLogo(72)),
+          const SizedBox(height: 20),
+          const Text('Selesaikan aktivasi di aplikasi', textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          if (nativeActivationBusy) const LinearProgressIndicator(),
+          if (message.isNotEmpty) Text(message),
+          if (nativePasswordUser != null) ...[
+            const Text('Buat password pribadi minimal 10 karakter.'),
+            const SizedBox(height: 12),
+            TextField(controller: activationPassword, enabled: !nativeActivationBusy,
+              obscureText: true, enableSuggestions: false, autocorrect: false,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(labelText: 'Password baru')),
+            const SizedBox(height: 12),
+            TextField(controller: activationConfirmation, enabled: !nativeActivationBusy,
+              obscureText: true, enableSuggestions: false, autocorrect: false,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(labelText: 'Ulangi password baru')),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: nativeActivationBusy ? null : saveNativeActivationPassword,
+              child: const Text('Simpan password')),
+            TextButton(onPressed: nativeActivationBusy ? null : () async {
+              setState(() => nativeActivationBusy = true);
+              try {
+                await db.auth.signOut(scope: SignOutScope.local);
+              } catch (_) {
+                // Supabase removes the local session before the remote request.
+              } finally {
+                if (mounted) setState(() {
+                  if (db.auth.currentUser == null) {
+                    nativePasswordUser = null;
+                    activationPassword.clear();
+                    activationConfirmation.clear();
+                  }
+                  nativeActivationBusy = false;
+                  message = '';
+                });
+              }
+            }, child: const Text('Batal dan keluar')),
+          ] else ...[
+            const Text('Lanjutkan hanya jika Anda membuka tautan untuk akun FAMEDIA Anda sendiri.', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: nativeActivationBusy || nativeActivation == null || busy
+                ? null : continueNativeActivation, child: const Text('Lanjutkan di aplikasi')),
+            TextButton(onPressed: nativeActivationBusy ? null : () {
+              setState(() { nativeActivation = null; message = ''; });
+            }, child: const Text('Kembali ke halaman masuk')),
+          ],
+        ],
+      )),
+    ))),
+  );
+
+
   void receivePostLink(String? value) {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null || uri.scheme != 'https' ||
@@ -1162,11 +1324,11 @@ class _OnlineHomeState extends State<OnlineHome> {
       return;
     }
     linksChannel.setMethodCallHandler((call) async {
-      if (call.method == 'link' && mounted) receivePostLink(call.arguments as String?);
+      if (call.method == 'link' && mounted) receiveNativeLink(call.arguments as String?);
     });
     try {
       final initial = await linksChannel.invokeMethod<String>('initialLink');
-      if (mounted) receivePostLink(initial);
+      if (mounted) receiveNativeLink(initial);
     } on MissingPluginException {
       // Other platforms and widget tests do not have the Android channel.
     }
@@ -1205,6 +1367,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     composerFocus.dispose();
     email.dispose();
     password.dispose();
+    activationPassword.dispose();
+    activationConfirmation.dispose();
     name.dispose();
     post.dispose();
     postSearchEditor.dispose();
@@ -1248,6 +1412,11 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   void clearAccount() {
+    nativeActivation = null;
+    nativePasswordUser = null;
+    passwordAlreadyCreatedFor = null;
+    activationPassword.clear();
+    activationConfirmation.clear();
     famEgressMeter.deactivate();
     openPostDetails.clear();
     pushDebounce?.cancel();
@@ -1430,7 +1599,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (mounted && db.auth.currentUser?.id == uid && identical(posts, p)) {
       setState(() => rankedFeedPosts = rankFamTimeline(p, feedMetrics, now: DateTime.now()));
     }
-    if (activatedAlumni && approved && mounted && db.auth.currentUser?.id == uid) {
+    if (activatedAlumni && approved && mounted && db.auth.currentUser?.id == uid && passwordAlreadyCreatedFor != uid) {
       setState(() => tab = 2);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && db.auth.currentUser?.id == uid) {
@@ -3563,15 +3732,31 @@ update(() { sending = true; error = null; });
       await run(() async {
         if (register) {
           final targetPost = pendingLinkedPost;
-          final redirect = Uri.parse('$officialSite/').replace(
-            queryParameters: targetPost == null ? null : {'post': targetPost},
-          );
+          final redirect = kIsWeb
+              ? Uri.parse('$officialSite/').replace(
+                  queryParameters: targetPost == null ? null : {'post': targetPost})
+              : Uri.parse(famAuthCallback);
           final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: redirect.toString());
-          if (result.session != null) { await load(); }
-          else if (mounted) { setState(() => message = 'Periksa email untuk konfirmasi, lalu masuk kembali.'); }
+          if (result.session != null) {
+            passwordAlreadyCreatedFor = result.session!.user.id;
+            await load();
+          }
+          else if (mounted) {
+            setState(() => message = kIsWeb
+                ? 'Periksa email untuk konfirmasi, lalu masuk kembali.'
+                : 'Buka email konfirmasi di perangkat ini untuk menyelesaikan pendaftaran di aplikasi.');
+          }
         } else {
+          final linkedContent = pendingLinkedPost != null || pendingStatusId != null;
           await db.auth.signInWithPassword(email: email.text.trim(), password: password.text);
+          final uid = db.auth.currentUser?.id;
           await load();
+          // Allow the web session to persist before browser fallback can reload
+          // the page; keep explicit post/status navigation in the active web tab.
+          if (mounted && uid != null && db.auth.currentUser?.id == uid &&
+              !linkedContent && famAndroidBrowser && Uri.base.queryParameters['app'] != 'web') {
+            openInstalledFamApp();
+          }
         }
       });
     }
@@ -3607,7 +3792,21 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
+      if (famAndroidBrowser) TextButton.icon(onPressed: busy ? null : openInstalledFamApp,
+        icon: const Icon(Icons.open_in_new), label: const Text('Buka aplikasi FAMEDIA')),
       TextButton(onPressed: busy ? null : () async {
+        if (!kIsWeb) {
+          final address = email.text.trim();
+          if (!address.contains('@')) {
+            setState(() => message = 'Masukkan email akun FAMEDIA terlebih dahulu.');
+            return;
+          }
+          await run(() async {
+            await db.auth.resetPasswordForEmail(address, redirectTo: famAuthCallback);
+            if (mounted) setState(() => message = 'Jika email terdaftar, buka tautan di perangkat ini untuk membuat password di aplikasi.');
+          });
+          return;
+        }
         try {
           if (await launchUrl(Uri.parse('$officialSite/aktivasi/'), mode: LaunchMode.externalApplication, webOnlyWindowName: '_self')) return;
         } catch (_) {}
@@ -3634,6 +3833,9 @@ update(() { sending = true; error = null; });
     stream: db.auth.onAuthStateChange,
     builder: (context, snapshot) {
       final user = db.auth.currentUser;
+      if (!kIsWeb && (nativeActivationBusy ||
+          (nativePasswordUser != null && nativePasswordUser == user?.id) ||
+          (nativeActivation != null && user == null))) return nativeActivationPage();
       if (user == null) return loginPage(context);
       if (quotaMode >= 4) {
         return Scaffold(body: SafeArea(child: Center(child: Padding(
@@ -3729,6 +3931,10 @@ update(() { sending = true; error = null; });
         ]),
         body: Builder(builder: (context) {
           final items = <Widget>[
+          if (famAndroidBrowser && (!approved || tab == 0))
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: OutlinedButton.icon(onPressed: openInstalledFamApp,
+                icon: const Icon(Icons.open_in_new), label: const Text('Buka aplikasi FAMEDIA'))),
 
           if (loadedUser != user.id && (busy || message.isEmpty)) const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: Center(child: Text('Memuat beranda...'))),
           if (busy) const LinearProgressIndicator(),

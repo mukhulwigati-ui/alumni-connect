@@ -36,6 +36,10 @@ class SEOTest(unittest.TestCase):
             self.assertNotIn('application/ld+json', fallback)
             self.assertNotIn('fam-public-intro', fallback)
             self.assertIn('Sitemap: ' + ORIGIN + 'sitemap.xml', (path / 'robots.txt').read_text())
+            app_fallback = (path / 'buka-aplikasi' / 'index.html').read_text()
+            self.assertIn(PRIVATE, app_fallback)
+            self.assertIn('href="/?app=web"', app_fallback)
+            self.assertNotIn('<script', app_fallback)
 
     def test_fail_closed_if_input_is_not_private(self):
         with tempfile.TemporaryDirectory() as tmp:

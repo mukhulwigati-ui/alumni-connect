@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'online.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
@@ -14,6 +15,8 @@ Future<void> main() async {
   const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://wkcqdolvkggokbpiyelc.supabase.co');
   await Supabase.initialize(
     url: supabaseUrl,
+    // The native App Link handler validates and explicitly consumes callbacks.
+    authOptions: const FlutterAuthClientOptions(detectSessionInUri: kIsWeb),
     httpClient: FamEgressHttpClient(http.Client(), Uri.parse(supabaseUrl), famEgressMeter),
     anonKey: const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY',
       defaultValue: 'sb_publishable_FK6YYlRkh-B6uuOHnEGgLA_fjpKLbjs'),
