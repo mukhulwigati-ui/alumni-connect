@@ -69,6 +69,7 @@ class FamManagementCenter extends StatefulWidget {
 class _FamManagementCenterState extends State<FamManagementCenter> {
   Map<String,dynamic> summary = {};
   bool loading = false, failed = false;
+  bool opening = false;
   @override
   void initState() { super.initState(); if (widget.loadSummary != null) refresh(); }
 
@@ -86,6 +87,17 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
     }
   }
 
+  Future<void> openTask(Future<void> Function() action) async {
+    if (opening) return;
+    setState(() => opening = true);
+    try {
+      await action();
+      if (mounted) await refresh();
+    } finally {
+      if (mounted) setState(() => opening = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = widget.role;
@@ -99,6 +111,8 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
     final isSuper = role == FamManagementRole.superAdmin;
     final accent = isSuper ? const Color(0xFFE9C878) :
         isModerator ? const Color(0xFFB7DAF8) : const Color(0xFFB9E5C8);
+    final pending = summary['pending'];
+    final open = summary['open_reports'];
     final description = isSuper
         ? 'Kelola kewenangan dan keamanan komunitas.'
         : isModerator ? 'Jaga diskusi alumni tetap aman dan nyaman.'
@@ -126,7 +140,7 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
               padding: const EdgeInsets.all(20),
               children: [
                 Container(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       colors: [Color(0xFF103C2B), Color(0xFF176747)],
@@ -142,10 +156,10 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                           ? Icons.shield_outlined : Icons.admin_panel_settings_outlined,
                           color: accent, size: 24),
                         const SizedBox(width: 10),
-                        Expanded(child: Text('FAM FALUJA  /  MANAGEMENT',
+                        Expanded(child: Text('FAM FALUJA  /  PENGELOLAAN',
                           style: TextStyle(color: accent, fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 1))),
                       ]),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
                       Text(role.title, style: theme.textTheme.headlineMedium?.copyWith(
                         color: Colors.white, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 8),
@@ -162,6 +176,27 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                   if (loading) const LinearProgressIndicator(),
                   if (failed) const Text('Statistik tidak dapat dimuat. Coba muat ulang.'),
                   const SizedBox(height: 8),
+                  if (!loading && !failed) ...[
+                    if (!isModerator && pending is num)
+                      _DashboardTask(
+                        icon: Icons.person_add_alt_1_outlined,
+                        title: pending > 0 ? '$pending pendaftaran perlu ditinjau' : 'Tidak ada pendaftaran tertunda',
+                        subtitle: pending > 0 ? 'Tinjau calon anggota dan ambil keputusan.' : 'Daftar pemeriksaan anggota sudah kosong.',
+                        urgent: pending > 0,
+                        onTap: opening || openAdministration == null ? null : () => openTask(openAdministration),
+                      ),
+                    if (open is num)
+                      _DashboardTask(
+                        icon: Icons.flag_outlined,
+                        title: open > 0 ? '$open laporan konten terbuka' : 'Tidak ada laporan terbuka',
+                        subtitle: 'Tinjau laporan dan jaga keamanan komunitas.',
+                        urgent: open > 0,
+                        onTap: opening || openReports == null ? null : () => openTask(openReports),
+                      ),
+                    const SizedBox(height: 16),
+                  ],
+                  Text('Statistik aktivitas', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
                   LayoutBuilder(builder: (context, constraints) {
                     final columns = constraints.maxWidth >= 720 ? 3 : constraints.maxWidth >= 300 ? 2 : 1;
                     final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
@@ -169,11 +204,9 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                       for (final (key, label, icon) in [
                         if (!isModerator) ...[
                           ('approved', 'Alumni terverifikasi', Icons.people_outline),
-                          ('pending', 'Pendaftaran menunggu', Icons.person_add_outlined),
                           ('posts_7d', 'Postingan · 7 hari', Icons.article_outlined),
                         ],
-                        ('open_reports', 'Laporan terbuka', Icons.flag_outlined),
-                        ('my_resolved_7d', 'Laporan ditutup sendiri · 7 hari', Icons.task_alt),
+                        ('my_resolved_7d', 'Laporan Anda selesai · 7 hari', Icons.task_alt),
                       ])
                         SizedBox(width: width, child: Container(
                           padding: const EdgeInsets.all(14),
@@ -214,9 +247,9 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                           ),
                           title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                           subtitle: Text(action == null ? 'Belum tersedia' : subtitle),
-                          enabled: action != null,
+                          enabled: action != null && !opening,
                           trailing: Icon(action == null ? Icons.lock_outline : Icons.chevron_right),
-                          onTap: action == null ? null : () async { await action(); if (mounted) await refresh(); },
+                          onTap: action == null || opening ? null : () => openTask(action),
                         ),
                       )),
                   ]);
@@ -231,6 +264,40 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+class _DashboardTask extends StatelessWidget {
+  const _DashboardTask({required this.icon, required this.title,
+    required this.subtitle, required this.urgent, this.onTap});
+
+  final IconData icon;
+  final String title, subtitle;
+  final bool urgent;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final background = urgent ? colors.primaryContainer : colors.surfaceContainerLow;
+    final foreground = urgent ? colors.onPrimaryContainer : colors.onSurface;
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      color: background,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: urgent ? colors.primary : colors.outlineVariant)),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        leading: Icon(icon, color: foreground, size: 28),
+        title: Text(title, style: TextStyle(color: foreground, fontWeight: FontWeight.w800)),
+        subtitle: Text(subtitle, style: TextStyle(color: foreground)),
+        trailing: onTap == null ? null : Icon(Icons.chevron_right, color: foreground),
+        onTap: onTap,
       ),
     );
   }

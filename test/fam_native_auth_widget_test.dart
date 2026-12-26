@@ -10,6 +10,20 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+class TestPkceStorage extends GotrueAsyncStorage {
+  final Map<String, String> values = {};
+  @override
+  Future<String?> getItem({required String key}) async => values[key];
+  @override
+  Future<void> setItem({required String key, required String value}) async {
+    values[key] = value;
+  }
+  @override
+  Future<void> removeItem({required String key}) async {
+    values.remove(key);
+  }
+}
+
 void main() {
   final requests = <http.Request>[];
   const links = MethodChannel('fam/links');
@@ -20,8 +34,9 @@ void main() {
     await Supabase.initialize(
       url: 'https://example.invalid',
       anonKey: 'test-publishable-key',
-      authOptions: const FlutterAuthClientOptions(
-        autoRefreshToken: false, detectSessionInUri: false, localStorage: EmptyLocalStorage(),
+      authOptions: FlutterAuthClientOptions(
+        autoRefreshToken: false, detectSessionInUri: false, localStorage: const EmptyLocalStorage(),
+        pkceAsyncStorage: TestPkceStorage(),
       ),
       httpClient: MockClient((request) async {
         requests.add(request);

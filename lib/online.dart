@@ -126,6 +126,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     managementRoleEpoch++;
     managementRole = null;
     isAdmin = false;
+    registrationNotifications.clear();
     managementRoleChecking = checking;
     managementRoleUnavailable = false;
   }
@@ -170,6 +171,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       return;
     }
     await checkAdmin(sid, uid);
+    if (mounted && isAdmin) await loadNotifications();
   }
 
   static const desktopBreakpoint = 1050.0;
@@ -399,7 +401,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     );
   }
 
-  Future<void> openAdmin() async {
+  Future<void> openAdmin({Map<String,dynamic>? registration}) async {
     final sid = school;
     final uid = db.auth.currentUser?.id;
     if (sid == null || uid == null) return;
@@ -416,6 +418,34 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
     final canAdmin = role != FamManagementRole.moderator;
     Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
+    Future<void> administration() async {
+      await checkAdmin(sid, uid);
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid || !isAdmin) return;
+      await openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
+        sid: sid,
+        canEditQuota: managementRole == FamManagementRole.superAdmin,
+        openReports: reports,
+        openAnnouncements: () => openBulletin(),
+        openAgenda: () => openBulletin(agenda: true),
+        openDirectory: () async { returnToCommunityTab(1); },
+      ));
+    }
+    if (registration != null) {
+      if (!canAdmin || registration['school_id'] != sid) return;
+      try {
+        if (registration['read_at'] == null) {
+          await db.from('fam_registration_notifications')
+              .update({'read_at': DateTime.now().toUtc().toIso8601String()})
+              .eq('school_id', sid).eq('id', registration['id']);
+        }
+      } catch (_) {
+        // The authorization is rechecked on opening the administration page.
+      }
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      await administration();
+      if (mounted) await run(load);
+      return;
+    }
     await openCommunityPage(role.title, (_) => FamManagementCenter(
       role: role,
       loadSummary: () async {
@@ -424,14 +454,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (db.auth.currentUser?.id != uid || school != sid) throw StateError('Session changed');
         return Map<String,dynamic>.from(result as Map);
       },
-      openAdministration: canAdmin ? () => openCommunityPage('Administrasi FAM', (_) => FamAdminPage(
-        sid: sid,
-        canEditQuota: role == FamManagementRole.superAdmin,
-        openReports: reports,
-        openAnnouncements: () => openBulletin(),
-        openAgenda: () => openBulletin(agenda: true),
-        openDirectory: () async { returnToCommunityTab(1); },
-      )) : null,
+      openAdministration: canAdmin ? administration : null,
       openReports: reports,
       openRoles: canAdmin ? () async {
         await checkAdmin(sid, uid);
@@ -817,28 +840,50 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
   List<Map<String,dynamic>> notifications = [];
   List<Map<String,dynamic>> mentionNotifications = [];
+  List<Map<String,dynamic>> registrationNotifications = [];
   String? notificationUser;
   bool notificationLoading = false;
   bool notificationError = false;
-  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications].where((n) => n['read_at'] == null).length : 0;
+  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications, if (isAdmin) ...registrationNotifications].where((n) => n['read_at'] == null).length : 0;
   Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
-    if (uid == null || quotaMode >= 4 || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
+    final sid = school;
+    if (uid == null || sid == null || quotaMode >= 4 || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
     notificationLoading = true;
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
       final mentions = legacyBackend ? <Map<String, dynamic>>[] : await db.from('alumni_mentions').select('id,actor_id,post_id,comment_id,read_at,created_at')
           .order('read_at', nullsFirst: true).order('created_at', ascending: false).limit(100);
+      final roleEpoch = managementRoleEpoch;
+      var registrations = <Map<String,dynamic>>[];
+      if (isAdmin && !legacyBackend) {
+        try {
+          registrations = await db.from('fam_registration_notifications')
+              .select('id,school_id,registration_status,created_at,read_at')
+              .eq('school_id',sid).order('read_at', nullsFirst: true)
+              .order('created_at', ascending: false).limit(100);
+        } on PostgrestException catch (e) {
+          // Application may precede the database migration. Other errors surface normally.
+          if (!{'42P01','PGRST205'}.contains(e.code)) rethrow;
+        }
+      }
       final ids = {
         for (final n in rows) n['post_comments']['author_id'].toString(),
         for (final n in mentions) n['actor_id'].toString(),
       }.toList();
-      final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',school!).inFilter('user_id',ids);
-      if (!mounted || db.auth.currentUser?.id != uid) return;
-      setState(() { lastNotificationFetch = DateTime.now(); notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
+      final names = ids.isEmpty ? <Map<String,dynamic>>[] : await db.from('memberships').select('user_id,display_name').eq('school_id',sid).inFilter('user_id',ids);
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      setState(() { registrationNotifications = isAdmin && roleEpoch == managementRoleEpoch ? registrations : []; lastNotificationFetch = DateTime.now(); notificationUser = uid; notificationError = false; notifications = rows; mentionNotifications = mentions; for (final n in names) { feedNames[n['user_id'].toString()] = n['display_name'].toString(); } });
     } catch (_) { if (mounted && db.auth.currentUser?.id == uid) setState(() => notificationError = true); } finally { notificationLoading = false; }
   }
+  Future<void> openRegistrationNotification(Map<String,dynamic> n) async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null || n['school_id'] != sid) return;
+    await openAdmin(registration: n);
+  }
+
   final postDetailChanges = ValueNotifier<int>(0);
   final openPostDetails = Set<Map<String, dynamic>>.identity();
 
@@ -1428,6 +1473,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     activePostSearch = '';
     notifications.clear();
     mentionNotifications.clear();
+    registrationNotifications.clear();
     notificationUser = null;
     notificationError = false;
     expanded.clear();
@@ -1544,8 +1590,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (last == null || DateTime.now().difference(last) >= interval) unawaited(loadNotifications());
     });
     await Future.wait([
-      checkAdmin(next, uid),
-      loadNotifications(),
+      checkAdmin(next, uid).then((_) => loadNotifications()),
       quietly('initial-feed-interactions', () => loadInteractions(p)),
       if (!useLegacy) loadTrending(),
       loadAvatars([uid, ...d.map((row) => row['user_id'] as String)]),
@@ -4097,7 +4142,17 @@ update(() { sending = true; error = null; });
               if (approved && tab == 3) ...[
                 if (!desktop) heading('Notifikasi', 'AKTIVITAS ALUMNI'),
                 if (notificationError) const Padding(padding: EdgeInsets.all(16), child: Text('Notifikasi belum dapat dimuat. Tarik untuk mencoba lagi.')),
-                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty && (!isAdmin || registrationNotifications.isEmpty)) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                if (isAdmin)
+                  for (final n in registrationNotifications)
+                    ListTile(
+                      tileColor: n['read_at'] == null ? colors.surfaceContainerLow : colors.surface,
+                      leading: Icon(Icons.person_add_alt_1_outlined, color: colors.primary),
+                      title: Text(n['registration_status'] == 'approved' ? 'Alumni baru bergabung' : 'Pendaftaran anggota baru'),
+                      subtitle: Text('${n['registration_status'] == 'approved' ? 'Terverifikasi otomatis' : 'Perlu ditinjau'} · ${relativeTime(n['created_at'])}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy ? null : () => openRegistrationNotification(n),
+                    ),
                 for (final n in mentionNotifications)
                   ListTile(
                     tileColor: n['read_at'] == null ? colors.surfaceContainerLow : colors.surface,
@@ -4803,7 +4858,12 @@ class _FamAdminPageState extends State<FamAdminPage> {
         padding: const EdgeInsets.all(16),
         children: [
           if (!widget.quotaOnly) ...[
-          const Text('Pendaftaran anggota', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text('Pendaftaran anggota', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text('Tinjau data calon alumni sebelum menyetujui atau menolak.', style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          if (stats['pending'] is num)
+            Text('${stats['pending']} menunggu pemeriksaan', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
           if (loading) const LinearProgressIndicator(),
           if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
