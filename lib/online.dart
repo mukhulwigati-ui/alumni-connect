@@ -375,6 +375,14 @@ class _OnlineHomeState extends State<OnlineHome> {
       viewer: viewer, isCurrent: current, initialPeer: initialPeer,
       readThreads: (offset) => readRows('fam_dm_threads',{'page_offset':offset}),
       readMessages: (peer,before) => readRows('fam_dm_read',{'peer':peer,'before_id':before}),
+      readAvatarUrls: (ids) async {
+        guard();
+        // Reuse the existing private-bucket signed URL cache. No public URLs,
+        // privileged credentials, or change to Storage policies.
+        await loadAvatars(ids);
+        guard();
+        return {for (final id in ids) if (avatarUrls[id] != null) id: avatarUrls[id]!};
+      },
       send: (peer,body) async {
         guard();
         if (!await ensureTerms(pageContext)) return false;
