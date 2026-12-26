@@ -8,6 +8,7 @@ import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
 import 'alumni_profile.dart';
+import 'fam_pinned_profile.dart';
 import 'post_photo.dart';
 import 'push.dart';
 import 'fam_bulletin.dart';
@@ -253,6 +254,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       'user_id,display_name,graduation_year,city,profession',
       if (own!.containsKey('gender')) 'gender,whatsapp_number',
       if (own.containsKey('nickname')) 'nickname',
+      if (own.containsKey('pinned_post_id')) 'pinned_post_id',
       if (!legacyBackend) 'mention_handle',
       if (own.containsKey('bio')) 'bio,cohort_number',
     ].join(',');
@@ -276,40 +278,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       banner: profileBanner(target, viewer),
-      activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString(), role: profile['verified_management_role']),
+      activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString(), role: profile['verified_management_role'], pinId: profile['pinned_post_id'] as String?),
     ));
   }
 
-  Widget profileActivity(String sid, String target, String viewer, String authorName, {Object? role}) => AlumniProfileActivity(
-    key: ValueKey((sid, target, viewer, legacyBackend)),
-    tabs: [
-      ProfileActivityTab.posts,
-      ProfileActivityTab.replies,
-      if (!legacyBackend) ProfileActivityTab.reposts,
-      if (!legacyBackend && PostPhotoClient.enabled) ProfileActivityTab.media,
-    ],
-    readPage: (activity, offset) {
-      if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return Future.value([]);
-      final end = offset + AlumniProfileActivity.pageSize - 1;
-      if (activity == ProfileActivityTab.replies) {
-        return db.from('post_comments').select('id,body,created_at,post_id,posts!inner(school_id)')
-            .eq('author_id', target).eq('posts.school_id', sid)
-            .order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
-      }
-      final fields = [
-        'id,body,created_at',
-        if (!legacyBackend) 'photo_attached,original_post_id,original:original_post(id,body,photo_attached)',
-      ].join(',');
-      var query = db.from('posts').select(fields).eq('school_id', sid).eq('author_id', target);
-      if (!legacyBackend) {
-        if (activity == ProfileActivityTab.media) query = query.eq('photo_attached', true);
-        if (activity != ProfileActivityTab.media) {
-          query = query.eq('is_repost', activity == ProfileActivityTab.reposts);
-        }
-      }
-      return query.order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
-    },
-    buildItem: (activity, row) {
+  Widget profileActivity(String sid, String target, String viewer, String authorName, {Object? role, String? pinId}) {
+    Widget buildRow(ProfileActivityTab activity, Map<String, dynamic> row) {
       if (db.auth.currentUser?.id != viewer || school != sid) return const SizedBox.shrink();
       final reply = activity == ProfileActivityTab.replies;
       final id = row['id'] as String;
@@ -394,7 +368,12 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                   const SizedBox(width: 5),
-                  Icon(Icons.chevron_right, size: 17, color: colors.onSurfaceVariant),
+                  if (!reply && !repost && target == viewer && canPinOwnPost({...row, 'author_id': target}))
+                    PopupMenuButton<String>(tooltip: 'Opsi sematkan postingan',
+                      onSelected: (_) => setPinnedPost(id),
+                      itemBuilder: (_) => [PopupMenuItem(value: 'pin',
+                        child: Text(ownPinnedPostId == id ? 'Lepas sematan' : 'Sematkan ke profil'))])
+                  else Icon(Icons.chevron_right, size: 17, color: colors.onSurfaceVariant),
                 ],
               ),
             ),
@@ -411,8 +390,58 @@ class _OnlineHomeState extends State<OnlineHome> {
           const Divider(height: 1),
         ],
       );
+
+    }
+    Widget buildActivity(String? visiblePin) => AlumniProfileActivity(
+    key: ValueKey((sid, target, viewer, legacyBackend, visiblePin)),
+    tabs: [
+      ProfileActivityTab.posts,
+      ProfileActivityTab.replies,
+      if (!legacyBackend) ProfileActivityTab.reposts,
+      if (!legacyBackend && PostPhotoClient.enabled) ProfileActivityTab.media,
+    ],
+    readPage: (activity, offset) {
+      if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return Future.value([]);
+      final end = offset + AlumniProfileActivity.pageSize - 1;
+      if (activity == ProfileActivityTab.replies) {
+        return db.from('post_comments').select('id,body,created_at,post_id,posts!inner(school_id)')
+            .eq('author_id', target).eq('posts.school_id', sid)
+            .order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
+      }
+      final fields = [
+        'id,body,created_at',
+        if (!legacyBackend) 'photo_attached,original_post_id,original:original_post(id,body,photo_attached)',
+      ].join(',');
+      var query = db.from('posts').select(fields).eq('school_id', sid).eq('author_id', target);
+      if (!legacyBackend) {
+        if (activity == ProfileActivityTab.media) query = query.eq('photo_attached', true);
+        if (activity != ProfileActivityTab.media) {
+          query = query.eq('is_repost', activity == ProfileActivityTab.reposts);
+        }
+      }
+      if (visiblePin != null && (activity == ProfileActivityTab.posts || activity == ProfileActivityTab.media)) {
+        query = query.neq('id', visiblePin);
+      }
+      return query.order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
     },
-  );
+    buildItem: buildRow,
+    );
+    return FamPinnedProfile(
+      key: ValueKey((sid, target, viewer, pinId)),
+      pinId: pinId,
+      readPin: (id) async {
+        if (!mounted || db.auth.currentUser?.id != viewer || school != sid ||
+            !members.any((m) => m['school_id'] == sid && m['user_id'] == viewer && m['status'] == 'approved')) return null;
+        final row = await db.from('posts').select('id,body,created_at,photo_attached,original_post_id,original:original_post(id,body,photo_attached)')
+          .eq('id', id).eq('school_id', sid).eq('author_id', target).eq('is_repost', false).maybeSingle();
+        if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return null;
+        return row;
+      },
+      buildPinned: (row) => buildRow(ProfileActivityTab.posts, row),
+      buildActivity: buildActivity,
+    );
+
+  }
 
   Widget profileLink(String uid, String label, Widget child) => Tooltip(
     message: 'Buka profil $label',
@@ -2413,6 +2442,31 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  Map<String, dynamic>? get ownPinMembership => members.where((m) =>
+    m['school_id'] == school && m['user_id'] == db.auth.currentUser?.id &&
+    m['status'] == 'approved' && m.containsKey('pinned_post_id')).firstOrNull;
+  String? get ownPinnedPostId => ownPinMembership?['pinned_post_id'] as String?;
+  bool canPinOwnPost(Map<String, dynamic> p) => !legacyBackend && ownPinMembership != null &&
+    p['author_id'] == db.auth.currentUser?.id && p['is_repost'] != true;
+
+  Future<void> setPinnedPost(String id) async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null || ownPinMembership == null || busy) return;
+    final next = ownPinnedPostId == id ? null : id;
+    await run(() async {
+      final result = await db.rpc('fam_set_pinned_post', params: {'sid': sid, 'pid': next});
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+      if (result != next) throw StateError('Pin result changed');
+      setState(() {
+        members = members.map((m) => m['school_id'] == sid && m['user_id'] == uid
+            ? {...m, 'pinned_post_id': next} : m).toList();
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(next == null ? 'Sematan dilepas' : 'Postingan disematkan ke profil')));
+    });
+  }
+
   Future<void> managePost(Map<String,dynamic> p, String action) async {
     String body = p['body'].toString();
     final edit = action == 'edit';
@@ -2761,6 +2815,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         onSelected: (v) {
           switch (v) {
             case 'report': reportPost(p);
+            case 'pin': setPinnedPost(id);
             case 'photo': run(() => attachPostPhoto(p));
             case 'visibility': unawaited(changePostVisibility(p));
             case 'preview': unawaited(setPhotoPreview(p));
@@ -2783,6 +2838,8 @@ class _OnlineHomeState extends State<OnlineHome> {
               p['is_public'] == true ? 'Jadikan khusus anggota' : 'Jadikan publik'),
           if (canChangeVisibility(p) && p['photo_attached'] == true && p['is_public'] != true)
             menuAction('preview', Icons.image_outlined, 'Pratinjau foto'),
+          if (canPinOwnPost(p))
+            menuAction('pin', Icons.push_pin_outlined, ownPinnedPostId == id ? 'Lepas sematan' : 'Sematkan ke profil'),
           if (uid == db.auth.currentUser?.id && p['is_repost'] != true)
             menuAction('edit', Icons.edit_outlined, 'Edit postingan'),
           if (uid == db.auth.currentUser?.id || isAdmin)
@@ -4369,7 +4426,7 @@ update(() { sending = true; error = null; });
                   onTap: () => openPolicyPage('/hapus-akun/'),
                 ),
                 profileActivity(school!, user.id, user.id, membership['display_name']?.toString() ?? 'Alumni',
-                  role: switch (managementRole) {
+                  pinId: membership['pinned_post_id'] as String?, role: switch (managementRole) {
                     FamManagementRole.superAdmin => 'super_admin',
                     FamManagementRole.admin => 'admin',
                     FamManagementRole.moderator => 'moderator',
