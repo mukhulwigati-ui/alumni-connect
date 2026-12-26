@@ -345,7 +345,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
   Widget chatState(IconData icon, String title, String description, {bool retry = false}) {
     final colors = Theme.of(context).colorScheme;
     return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 340),
-      child: Padding(padding: const EdgeInsets.all(24), child: Column(
+      child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(
         mainAxisSize: MainAxisSize.min, children: [
           CircleAvatar(radius: 32, backgroundColor: colors.primaryContainer,
             child: Icon(icon, size: 30, color: colors.onPrimaryContainer)),
@@ -396,8 +396,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
                 const SizedBox(width: 8),
                 IconButton.filled(tooltip: 'Kirim pesan', onPressed: loading || sending || editor.text.trim().isEmpty ? null : sendMessage,
                   style: IconButton.styleFrom(minimumSize: const Size(46,46)),
-                  icon: sending ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.send_rounded, size: 21)),
+                  icon: Icon(sending ? Icons.hourglass_top_rounded : Icons.send_rounded, size: 21)),
               ],
             )))),
       ]));
@@ -415,9 +414,9 @@ class _FamInboxPageState extends State<FamInboxPage> {
         leading: peer == null ? null : IconButton(tooltip: 'Daftar percakapan', onPressed: sending ? null : () => choose(null), icon: const Icon(Icons.arrow_back)),
         title: peer == null ? const Text('Inbox') : Row(children: [
           chatAvatar(peer!.name), const SizedBox(width: 10),
-          Expanded(child: Tooltip(message: peer!.name, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Tooltip(message: peer!.name, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(peer!.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            Text('Pesan pribadi', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text('Pesan pribadi', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ]))),
         ]),
         actions: [
