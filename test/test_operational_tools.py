@@ -167,3 +167,40 @@ class WorkerReleaseSmokeTest(unittest.TestCase):
         opener.open.return_value = response
         self.assertTrue(check_endpoint(opener, "https://example.org/robots.txt", 200, b"Sitemap:"))
         self.assertTrue(opener.open.call_args.args[0].startswith("https://example.org/robots.txt?check="))
+
+
+class AndroidAppLinkTest(unittest.TestCase):
+    def test_auth_routes_are_exact_and_official_only(self):
+        import os
+        import tempfile
+        import xml.etree.ElementTree as xml
+        from pathlib import Path
+        from tool.configure_android import configure, ANDROID
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            try:
+                root = Path("android/app/src/main")
+                (root / "res/values").mkdir(parents=True)
+                (root / "kotlin/id/alumniconnect/alumni_connect").mkdir(parents=True)
+                (root / "AndroidManifest.xml").write_text(
+                    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+                    '<application><activity android:name=".MainActivity" />'
+                    '</application></manifest>')
+                Path("assets/images").mkdir(parents=True)
+                Path("assets/images/fam_logo.png").write_bytes(bytes.fromhex("89504e470d0a1a0a"))
+                configure()
+                configure()
+                activity = xml.parse(root / "AndroidManifest.xml").find("application/activity")
+                filters = activity.findall("intent-filter")
+                exact = [data.attrib for f in filters for data in f.findall("data")
+                         if data.get(ANDROID + "path") is not None]
+                self.assertEqual(len(exact), 4)
+                self.assertEqual({d[ANDROID + "path"] for d in exact},
+                    {"/aktivasi/", "/aktivasi", "/buka-aplikasi/", "/buka-aplikasi"})
+                self.assertTrue(all(d[ANDROID + "host"] == "famedia.web.id" and
+                    d[ANDROID + "scheme"] == "https" for d in exact))
+                self.assertTrue(all(f.get(ANDROID + "autoVerify") == "true"
+                    for f in filters))
+            finally:
+                os.chdir(old)

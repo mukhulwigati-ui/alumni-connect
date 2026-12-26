@@ -65,6 +65,19 @@ def configure() -> None:
             xml.SubElement(status_filter, "category", {NAME: category})
         for host in ("famedia.web.id", "fam-media-api.mukhulwigati.workers.dev"):
             xml.SubElement(status_filter, "data", {ANDROID + "scheme": "https", ANDROID + "host": host, ANDROID + "pathPattern": "/.*/status/.*"})
+    # Auth/open-app routes are exact official-domain paths. Do not claim the
+    # homepage or worker host, and do not combine paths with other hosts.
+    for path in ("/aktivasi/", "/aktivasi", "/buka-aplikasi/", "/buka-aplikasi"):
+        if any(data.get(ANDROID + "scheme") == "https" and
+               data.get(ANDROID + "host") == "famedia.web.id" and
+               data.get(ANDROID + "path") == path
+               for node in activity_node.findall("intent-filter") for data in node.findall("data")):
+            continue
+        auth_filter = xml.SubElement(activity_node, "intent-filter", {ANDROID + "autoVerify": "true"})
+        xml.SubElement(auth_filter, "action", {NAME: "android.intent.action.VIEW"})
+        for category in ("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"):
+            xml.SubElement(auth_filter, "category", {NAME: category})
+        xml.SubElement(auth_filter, "data", {ANDROID + "scheme": "https", ANDROID + "host": "famedia.web.id", ANDROID + "path": path})
     # Use the uploaded branding directly, without resampling or extra dependencies.
     logo = Path("assets/images/fam_logo.png")
     if logo.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):

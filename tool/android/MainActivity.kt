@@ -31,8 +31,13 @@ class MainActivity : FlutterActivity() {
     private var pendingLink: String? = null
     private val famLinkHosts = setOf("famedia.web.id", "fam-media-api.mukhulwigati.workers.dev")
 
-    private fun postLink(intent: Intent?): String? {
+    private fun famLink(intent: Intent?): String? {
         val uri = intent?.data ?: return null
+        if (uri.scheme == "https" && uri.host == "famedia.web.id" &&
+            uri.port in setOf(-1, 443) && uri.userInfo == null &&
+            uri.path in setOf("/aktivasi/", "/aktivasi", "/buka-aplikasi/", "/buka-aplikasi")) {
+            return uri.toString()
+        }
         return if (uri.scheme == "https" && uri.host in famLinkHosts &&
             (uri.path?.startsWith("/post/") == true ||
                 uri.path?.matches(Regex("/[a-z0-9_]{3,30}/status/[0-9]{1,19}/?")) == true)) uri.toString() else null
@@ -41,9 +46,17 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        postLink(intent)?.let { link ->
+        famLink(intent)?.let { link ->
             pendingLink = link
-            linkChannel?.invokeMethod("link", link)
+            linkChannel?.let { channel ->
+                channel.invokeMethod("link", link, object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        if (pendingLink == link) pendingLink = null
+                    }
+                    override fun error(code: String, message: String?, details: Any?) {}
+                    override fun notImplemented() {}
+                })
+            }
         }
     }
 
@@ -55,7 +68,7 @@ class MainActivity : FlutterActivity() {
                     FamYoutubeView(context, this@MainActivity, args as? String)
             }
         )
-        pendingLink = postLink(intent)
+        pendingLink = famLink(intent)
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/links")
         linkChannel?.setMethodCallHandler { call, result ->
             if (call.method == "initialLink") {
