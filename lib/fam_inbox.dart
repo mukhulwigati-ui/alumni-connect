@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
+import 'fam_emoji.dart';
+
 class FamInboxPeer {
   const FamInboxPeer(this.id, this.name);
   final String id;
@@ -37,6 +39,7 @@ class FamInboxPage extends StatefulWidget {
 
 class _FamInboxPageState extends State<FamInboxPage> {
   final editor = TextEditingController();
+  final editorFocus = FocusNode();
   final chatScroll = ScrollController();
   Map<String,String> peerAvatarUrls = {};
   FamInboxPeer? peer;
@@ -65,6 +68,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
   void dispose() {
     refreshTimer?.cancel();
     editor.dispose();
+    editorFocus.dispose();
     chatScroll.dispose();
     super.dispose();
   }
@@ -450,7 +454,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
             border: Border(top: BorderSide(color: colors.outlineVariant))),
             child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(12,10,12,9), child: Row(
               crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(child: Semantics(label: 'Tulis pesan teks', child: TextField(key: const ValueKey('inbox-message-editor'), controller: editor,
+                Expanded(child: Semantics(label: 'Tulis pesan teks', child: TextField(key: const ValueKey('inbox-message-editor'), controller: editor, focusNode: editorFocus,
                   enabled: !sending, maxLength: 2000, minLines: 1, maxLines: 4,
                   decoration: InputDecoration(hintText: 'Tulis pesan…', counterText: '',
                     filled: true, fillColor: Theme.of(context).brightness == Brightness.light ? const Color(0xFFF0F2F4) : colors.surfaceContainerHighest,
@@ -459,7 +463,14 @@ class _FamInboxPageState extends State<FamInboxPage> {
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide(color: colors.primary))),
                   onChanged: (_) => setState(() {})))),
-                const SizedBox(width: 8),
+                FamEmojiButton(
+                  key: ValueKey('inbox-emoji-$generation'),
+                  controller: editor, focusNode: editorFocus, maxLength: 2000,
+                  enabled: !sending && !loading,
+                  canInsert: () => current && peer != null && !sending && !loading && !failed,
+                  onChanged: () => setState(() {}),
+                ),
+                const SizedBox(width: 4),
                 IconButton.filled(tooltip: 'Kirim pesan', onPressed: loading || sending || editor.text.trim().isEmpty ? null : sendMessage,
                   style: IconButton.styleFrom(minimumSize: const Size(44,44), backgroundColor: const Color(0xFF087A66), foregroundColor: Colors.white),
                   icon: Icon(sending ? Icons.hourglass_top_rounded : Icons.send_rounded, size: 21)),

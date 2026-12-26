@@ -7,6 +7,7 @@ import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
 import 'fam_konsul.dart';
 import 'fam_inbox.dart';
+import 'fam_emoji.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -6524,6 +6525,12 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
       borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: tint.outlineVariant),
     );
+    final emoji = FamEmojiButton(
+      controller: editor, focusNode: focus, maxLength: 4000,
+      limitCodeUnits: true, enabled: !sending,
+      canInsert: () => mounted && !sending,
+      onChanged: () => setState(() => failed = false),
+    );
     if (!widget.composer) {
       final field = Expanded(child: TextField(
         key: const ValueKey('reply-inline-input'),
@@ -6559,23 +6566,24 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         child: Text(sending ? 'Mengirim…' : sendLabel),
       );
       return LayoutBuilder(builder: (context, constraints) {
-        final compact = constraints.maxWidth < 430 || MediaQuery.textScalerOf(context).scale(1) > 1.5;
+        final compact = constraints.maxWidth < 520 || MediaQuery.textScalerOf(context).scale(1) > 1.3;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             widget.avatar,
             const SizedBox(width: 10),
             field,
             if (!compact) ...[
+              emoji,
               if (mention != null) mention,
               const SizedBox(width: 4),
               send,
             ],
           ]),
-          if (compact) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            if (mention != null) mention,
-            const SizedBox(width: 4),
-            send,
-          ]),
+          if (compact) Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4, runSpacing: 4, children: [emoji, if (mention != null) mention, send]),
+          ),
           if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
             child: Text(failure,
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
@@ -6636,7 +6644,10 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         failure,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
-      Row(children: [
+      Align(alignment: Alignment.centerRight, child: Wrap(
+        alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4, runSpacing: 4, children: [
+        emoji,
         if (widget.onMention != null) IconButton(
           tooltip: 'Sebut alumni',
           icon: const Icon(Icons.alternate_email),
@@ -6645,14 +6656,13 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             if (mounted) setState(() => failed = false);
           },
         ),
-        const Spacer(),
         FilledButton(
           key: ValueKey(widget.composer ? 'reply-composer-submit' : 'reply-inline-submit'),
           onPressed: sending || editor.text.trim().isEmpty ? null : submit,
           style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
           child: Text(sending ? 'Mengirim…' : sendLabel),
         ),
-      ]),
+      ])),
     ],
   );
   }
