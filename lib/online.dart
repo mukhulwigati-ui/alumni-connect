@@ -440,12 +440,28 @@ class _OnlineHomeState extends State<OnlineHome> {
     Future<void> detail(FamDashboardMetric metric) async {
       final moderation = metric == FamDashboardMetric.resolved;
       if (!await verifyAccess(moderation: moderation)) return;
-      bool canRead() => currentSession() && (moderation ? managementRole != null : isAdmin);
+      bool detailAuthorized = true;
+      bool canRead() => currentSession() && detailAuthorized &&
+          (moderation ? managementRole != null : isAdmin);
+      // The child can request its first page during its own initState. Verify
+      // on the server without rebuilding the parent while the child is mounting.
+      Future<bool> verifyDetailRead() async {
+        final result = await verifyFamManagementRole(
+          () async => await db.rpc('fam_management_role', params: {'sid': sid}),
+          isCurrent: currentSession,
+        );
+        final current = result.role;
+        return currentSession() && result.verified && current != null &&
+            (moderation || current == FamManagementRole.admin || current == FamManagementRole.superAdmin);
+      }
       await openCommunityPage(metric.destination, (_) => FamStatisticDetailPage(
         metric: metric,
         isCurrent: canRead,
         readPage: (snapshot, offset) async {
-          if (!await verifyAccess(moderation: moderation)) throw StateError('Access denied');
+          if (!await verifyDetailRead()) {
+            detailAuthorized = false;
+            throw StateError('Access denied');
+          }
           final start = snapshot.subtract(const Duration(days: 7)).toIso8601String();
           final end = snapshot.toIso8601String();
           final last = offset + FamStatisticDetailPage.pageSize - 1;
@@ -478,7 +494,10 @@ class _OnlineHomeState extends State<OnlineHome> {
           return rows;
         },
         openItem: (row) async {
-          if (!await verifyAccess(moderation: moderation)) throw StateError('Access denied');
+          if (!await verifyAccess(moderation: moderation)) {
+            detailAuthorized = false;
+            throw StateError('Access denied');
+          }
           switch (metric) {
             case FamDashboardMetric.approved:
               await openAlumniProfile(row['user_id'] as String);
@@ -4916,7 +4935,11 @@ class _FamAdminPageState extends State<FamAdminPage> {
       final result = await db.rpc('fam_pending',params:{'sid':widget.sid,'page_offset':append ? rows.length : 0});
       final next = (result as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
       if (mounted) setState(() { rows = append ? [...rows,...next] : next; more = next.length == 30; });
-    } catch (_) { if (mounted) setState(() => error = 'Tidak dapat memuat pendaftaran. Periksa hak akses dan koneksi.'); }
+    } catch (_) { if (mounted) setState(() {
+      rows = [];
+      more = false;
+      error = 'Tidak dapat memuat pendaftaran. Periksa hak akses dan koneksi.';
+    }); }
     finally { if (mounted) setState(() => loading = false); }
   }
   Future<void> decide(Map<String,dynamic> row, String decision) async {
