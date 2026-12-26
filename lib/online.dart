@@ -6499,7 +6499,6 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
     if (sent) {
       submissionId = null;
       attemptedBody = null;
-      focus.unfocus();
       editor.clear();
       widget.onClose?.call();
     }
