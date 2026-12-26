@@ -5938,12 +5938,26 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
     ];
   }
 
+  void clearPost() {
+    final previous = post;
+    if (previous != null) home.openPostDetails.remove(previous);
+    post = null;
+  }
+
+  bool get postInvalidated => post != null && !home.openPostDetails.contains(post);
+
+  @override
+  void dispose() {
+    clearPost();
+    super.dispose();
+  }
+
   void hide() {
     if (!mounted) return;
     setState(() {
       expanded = false;
       editorEpoch++;
-      post = null;
+      clearPost();
       olderTarget = null;
       replyTarget = null;
       failed = false;
@@ -5961,25 +5975,34 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
       if (!append) {
         editorEpoch++;
         countReady = false;
-        post = null;
+        clearPost();
         olderTarget = null;
         replyTarget = null;
         editorKey = GlobalKey<_PostReplyEditorState>();
       }
     });
     var locked = false;
+    Map<String,dynamic>? reading;
     try {
       final visible = await readVisiblePost();
       if (!current || !expanded) return;
       if (visible == null) {
-        setState(() { post = null; olderTarget = null; unavailable = true; });
+        setState(() { clearPost(); olderTarget = null; unavailable = true; });
         return;
       }
+      // Share the post-detail invalidation set: deleting or blocking a post
+      // while another route is on top also invalidates this inline thread.
+      reading = visible;
+      home.openPostDetails.add(visible);
       locked = home.pendingCommentLoads.add(widget.postId);
       if (!locked) throw StateError('Komentar sedang dimuat.');
       final older = await home.loadComments(widget.postId, append: append,
         firstCommentId: append ? null : widget.commentId);
       if (!current || !expanded) return;
+      if (!home.openPostDetails.contains(visible)) {
+        setState(() { clearPost(); olderTarget = null; unavailable = true; });
+        return;
+      }
       final page = home.feedComments[widget.postId] ?? [];
       final wanted = widget.commentId;
       // A reply activity must still point to an accessible comment by the
@@ -5988,7 +6011,7 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
         final selected = page.where((row) => row['id'] == wanted).firstOrNull ??
             (append ? olderTarget : older);
         if (selected == null || selected['id'] != wanted || selected['author_id'] != widget.target) {
-          setState(() { post = null; olderTarget = null; unavailable = true; });
+          setState(() { clearPost(); olderTarget = null; unavailable = true; });
           return;
         }
         final byId = {for (final row in page) row['id']: row};
@@ -6009,8 +6032,14 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
         }
       }
       if (!current || !expanded) return;
+      if (!home.openPostDetails.contains(visible)) {
+        setState(() { clearPost(); olderTarget = null; unavailable = true; });
+        return;
+      }
       setState(() {
+        clearPost();
         post = visible;
+        reading = null; // retain the registered post until collapse/dispose
         countReady = metricsLoaded;
         if (!append) olderTarget = older;
       });
@@ -6019,16 +6048,17 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
       if (current && expanded) {
         // Fail closed: don't leave previously loaded comments visible after
         // an access or network failure. Retrying revalidates the post.
-        setState(() { post = null; olderTarget = null; failed = true; });
+        setState(() { clearPost(); olderTarget = null; failed = true; });
       }
     } finally {
+      if (reading != null) home.openPostDetails.remove(reading);
       if (locked) home.pendingCommentLoads.remove(widget.postId);
       if (mounted) setState(() => loading = false);
     }
   }
 
   void chooseReply(Map<String,dynamic>? comment) {
-    if (!current || !expanded || loading || post == null ||
+    if (!current || !expanded || loading || post == null || postInvalidated ||
         home.pendingCommentText.containsKey(widget.postId)) return;
     if (replyTarget?['id'] != comment?['id']) {
       setState(() {
@@ -6053,7 +6083,8 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
   Future<bool> submit(String body, String submissionId) async {
     final parent = replyTarget?['id'] as String?;
     final epoch = editorEpoch;
-    bool canSubmit() => current && expanded && post != null && !loading && editorEpoch == epoch &&
+    bool canSubmit() => current && expanded && post != null && !postInvalidated &&
+        !loading && editorEpoch == epoch &&
         replyTarget?['id'] == parent &&
         (parent == null || rows.any((row) => row['id'] == parent));
     if (!canSubmit()) return false;
@@ -6061,7 +6092,7 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
       final visible = await readVisiblePost();
       if (!canSubmit()) return false;
       if (visible == null) {
-        setState(() { post = null; olderTarget = null; unavailable = true; });
+        setState(() { clearPost(); olderTarget = null; unavailable = true; });
         return false;
       }
       return await home.submitComment(visible, body, submissionId, parent: parent,
@@ -6131,7 +6162,8 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
     listenable: home.postDetailChanges,
     builder: (context, _) {
       if (!current) return const SizedBox.shrink();
-      final rawCount = unavailable || failed || !countReady ? null : home.feedMetrics[widget.postId]?['comments'];
+      final revoked = postInvalidated;
+      final rawCount = unavailable || failed || revoked || !countReady ? null : home.feedMetrics[widget.postId]?['comments'];
       final count = rawCount is num ? rawCount.toInt() : null;
       final visible = post;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -6158,16 +6190,16 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
         ),
         if (expanded) ...[
           if (loading) const LinearProgressIndicator(minHeight: 2),
-          if (failed || unavailable)
+          if (failed || unavailable || revoked)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Column(children: [
-                Text(unavailable ? 'Percakapan tidak tersedia.' : 'Komentar gagal dimuat.'),
+                Text(unavailable || revoked ? 'Percakapan tidak tersedia.' : 'Komentar gagal dimuat.'),
                 TextButton(onPressed: loading ? null : load,
                   child: const Text('Coba lagi')),
               ]),
             ),
-          if (visible != null && !failed && !unavailable) thread(context, visible),
+          if (visible != null && !failed && !unavailable && !revoked) thread(context, visible),
         ],
       ]);
     },
