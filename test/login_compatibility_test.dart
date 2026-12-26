@@ -920,7 +920,8 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
     final own = find.byKey(const ValueKey(ownId));
-    await tester.scrollUntilVisible(own, 200);
+    if (own.evaluate().isEmpty) await tester.scrollUntilVisible(own, 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(own);
     final menu = find.descendant(of: own, matching: find.byTooltip('Opsi postingan'));
     await tester.ensureVisible(menu);
     await tester.tap(menu);
@@ -929,7 +930,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(pinWrites, [ownId]);
     final second = find.byKey(const ValueKey(secondId));
-    await tester.scrollUntilVisible(second, 200);
+    if (second.evaluate().isEmpty) await tester.scrollUntilVisible(second, 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(second);
     final secondMenu = find.descendant(of: second, matching: find.byTooltip('Opsi postingan'));
     await tester.ensureVisible(secondMenu);
     await tester.tap(secondMenu);
@@ -939,7 +941,7 @@ void main() {
     expect(pinWrites, [ownId, secondId]);
     await tester.tap(find.text('Profil'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Disematkan'), 200);
+    if (find.text('Disematkan').evaluate().isEmpty) await tester.scrollUntilVisible(find.text('Disematkan'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Disematkan'), findsOneWidget);
     expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
       uri.queryParameters['id'] == 'eq.$secondId'), isTrue);

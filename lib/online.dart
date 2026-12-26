@@ -427,7 +427,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     buildItem: buildRow,
     );
     return FamPinnedProfile(
-      key: ValueKey((sid, target, viewer, pinId)),
+      key: ValueKey((sid, target, viewer, pinId, ifOwnPinRevision(target, viewer))),
       pinId: pinId,
       readPin: (id) async {
         if (!mounted || db.auth.currentUser?.id != viewer || school != sid ||
@@ -2442,6 +2442,8 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  int profilePinRevision = 0;
+  int ifOwnPinRevision(String target, String viewer) => target == viewer ? profilePinRevision : 0;
   Map<String, dynamic>? get ownPinMembership => members.where((m) =>
     m['school_id'] == school && m['user_id'] == db.auth.currentUser?.id &&
     m['status'] == 'approved' && m.containsKey('pinned_post_id')).firstOrNull;
@@ -2480,6 +2482,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (!mounted) return;
       setState(() {
         if (edit) {
+          if (p['id'] == ownPinnedPostId) profilePinRevision++;
           p['body'] = body.trim();
           for (final detail in openPostDetails.where((row) => row['id'] == p['id'])) {
             detail['body'] = body.trim();
