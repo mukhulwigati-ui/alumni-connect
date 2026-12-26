@@ -51,10 +51,11 @@ class FamBulletinShortcuts extends StatelessWidget {
 }
 
 class FamBulletinPage extends StatefulWidget {
-  const FamBulletinPage({super.key, required this.sid, required this.isAdmin, this.agenda = false});
+  const FamBulletinPage({super.key, required this.sid, required this.isAdmin, this.agenda = false, this.ensureTerms});
   final String sid;
   final bool isAdmin;
   final bool agenda;
+  final Future<bool> Function()? ensureTerms;
 
   @override
   State<FamBulletinPage> createState() => _FamBulletinPageState();
@@ -115,6 +116,8 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
   }
 
   Future<void> edit([Map<String, dynamic>? row]) async {
+    if (widget.ensureTerms != null && !await widget.ensureTerms!()) return;
+    if (!mounted) return;
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => _BulletinEditor(row: row, agenda: widget.agenda),

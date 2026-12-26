@@ -7,10 +7,10 @@ enum FamDashboardMetric {
   pending('pending', 'Pendaftaran menunggu', Icons.how_to_reg_outlined, 'Pemeriksaan pendaftaran'),
   posts('posts_7d', 'Postingan · 7 hari', Icons.article_outlined, 'Postingan 7 hari terakhir'),
   comments('comments_7d', 'Komentar · 7 hari', Icons.chat_bubble_outline, 'Komentar 7 hari terakhir'),
-  reports('open_reports', 'Laporan terbuka', Icons.flag_outlined, 'Laporan konten'),
+  reports('open_reports', 'Laporan postingan terbuka', Icons.flag_outlined, 'Laporan konten'),
   announcements('announcements', 'Pengumuman resmi', Icons.campaign_outlined, 'Pengumuman'),
   agenda('upcoming_events', 'Agenda mendatang', Icons.event_outlined, 'Agenda alumni'),
-  resolved('my_resolved_7d', 'Laporan Anda selesai · 7 hari', Icons.task_alt, 'Laporan saya selesai');
+  resolved('my_resolved_7d', 'Laporan postingan selesai · 7 hari', Icons.task_alt, 'Laporan saya selesai');
 
   const FamDashboardMetric(this.field, this.label, this.icon, this.destination);
   final String field, label, destination;

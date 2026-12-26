@@ -54,6 +54,7 @@ class FamManagementCenter extends StatefulWidget {
     required this.role,
     this.openAdministration,
     this.openReports,
+    this.openProfileReports,
     this.openRoles,
     this.openAudit,
     this.openDirectory,
@@ -64,7 +65,7 @@ class FamManagementCenter extends StatefulWidget {
 
   final FamManagementRole role;
   final Future<void> Function()? openAdministration, openReports, openRoles, openAudit;
-  final Future<void> Function()? openDirectory, openPosts, openResolvedReports;
+  final Future<void> Function()? openDirectory, openPosts, openResolvedReports, openProfileReports;
 
   final Future<Map<String,dynamic>> Function()? loadSummary;
   @override
@@ -118,6 +119,8 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
         isModerator ? const Color(0xFFB7DAF8) : const Color(0xFFB9E5C8);
     final pending = summary['pending'];
     final open = summary['open_reports'];
+    final profileReports = summary['open_profile_reports'];
+    final openProfileReports = widget.openProfileReports;
     final description = isSuper
         ? 'Kelola kewenangan dan keamanan komunitas.'
         : isModerator ? 'Jaga diskusi alumni tetap aman dan nyaman.'
@@ -193,10 +196,18 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                     if (open is num)
                       _DashboardTask(
                         icon: Icons.flag_outlined,
-                        title: open > 0 ? '$open laporan konten terbuka' : 'Tidak ada laporan terbuka',
+                        title: open > 0 ? '$open laporan postingan terbuka' : 'Tidak ada laporan postingan terbuka',
                         subtitle: 'Tinjau laporan dan jaga keamanan komunitas.',
                         urgent: open > 0,
                         onTap: opening || openReports == null ? null : () => openTask(openReports),
+                      ),
+                    if (profileReports is num)
+                      _DashboardTask(
+                        icon: Icons.person_search_outlined,
+                        title: profileReports > 0 ? '$profileReports laporan profil terbuka' : 'Tidak ada laporan profil terbuka',
+                        subtitle: 'Tinjau laporan akun alumni secara terpisah.',
+                        urgent: profileReports > 0,
+                        onTap: opening || openProfileReports == null ? null : () => openTask(openProfileReports),
                       ),
                     const SizedBox(height: 16),
                   ],
