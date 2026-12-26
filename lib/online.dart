@@ -7,6 +7,7 @@ import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
 import 'fam_konsul.dart';
 import 'fam_inbox.dart';
+import 'fam_emoji.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -6524,6 +6525,12 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
       borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: tint.outlineVariant),
     );
+    final emoji = FamEmojiButton(
+      controller: editor, focusNode: focus, maxLength: 4000,
+      limitCodeUnits: true, enabled: !sending,
+      canInsert: () => mounted && !sending,
+      onChanged: () => setState(() => failed = false),
+    );
     if (!widget.composer) {
       final field = Expanded(child: TextField(
         key: const ValueKey('reply-inline-input'),
@@ -6566,12 +6573,14 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             const SizedBox(width: 10),
             field,
             if (!compact) ...[
+              emoji,
               if (mention != null) mention,
               const SizedBox(width: 4),
               send,
             ],
           ]),
           if (compact) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            emoji,
             if (mention != null) mention,
             const SizedBox(width: 4),
             send,
@@ -6637,6 +6646,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
       Row(children: [
+        emoji,
         if (widget.onMention != null) IconButton(
           tooltip: 'Sebut alumni',
           icon: const Icon(Icons.alternate_email),
