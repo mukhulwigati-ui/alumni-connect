@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 class FamInboxPeer {
   const FamInboxPeer(this.id, this.name);
@@ -14,7 +15,7 @@ class FamInboxPage extends StatefulWidget {
   const FamInboxPage({super.key, required this.viewer, required this.isCurrent,
     required this.readThreads, required this.readMessages, required this.send,
     required this.markRead, required this.report, required this.block,
-    required this.startConversation, required this.onUnreadChanged, this.managePreferences, this.initialPeer});
+    required this.startConversation, required this.onUnreadChanged, this.managePreferences, this.initialPeer, this.readAvatarUrls});
   final String viewer;
   final bool Function() isCurrent;
   final Future<List<Map<String, dynamic>>> Function(int offset) readThreads;
@@ -27,6 +28,8 @@ class FamInboxPage extends StatefulWidget {
   final VoidCallback onUnreadChanged;
   final Future<void> Function()? managePreferences;
   final FamInboxPeer? initialPeer;
+  // Optional photo resolver; only invoked for peers returned by an authorized inbox read.
+  final Future<Map<String,String>> Function(List<String> peerIds)? readAvatarUrls;
 
   @override
   State<FamInboxPage> createState() => _FamInboxPageState();
@@ -34,6 +37,8 @@ class FamInboxPage extends StatefulWidget {
 
 class _FamInboxPageState extends State<FamInboxPage> {
   final editor = TextEditingController();
+  final chatScroll = ScrollController();
+  Map<String,String> peerAvatarUrls = {};
   FamInboxPeer? peer;
   List<Map<String,dynamic>> threads = [], messages = [];
   bool loading = false, failed = false, sending = false, more = false;
@@ -60,6 +65,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
   void dispose() {
     refreshTimer?.cancel();
     editor.dispose();
+    chatScroll.dispose();
     super.dispose();
   }
 
@@ -71,6 +77,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
       editor.clear();
       messages = [];
       threads = [];
+      peerAvatarUrls = {};
       loading = false;
       failed = false;
       more = false;
@@ -87,6 +94,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
       generation++;
       threads = [];
       messages = [];
+      peerAvatarUrls = {};
       editor.clear();
       loading = false;
       sending = false;
@@ -99,6 +107,9 @@ class _FamInboxPageState extends State<FamInboxPage> {
     if (!current || loading) return;
     final epoch = generation;
     final selected = peer;
+    final oldMax = chatScroll.hasClients ? chatScroll.position.maxScrollExtent : 0.0;
+    final oldOffset = chatScroll.hasClients ? chatScroll.offset : 0.0;
+    final followNewest = !background || oldMax - oldOffset < 100;
     bool valid() => current && generation == epoch;
     setState(() { loading = true; failed = false; });
     try {
@@ -117,6 +128,33 @@ class _FamInboxPageState extends State<FamInboxPage> {
         }
         if (!background || rows.length < 50) more = rows.length == 50;
       });
+      if (selected != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!valid() || !chatScroll.hasClients) return;
+          final max = chatScroll.position.maxScrollExtent;
+          if (older) {
+            chatScroll.jumpTo((oldOffset + max - oldMax).clamp(0.0, max).toDouble());
+          } else if (followNewest) {
+            chatScroll.jumpTo(max);
+          }
+        });
+      }
+      // Photos are optional and must not interrupt read/mark-read or broaden authorization.
+      final ids = selected == null
+          ? threads.map((row) => row['peer']?.toString() ?? '').where((id) => id.isNotEmpty).toSet().toList()
+          : [selected.id];
+      final readAvatars = widget.readAvatarUrls;
+      if (readAvatars != null && ids.isNotEmpty) {
+        try {
+          final urls = await readAvatars(ids);
+          if (valid()) setState(() {
+            peerAvatarUrls = {for (final id in ids) if (urls[id] != null) id: urls[id]!};
+          });
+        } catch (_) {
+          if (valid()) setState(() => peerAvatarUrls = {});
+        }
+      }
+      if (!valid()) { if (!current) clearUnavailable(); return; }
       if (selected != null && ModalRoute.of(context)?.isCurrent == true) {
         final incoming = rows.where((row) => row['sender_id'] == selected.id).firstOrNull;
         final through = incoming == null ? null : messageId(incoming);
@@ -130,7 +168,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
     } catch (_) {
       if (valid()) {
         // Never retain a message cache after failure; authorization may have changed.
-        setState(() { threads = []; messages = []; failed = true; more = false; });
+        setState(() { threads = []; messages = []; peerAvatarUrls = {}; failed = true; more = false; });
       } else if (!current) {
         clearUnavailable();
       }
@@ -238,7 +276,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
       const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada percakapan. Buka profil alumni, lalu pilih Pesan.'))),
     for (final row in threads)
       ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        leading: chatAvatar(FamInboxPeer(row['peer'].toString(), row['display_name']?.toString() ?? 'Alumni'), radius: 23),
         title: Text(row['display_name']?.toString() ?? 'Alumni', maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(timeLabel(row['latest_at'])),
         trailing: (row['unread'] is num && (row['unread'] as num)>0)
@@ -271,24 +309,38 @@ class _FamInboxPageState extends State<FamInboxPage> {
         first.difference(second).abs() <= const Duration(minutes: 5);
   }
 
-  Widget chatAvatar(String name, {double radius = 18}) {
+  Widget chatAvatar(FamInboxPeer person, {double radius = 18}) {
     final colors = Theme.of(context).colorScheme;
-    final words = name.trim().split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
+    final words = person.name.trim().split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
     final initials = words.take(2).map((word) => String.fromCharCode(word.runes.first).toUpperCase()).join();
+    final fallback = Text(initials.isEmpty ? 'A' : initials,
+      style: TextStyle(fontSize: radius * .72, fontWeight: FontWeight.w700));
+    final url = peerAvatarUrls[person.id];
     return CircleAvatar(radius: radius, backgroundColor: colors.primaryContainer,
       foregroundColor: colors.onPrimaryContainer,
-      child: Text(initials.isEmpty ? 'A' : initials,
-        style: TextStyle(fontSize: radius * .78, fontWeight: FontWeight.w700)));
+      child: ClipOval(child: url == null ? fallback : Image.network(url,
+        key: ValueKey('inbox-avatar-${person.id}-${radius.toInt()}'),
+        width: radius * 2, height: radius * 2, fit: BoxFit.cover,
+        errorBuilder: (_, error, stack) => fallback)));
   }
 
   Widget dateDivider(DateTime time) {
     final colors = Theme.of(context).colorScheme;
-    return Padding(padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 24), child: Row(children: [
-      Expanded(child: Divider(color: colors.outlineVariant)),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(dayLabel(time), style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w600, color: colors.onSurfaceVariant))),
-      Expanded(child: Divider(color: colors.outlineVariant)),
+    return Padding(padding: const EdgeInsets.fromLTRB(12,22,12,10), child: Center(
+      child: Text(dayLabel(time), style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        fontWeight: FontWeight.w500, color: colors.onSurfaceVariant))));
+  }
+
+  Widget conversationIntro() {
+    final person = peer!;
+    final colors = Theme.of(context).colorScheme;
+    return Padding(padding: const EdgeInsets.fromLTRB(20,22,20,4), child: Column(children: [
+      chatAvatar(person, radius: 34),
+      const SizedBox(height: 9),
+      Text(person.name, textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 3),
+      Text('Awal percakapan', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
     ]));
   }
 
@@ -299,44 +351,57 @@ class _FamInboxPageState extends State<FamInboxPage> {
     final newer = index > 0 ? messages[index - 1] : null;
     final previousGroup = grouped(row, older), nextGroup = grouped(row, newer);
     final time = localTime(row['created_at']), olderTime = localTime(older?['created_at']);
-    final colors = Theme.of(context).colorScheme;
-    final textColor = mine ? colors.onPrimary : colors.onSurface;
-    final partTop = Radius.circular(previousGroup ? 6 : 19);
-    final partBottom = Radius.circular(nextGroup ? 6 : 19);
-    final bubble = Container(
-      padding: const EdgeInsets.fromLTRB(13,9,13,7),
-      constraints: const BoxConstraints(maxWidth: 440),
-      decoration: BoxDecoration(
-        color: mine ? colors.primary : colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.only(
-          topLeft: mine ? const Radius.circular(19) : partTop,
-          topRight: mine ? partTop : const Radius.circular(19),
-          bottomLeft: mine ? const Radius.circular(19) : partBottom,
-          bottomRight: mine ? partBottom : const Radius.circular(19),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final textColor = mine ? Colors.white : colors.onSurface;
+    final bubbleColor = mine ? const Color(0xFF087A66) :
+      (theme.brightness == Brightness.light ? const Color(0xFFE8EDF0) : const Color(0xFF30373C));
+    final partTop = Radius.circular(previousGroup ? 5 : 18);
+    final partBottom = Radius.circular(nextGroup ? 5 : 18);
+    final canReport = !mine && !loading && !sending;
+    final bubble = Semantics(
+      customSemanticsActions: canReport ? {const CustomSemanticsAction(label: 'Laporkan pesan'): () => reportMessage(row)} : null,
+      child: GestureDetector(
+        onLongPress: canReport ? () => reportMessage(row) : null,
+        onSecondaryTap: canReport ? () => reportMessage(row) : null,
+        child: Container(
+          key: ValueKey('inbox-bubble-${row['id']}'),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: BoxDecoration(
+            color: bubbleColor,
+            borderRadius: BorderRadius.only(
+              topLeft: mine ? const Radius.circular(18) : partTop,
+              topRight: mine ? partTop : const Radius.circular(18),
+              bottomLeft: mine ? const Radius.circular(18) : partBottom,
+              bottomRight: mine ? partBottom : const Radius.circular(18),
+            ),
+          ),
+          // Plain text only; no linkification, attachment, or read-status claims.
+          child: Text(row['body']?.toString() ?? '', style: TextStyle(color: textColor, fontSize: 14, height: 1.35)),
         ),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        // Plain text only; no linkification, media rendering, or status claims.
-        Text(row['body']?.toString() ?? '', style: TextStyle(color: textColor, fontSize: 15, height: 1.35)),
-        if (!nextGroup && time != null) Padding(padding: const EdgeInsets.only(top: 3),
-          child: Text(shortTime(time), style: TextStyle(fontSize: 10, height: 1.15,
-            color: mine ? colors.onPrimary.withValues(alpha: .86) : colors.onSurfaceVariant))),
-      ]),
     );
     return Column(children: [
       if (time != null && (olderTime == null || !sameDay(time, olderTime))) dateDivider(time),
-      Padding(padding: EdgeInsets.only(top: previousGroup ? 2 : 9, bottom: 2),
+      Padding(padding: EdgeInsets.only(top: previousGroup ? 2 : 8),
         child: LayoutBuilder(builder: (context, constraints) => Row(
           mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (!mine) SizedBox(width: 32, child: nextGroup ? null : chatAvatar(peer?.name ?? 'Alumni', radius: 14)),
+            if (!mine) SizedBox(width: 34, child: nextGroup ? null : Padding(
+              padding: EdgeInsets.only(bottom: time == null ? 0 : 17),
+              child: chatAvatar(peer!, radius: 15))),
             if (!mine) const SizedBox(width: 6),
             Flexible(child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: (constraints.maxWidth * .76).clamp(0.0,440.0).toDouble()),
-              child: bubble,
+              constraints: BoxConstraints(maxWidth: (constraints.maxWidth * .77).clamp(0.0,480.0).toDouble()),
+              child: Column(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  bubble,
+                  if (!nextGroup && time != null) Padding(
+                    padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+                    child: Text(shortTime(time), style: TextStyle(fontSize: 10, height: 1.2, color: colors.onSurfaceVariant))),
+                ]),
             )),
-            if (!mine) IconButton(tooltip: 'Laporkan pesan', onPressed: loading || sending ? null : () => reportMessage(row),
-              icon: Icon(Icons.outlined_flag, size: 16, color: colors.onSurfaceVariant)),
           ],
         ))),
     ]);
@@ -364,7 +429,8 @@ class _FamInboxPageState extends State<FamInboxPage> {
 
   Widget conversation() {
     final colors = Theme.of(context).colorScheme;
-    return ColoredBox(color: Color.alphaBlend(colors.primary.withValues(alpha: .025), colors.surface),
+    return ColoredBox(color: colors.surface,
+      child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
       child: Column(children: [
         Expanded(child: failed
           ? chatState(Icons.chat_bubble_outline, 'Percakapan tidak tersedia', 'Periksa koneksi dan izin akses.', retry: true)
@@ -374,11 +440,11 @@ class _FamInboxPageState extends State<FamInboxPage> {
               ]))
             : messages.isEmpty
               ? chatState(Icons.waving_hand_outlined, 'Mulai percakapan', 'Sapa alumni dengan ramah. Pesan hanya berupa teks.')
-              : ListView.builder(reverse: true, padding: const EdgeInsets.fromLTRB(12,8,12,12),
-                itemCount: messages.length + (more ? 1 : 0),
-                itemBuilder: (context,index) => index == messages.length
-                  ? Center(child: TextButton(onPressed: loading ? null : () => refresh(older:true), child: const Text('Muat pesan sebelumnya')))
-                  : messageRow(index))),
+              : ListView.builder(controller: chatScroll, padding: const EdgeInsets.fromLTRB(12,8,12,14),
+                itemCount: messages.length + 1,
+                itemBuilder: (context,index) => index == 0
+                  ? (more ? Center(child: TextButton(onPressed: loading ? null : () => refresh(older:true), child: const Text('Muat pesan sebelumnya'))) : conversationIntro())
+                  : messageRow(messages.length - index))),
         if (!failed)
           DecoratedBox(decoration: BoxDecoration(color: colors.surface,
             border: Border(top: BorderSide(color: colors.outlineVariant))),
@@ -387,19 +453,19 @@ class _FamInboxPageState extends State<FamInboxPage> {
                 Expanded(child: Semantics(label: 'Tulis pesan teks', child: TextField(key: const ValueKey('inbox-message-editor'), controller: editor,
                   enabled: !sending, maxLength: 2000, minLines: 1, maxLines: 4,
                   decoration: InputDecoration(hintText: 'Tulis pesan…', counterText: '',
-                    filled: true, fillColor: colors.surfaceContainerHighest,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 12),
+                    filled: true, fillColor: Theme.of(context).brightness == Brightness.light ? const Color(0xFFF0F2F4) : colors.surfaceContainerHighest,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide(color: colors.primary))),
                   onChanged: (_) => setState(() {})))),
                 const SizedBox(width: 8),
                 IconButton.filled(tooltip: 'Kirim pesan', onPressed: loading || sending || editor.text.trim().isEmpty ? null : sendMessage,
-                  style: IconButton.styleFrom(minimumSize: const Size(46,46)),
+                  style: IconButton.styleFrom(minimumSize: const Size(44,44), backgroundColor: const Color(0xFF087A66), foregroundColor: Colors.white),
                   icon: Icon(sending ? Icons.hourglass_top_rounded : Icons.send_rounded, size: 21)),
               ],
             )))),
-      ]));
+      ]))));
   }
 
   @override
@@ -413,7 +479,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
         toolbarHeight: peer == null ? null : 64 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0,3.0).toDouble(),
         leading: peer == null ? null : IconButton(tooltip: 'Daftar percakapan', onPressed: sending ? null : () => choose(null), icon: const Icon(Icons.arrow_back)),
         title: peer == null ? const Text('Inbox') : Row(children: [
-          chatAvatar(peer!.name), const SizedBox(width: 10),
+          chatAvatar(peer!, radius: 19), const SizedBox(width: 10),
           Expanded(child: Tooltip(message: peer!.name, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(peer!.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             Text('Pesan pribadi', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
