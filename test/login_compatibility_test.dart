@@ -36,6 +36,9 @@ void main() {
   var rejectComment = false;
   var loseCommentResponse = false;
   var modern = false;
+  var pinFixture = false;
+  String? fixturePinId;
+  final pinWrites = <String?>[];
   String? managementRoleOverride;
   var managementRoleFailures = 0;
   var showRegistrationFixture = false;
@@ -104,7 +107,11 @@ void main() {
             if (filter == 'eq.$authorId') return json(author);
             if (filter?.startsWith('in.') == true) return json([author]);
             if (modern && filter == null) return json([member, author]);
-            return json([member]);
+            return json([if (pinFixture) {...member, 'pinned_post_id': fixturePinId} else member]);
+          case '/rest/v1/rpc/fam_set_pinned_post':
+            fixturePinId = jsonDecode(request.body)['pid'] as String?;
+            pinWrites.add(fixturePinId);
+            return fixturePinId == null ? http.Response('null', 200, request: request, headers: {'content-type': 'application/json'}) : json(fixturePinId!);
           case '/rest/v1/posts':
             if (request.method == 'POST') {
               final row = {
@@ -132,6 +139,10 @@ void main() {
             final row = modern ? {...post, 'body': 'Postingan alumni di desktop'} : post;
             final idFilter = request.url.queryParameters['id'];
             final matching = [...newPhotoPosts, row].where((p) => 'eq.${p['id']}' == idFilter).firstOrNull;
+            if (pinFixture && request.url.queryParameters['author_id'] == 'eq.$userId') {
+              if (idFilter?.startsWith('eq.') == true) return json(matching ?? {});
+              return json(newPhotoPosts.where((p) => idFilter != "neq.${p['id']}").toList());
+            }
             if (modern && request.url.queryParameters['author_id'] != null) {
               return json(request.url.queryParameters['author_id'] == 'eq.$authorId' ? [row] : []);
             }
@@ -878,6 +889,69 @@ void main() {
     expectThreeColumns();
     expect(find.text('Ringkasan komunitas'), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('own post menu pins and unpins using scoped RPC', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    modern = true;
+    pinFixture = true;
+    const ownId = '30000000-0000-4000-8000-000000000009';
+    const secondId = '30000000-0000-4000-8000-000000000010';
+    newPhotoPosts.add({'id': ownId, 'author_id': userId, 'school_id': schoolId,
+      'body': 'Postingan pin uji', 'created_at': DateTime.now().toUtc().toIso8601String(),
+      'is_repost': false, 'photo_attached': false});
+    newPhotoPosts.add({'id': secondId, 'author_id': userId, 'school_id': schoolId,
+      'body': '[UMKM FAM] Dagangan pin uji', 'created_at': DateTime.now().toUtc().toIso8601String(),
+      'is_repost': false, 'photo_attached': false});
+    addTearDown(() {
+      modern = false; pinFixture = false; fixturePinId = null;
+      pinWrites.clear(); newPhotoPosts.clear();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
+    await tester.pumpAndSettle();
+    final own = find.byKey(const ValueKey(ownId));
+    await tester.scrollUntilVisible(own, 200);
+    final menu = find.descendant(of: own, matching: find.byTooltip('Opsi postingan'));
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sematkan ke profil'));
+    await tester.pumpAndSettle();
+    expect(pinWrites, [ownId]);
+    final second = find.byKey(const ValueKey(secondId));
+    await tester.scrollUntilVisible(second, 200);
+    final secondMenu = find.descendant(of: second, matching: find.byTooltip('Opsi postingan'));
+    await tester.ensureVisible(secondMenu);
+    await tester.tap(secondMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sematkan ke profil'));
+    await tester.pumpAndSettle();
+    expect(pinWrites, [ownId, secondId]);
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Disematkan'), 200);
+    expect(find.text('Disematkan'), findsOneWidget);
+    expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
+      uri.queryParameters['id'] == 'eq.$secondId'), isTrue);
+    expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
+      uri.queryParameters['id'] == 'neq.$secondId'), isTrue);
+    final profileMenu = find.byTooltip('Opsi sematkan postingan').first;
+    await tester.ensureVisible(profileMenu);
+    await tester.tap(profileMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lepas sematan'));
+    await tester.pumpAndSettle();
+    expect(pinWrites, [ownId, secondId, null]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

@@ -10,17 +10,22 @@ returns uuid language plpgsql security definer set search_path='' as $$
 declare caller uuid := auth.uid();
 begin
   if caller is null then raise exception 'Not authorized' using errcode='42501'; end if;
-  -- Serialize changes for this membership and verify current approval.
+  -- Verify approval before locking the post; deletion locks post then membership.
   perform 1 from public.memberships
-    where school_id=sid and user_id=caller and status='approved' for update;
+    where school_id=sid and user_id=caller and status='approved';
   if not found then raise exception 'Not authorized' using errcode='42501'; end if;
   if pid is not null then
+    if fam_private.effective_quota('database') >= 3 then
+      raise exception 'Community quota limited' using errcode='P0001';
+    end if;
     perform 1 from public.posts
       where id=pid and school_id=sid and author_id=caller and not is_repost
       for key share;
     if not found then raise exception 'Postingan tidak tersedia' using errcode='42501'; end if;
   end if;
-  update public.memberships set pinned_post_id=pid where school_id=sid and user_id=caller;
+  -- UPDATE serializes competing pins and rechecks approval under row lock.
+  update public.memberships set pinned_post_id=pid where school_id=sid and user_id=caller and status='approved';
+  if not found then raise exception 'Not authorized' using errcode='42501'; end if;
   return pid;
 end;
 $$;

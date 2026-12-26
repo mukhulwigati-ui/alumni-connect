@@ -368,8 +368,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                     ),
                   ),
                   const SizedBox(width: 5),
-                  if (!reply && !repost && target == viewer && canPinOwnPost({...row, 'author_id': target}))
-                    PopupMenuButton<String>(tooltip: 'Opsi sematkan postingan',
+                  if (!reply && !repost && row['is_repost'] != true && target == viewer && canPinOwnPost({...row, 'author_id': target}))
+                    PopupMenuButton<String>(tooltip: 'Opsi sematkan postingan', enabled: !busy,
                       onSelected: (_) => setPinnedPost(id),
                       itemBuilder: (_) => [PopupMenuItem(value: 'pin',
                         child: Text(ownPinnedPostId == id ? 'Lepas sematan' : 'Sematkan ke profil'))])
@@ -410,7 +410,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
       final fields = [
         'id,body,created_at',
-        if (!legacyBackend) 'photo_attached,original_post_id,original:original_post(id,body,photo_attached)',
+        if (!legacyBackend) 'is_repost,photo_attached,original_post_id,original:original_post(id,body,photo_attached)',
       ].join(',');
       var query = db.from('posts').select(fields).eq('school_id', sid).eq('author_id', target);
       if (!legacyBackend) {
@@ -432,7 +432,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       readPin: (id) async {
         if (!mounted || db.auth.currentUser?.id != viewer || school != sid ||
             !members.any((m) => m['school_id'] == sid && m['user_id'] == viewer && m['status'] == 'approved')) return null;
-        final row = await db.from('posts').select('id,body,created_at,photo_attached,original_post_id,original:original_post(id,body,photo_attached)')
+        final row = await db.from('posts').select('id,body,created_at,is_repost,photo_attached,original_post_id,original:original_post(id,body,photo_attached)')
           .eq('id', id).eq('school_id', sid).eq('author_id', target).eq('is_repost', false).maybeSingle();
         if (!mounted || db.auth.currentUser?.id != viewer || school != sid) return null;
         return row;
