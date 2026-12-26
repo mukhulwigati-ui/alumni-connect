@@ -1,0 +1,84 @@
+import 'package:alumni_connect/fam_emoji.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('emoji insertion preserves cursor, selection and complete graphemes', () {
+    const text = 'Halo alumni';
+    final value = insertFamEmoji(
+      const TextEditingValue(text: text, selection: TextSelection.collapsed(offset: 5)),
+      '😊', maxLength: 30,
+    )!;
+    expect(value.text, 'Halo 😊alumni');
+    expect(value.selection.baseOffset, 'Halo 😊'.length);
+    expect(value.composing, TextRange.empty);
+
+    final reversed = insertFamEmoji(
+      const TextEditingValue(text: text, selection: TextSelection(baseOffset: 11, extentOffset: 5)),
+      '❤️', maxLength: 30,
+    )!;
+    expect(reversed.text, 'Halo ❤️');
+    expect(reversed.selection.baseOffset, reversed.text.length);
+
+    const family = '👨‍👩‍👧‍👦';
+    final adjacent = insertFamEmoji(
+      const TextEditingValue(text: 'a${family}b', selection: TextSelection.collapsed(offset: 2)),
+      '👍', maxLength: 30,
+    )!;
+    expect(adjacent.text, 'a${family}👍b');
+    final selected = insertFamEmoji(
+      const TextEditingValue(text: 'a${family}b', selection: TextSelection(baseOffset: 2, extentOffset: 3)),
+      '👍', maxLength: 30,
+    )!;
+    expect(selected.text, 'a👍b');
+
+    expect(insertFamEmoji(const TextEditingValue(text: 'Halo'), '😊', maxLength: 10)?.text,
+      'Halo😊');
+  });
+
+  test('emoji insertion never truncates or exceeds existing limits', () {
+    const value = TextEditingValue(text: 'abcd', selection: TextSelection.collapsed(offset: 4));
+    expect(insertFamEmoji(value, '👍', maxLength: 4), isNull);
+    expect(insertFamEmoji(value, '❤️', maxLength: 5), isNull); // two code points
+    expect(insertFamEmoji(value, '👍', maxLength: 5, limitCodeUnits: true), isNull);
+    expect(insertFamEmoji(value, '👍', maxLength: 5)?.text, 'abcd👍');
+    expect(insertFamEmoji(
+      const TextEditingValue(text: 'abcd', selection: TextSelection(baseOffset: 2, extentOffset: 4)),
+      '❤️', maxLength: 4, limitCodeUnits: true)?.text, 'ab❤️');
+  });
+
+  testWidgets('emoji chooser cancels without changing text; disabled control cannot open', (tester) async {
+    final controller = TextEditingController(text: 'Draf');
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    var changes = 0;
+    Widget page(bool enabled) => MaterialApp(home: Scaffold(body: Column(children: [
+      TextField(controller: controller, focusNode: focus),
+      FamEmojiButton(controller: controller, focusNode: focus, maxLength: 4,
+        enabled: enabled, onChanged: () => changes++),
+    ])));
+    await tester.pumpWidget(page(true));
+    await tester.tap(find.byTooltip('Tambah emoji'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih emoji'), findsOneWidget);
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(controller.text, 'Draf');
+    expect(changes, 0);
+
+    await tester.tap(find.byTooltip('Tambah emoji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('😊'));
+    await tester.pumpAndSettle();
+    expect(controller.text, 'Draf');
+    expect(changes, 0);
+    expect(find.text('Maksimal 4 karakter. Kurangi teks terlebih dahulu.'), findsOneWidget);
+
+    await tester.pumpWidget(page(false));
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(find.byTooltip('Tambah emoji')).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+}
