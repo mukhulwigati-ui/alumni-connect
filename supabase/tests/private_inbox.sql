@@ -55,12 +55,14 @@ select pg_temp.ok(jsonb_array_length(public.fam_dm_read('7612b62c-9db4-46a8-8fb2
 select pg_temp.denied(format('select public.fam_dm_report(%L,%s,%L)','7612b62c-9db4-46a8-8fb2-77be080e25d1',:report_id,'Unrelated report'));
 select pg_temp.denied('select public.fam_dm_reports_pending(''10000000-0000-0000-0000-000000000002'')');
 select pg_temp.ok(jsonb_array_length(public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1'))=1,'single selected report');
+select pg_temp.ok((public.fam_management_summary('7612b62c-9db4-46a8-8fb2-77be080e25d1')->>'open_message_reports')::int=1,'exact dashboard count');
 select pg_temp.ok(public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1')->0->>'body'='Selected report content','only reported message disclosed');
 select pg_temp.ok(not ((public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1')->0) ? 'recipient_id'),'no reporter recipient id');
 select (public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1')->0->>'id')::bigint as queue_id \gset
 
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000001';
 select pg_temp.ok(jsonb_array_length(public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1'))=0,'conflicted moderator cannot see own target report');
+select pg_temp.ok((public.fam_management_summary('7612b62c-9db4-46a8-8fb2-77be080e25d1')->>'open_message_reports')::int=0,'exact count excludes participants');
 select pg_temp.invalid(format('select public.fam_dm_resolve_report(%L,%s)','7612b62c-9db4-46a8-8fb2-77be080e25d1',:queue_id));
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000003';
 select public.fam_dm_resolve_report('7612b62c-9db4-46a8-8fb2-77be080e25d1',:queue_id);

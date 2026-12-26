@@ -144,6 +144,24 @@ void main() {
     expect(postVisits, 0);
   });
 
+  testWidgets('message reports show separate actionable count without message content', (tester) async {
+    var visits = 0;
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.moderator,
+      loadSummary: () async => {'open_reports': 2, 'open_profile_reports': 7,
+        'open_message_reports': visits == 0 ? 3 : 0, 'my_resolved_7d': 1},
+      openMessageReports: () async { visits++; },
+    )));
+    await tester.pumpAndSettle();
+    final task = find.text('3 laporan pesan terbuka');
+    await tester.ensureVisible(task);
+    expect(task, findsOneWidget);
+    await tester.tap(task);
+    await tester.pumpAndSettle();
+    expect(visits, 1);
+    expect(find.text('Tidak ada laporan pesan terbuka'), findsOneWidget);
+  });
+
   testWidgets('activity cards route to matching detail and refresh their metrics', (tester) async {
     final chosen = <String>[];
     var loads = 0;

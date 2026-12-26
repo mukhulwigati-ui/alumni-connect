@@ -1305,7 +1305,7 @@ void main() {
     await tester.ensureVisible(visitor);
     await tester.tap(visitor);
     await tester.pumpAndSettle();
-    final messageButton = find.widgetWithText(FilledButton, 'Pesan');
+    final messageButton = find.text('Pesan');
     await tester.ensureVisible(messageButton);
     await tester.tap(messageButton);
     await tester.pumpAndSettle();

@@ -55,6 +55,7 @@ class FamManagementCenter extends StatefulWidget {
     this.openAdministration,
     this.openReports,
     this.openProfileReports,
+    this.openMessageReports,
     this.openRoles,
     this.openAudit,
     this.openDirectory,
@@ -65,7 +66,7 @@ class FamManagementCenter extends StatefulWidget {
 
   final FamManagementRole role;
   final Future<void> Function()? openAdministration, openReports, openRoles, openAudit;
-  final Future<void> Function()? openDirectory, openPosts, openResolvedReports, openProfileReports;
+  final Future<void> Function()? openDirectory, openPosts, openResolvedReports, openProfileReports, openMessageReports;
 
   final Future<Map<String,dynamic>> Function()? loadSummary;
   @override
@@ -121,6 +122,8 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
     final open = summary['open_reports'];
     final profileReports = summary['open_profile_reports'];
     final openProfileReports = widget.openProfileReports;
+    final messageReports = summary['open_message_reports'];
+    final openMessageReports = widget.openMessageReports;
     final description = isSuper
         ? 'Kelola kewenangan dan keamanan komunitas.'
         : isModerator ? 'Jaga diskusi alumni tetap aman dan nyaman.'
@@ -208,6 +211,14 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                         subtitle: 'Tinjau laporan akun alumni secara terpisah.',
                         urgent: profileReports > 0,
                         onTap: opening || openProfileReports == null ? null : () => openTask(openProfileReports),
+                      ),
+                    if (messageReports is num)
+                      _DashboardTask(
+                        icon: Icons.mail_outline,
+                        title: messageReports > 0 ? '$messageReports laporan pesan terbuka' : 'Tidak ada laporan pesan terbuka',
+                        subtitle: 'Tinjau pesan yang dilaporkan saja.',
+                        urgent: messageReports > 0,
+                        onTap: opening || openMessageReports == null ? null : () => openTask(openMessageReports),
                       ),
                     const SizedBox(height: 16),
                   ],

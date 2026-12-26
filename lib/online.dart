@@ -806,6 +806,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       openAdministration: canAdmin ? administration : null,
       openReports: reports,
       openProfileReports: () => reports(initialKind: 'profile'),
+      openMessageReports: () => reports(initialKind: 'message'),
       openDirectory: canAdmin ? () => detail(FamDashboardMetric.approved) : null,
       openPosts: canAdmin ? () => detail(FamDashboardMetric.posts) : null,
       openResolvedReports: () => detail(FamDashboardMetric.resolved),
