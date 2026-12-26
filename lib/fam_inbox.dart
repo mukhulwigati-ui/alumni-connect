@@ -384,7 +384,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
             border: Border(top: BorderSide(color: colors.outlineVariant))),
             child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(12,10,12,9), child: Row(
               crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(child: TextField(key: const ValueKey('inbox-message-editor'), controller: editor,
+                Expanded(child: Semantics(label: 'Tulis pesan teks', child: TextField(key: const ValueKey('inbox-message-editor'), controller: editor,
                   enabled: !sending, maxLength: 2000, minLines: 1, maxLines: 4,
                   decoration: InputDecoration(hintText: 'Tulis pesan…', counterText: '',
                     filled: true, fillColor: colors.surfaceContainerHighest,
@@ -392,7 +392,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide(color: colors.primary))),
-                  onChanged: (_) => setState(() {}))),
+                  onChanged: (_) => setState(() {})))),
                 const SizedBox(width: 8),
                 IconButton.filled(tooltip: 'Kirim pesan', onPressed: loading || sending || editor.text.trim().isEmpty ? null : sendMessage,
                   style: IconButton.styleFrom(minimumSize: const Size(46,46)),
@@ -411,6 +411,7 @@ class _FamInboxPageState extends State<FamInboxPage> {
     );
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: peer == null ? null : 64 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0,3.0).toDouble(),
         leading: peer == null ? null : IconButton(tooltip: 'Daftar percakapan', onPressed: sending ? null : () => choose(null), icon: const Icon(Icons.arrow_back)),
         title: peer == null ? const Text('Inbox') : Row(children: [
           chatAvatar(peer!.name), const SizedBox(width: 10),

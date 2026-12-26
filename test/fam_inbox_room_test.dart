@@ -63,4 +63,27 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('narrow room remains accessible with 200 percent text scaling', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+      child: child!,
+    ), home: FamInboxPage(
+      viewer:'me',isCurrent:()=>true,initialPeer: const FamInboxPeer('peer','Nama Alumni Sangat Panjang'),
+      readThreads: (_) async => [], readMessages: (_,__) async => [],
+      send: (_,__) async => true, markRead: (_,__) async {}, report: (_,__) async {},
+      block: (_) async {}, startConversation: () {}, onUnreadChanged: () {},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Nama Alumni Sangat Panjang'), findsOneWidget);
+    expect(find.byTooltip('Opsi percakapan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-message-editor')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }
