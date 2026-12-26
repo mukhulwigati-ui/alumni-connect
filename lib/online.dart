@@ -1212,7 +1212,19 @@ class _OnlineHomeState extends State<OnlineHome> {
   bool notificationLoading = false;
   bool notificationError = false;
   int get unread => inboxUnread + (notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications, if (isAdmin) ...registrationNotifications].where((n) => n['read_at'] == null).length : 0);
-  Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
+  Widget notificationIcon({IconData icon = Icons.notifications_outlined}) => Badge(
+    isLabelVisible: unread > 0,
+    backgroundColor: colors.primary, textColor: colors.onPrimary,
+    label: Text(unread > 99 ? '99+' : '$unread'),
+    child: Icon(icon),
+  );
+
+  Widget inboxNavigationIcon(IconData icon) => Badge(
+    isLabelVisible: inboxUnread > 0,
+    backgroundColor: colors.primary, textColor: colors.onPrimary,
+    label: Text(inboxUnread > 99 ? '99+' : '$inboxUnread'),
+    child: Icon(icon),
+  );
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
@@ -4526,36 +4538,47 @@ update(() { sending = true; error = null; });
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
         backgroundColor: colors.surface,
-        bottomNavigationBar: approved && !desktop ? NavigationBar(
-          selectedIndex: tab >= 5 ? 1 : tab == 4 && !legacyBackend ? savedOriginTab : tab,
-          onDestinationSelected: (value) {
-            if (value == 4 && !legacyBackend) {
-              // Inbox is a community route; Back returns to the originating tab.
-              unawaited(openInbox());
-            } else {
-              selectTab(value);
-            }
-          },
-          destinations: [
-            NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: colors.primary), label: 'Beranda'),
-            const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'),
-            const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'),
-            NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'),
-            if (legacyBackend)
-              const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')
-            else
-              NavigationDestination(
-                key: const ValueKey('mobile-inbox-destination'),
-                icon: Badge(
-                  isLabelVisible: inboxUnread > 0,
-                  backgroundColor: colors.primary, textColor: colors.onPrimary,
-                  label: Text(inboxUnread > 99 ? '99+' : '$inboxUnread'),
-                  child: const Icon(Icons.chat_bubble_outline),
-                ),
-                label: 'Inbox',
+        bottomNavigationBar: approved && !desktop ? DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: colors.outlineVariant, width: .8))),
+          child: NavigationBar(
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            selectedIndex: tab >= 5 ? 1 : tab == 4 && !legacyBackend ? savedOriginTab : tab,
+            onDestinationSelected: (value) {
+              if (value == 4 && !legacyBackend) {
+                // Inbox is a community route; Back returns to the originating tab.
+                unawaited(openInbox());
+              } else {
+                selectTab(value);
+              }
+            },
+            destinations: [
+              const NavigationDestination(
+                icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Beranda',
               ),
-          ],
-        ) : null,
+              const NavigationDestination(
+                icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups_rounded), label: 'Alumni',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.account_circle_outlined), selectedIcon: Icon(Icons.account_circle_rounded), label: 'Profil',
+              ),
+              NavigationDestination(
+                icon: notificationIcon(icon: Icons.notifications_none_rounded),
+                selectedIcon: notificationIcon(icon: Icons.notifications_rounded), label: 'Notifikasi',
+              ),
+              if (legacyBackend)
+                const NavigationDestination(
+                  icon: Icon(Icons.bookmark_border_rounded), selectedIcon: Icon(Icons.bookmark_rounded), label: 'Simpan',
+                )
+              else
+                NavigationDestination(
+                  key: const ValueKey('mobile-inbox-destination'),
+                  icon: inboxNavigationIcon(Icons.chat_bubble_outline_rounded),
+                  selectedIcon: inboxNavigationIcon(Icons.chat_bubble_rounded),
+                  label: 'Inbox',
+                ),
+            ],
+          )) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(36), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
           if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
