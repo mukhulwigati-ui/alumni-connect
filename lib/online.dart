@@ -405,6 +405,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         unawaited(quietly('inbox-block-refresh', load));
       },
       startConversation: () { if (current()) returnToCommunityTab(1); },
+      managePreferences: () async { if (current()) await openMemberPreferences(); },
       onUnreadChanged: () { if (current()) unawaited(refreshInboxUnread()); },
     ));
     if (current()) await refreshInboxUnread();
