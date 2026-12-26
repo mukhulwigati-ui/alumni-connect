@@ -73,7 +73,7 @@ void main() {
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
     final email = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Email');
     await tester.enterText(email, 'still-here@example.invalid');
-    await tester.tap(find.byTooltip('Nanti saja'));
+    await tester.tap(find.text('Nanti saja'));
     await tester.pumpAndSettle();
     expect(find.text('Pembaruan tersedia'), findsNothing);
     expect(find.text('still-here@example.invalid'), findsOneWidget);

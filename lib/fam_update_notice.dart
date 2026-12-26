@@ -28,6 +28,7 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
   int? _dismissed;
   DateTime? _lastCheck;
   Timer? _timer;
+  VoidCallback? _cancelOperation;
 
   bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -74,6 +75,31 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     }
   }
 
+  // Unlike Future.timeout, this deadline can be cancelled when the widget
+  // unmounts. A delayed native reply cannot update a disposed notice.
+  Future<T?> _boundedCall<T>(String method, [Object? arguments]) {
+    final done = Completer<T?>();
+    Timer? deadline;
+    void finish(T? value) {
+      if (done.isCompleted) return;
+      deadline?.cancel();
+      _cancelOperation = null;
+      done.complete(value);
+    }
+
+    _cancelOperation = () => finish(null);
+    deadline = Timer(_timeout, () => finish(null));
+    try {
+      _channel.invokeMethod<T>(method, arguments).then(
+        finish,
+        onError: (Object _, StackTrace __) => finish(null),
+      );
+    } catch (_) {
+      finish(null);
+    }
+    return done.future;
+  }
+
   Future<void> _check() async {
     if (!mounted || !_active || _checking || _opening) return;
     _checking = true;
@@ -82,7 +108,7 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     if (_available != null) setState(() => _available = null);
     int? version;
     try {
-      version = await _channel.invokeMethod<int>('availableVersion').timeout(_timeout);
+      version = await _boundedCall<int>('availableVersion');
     } catch (_) {
       // Missing Play services, no Play-installed app, offline, or a platform
       // error are ordinary situations. Do not show a speculative update.
@@ -110,9 +136,7 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     try {
       // Native code checks the same version with Play again before opening
       // only the official Play Store listing. No browser or APK fallback.
-      opened = await _channel.invokeMethod<bool>('openUpdate', version)
-              .timeout(_timeout) ??
-          false;
+      opened = await _boundedCall<bool>('openUpdate', version) ?? false;
     } catch (_) {
       // A changed/unavailable Play account or service must never block the app.
     }
@@ -139,6 +163,7 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
   @override
   void dispose() {
     _timer?.cancel();
+    _cancelOperation?.call();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -184,18 +209,23 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Nanti saja',
-                        onPressed: _opening ? null : _dismiss,
-                        icon: Icon(Icons.close, color: colors.onSecondaryContainer),
-                      ),
                     ],
                   ),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: FilledButton.tonal(
-                      onPressed: _opening ? null : _openPlay,
-                      child: const Text('Perbarui di Google Play'),
+                    child: Wrap(
+                      spacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: _opening ? null : _dismiss,
+                          child: Text('Nanti saja', style: TextStyle(color: colors.onSecondaryContainer)),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: _opening ? null : _openPlay,
+                          child: const Text('Perbarui di Google Play'),
+                        ),
+                      ],
                     ),
                   ),
                 ],

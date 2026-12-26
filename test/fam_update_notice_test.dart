@@ -59,7 +59,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await mount(tester);
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
-    await tester.tap(find.byTooltip('Nanti saja'));
+    await tester.tap(find.text('Nanti saja'));
     await tester.pumpAndSettle();
     expect(find.text('Pembaruan tersedia'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -116,18 +116,21 @@ void main() {
 
   testWidgets('unsupported platforms never call Play or show an update', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final messenger = tester.binding.defaultBinaryMessenger;
-    var calls = 0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls++;
-      return 5015;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    await mount(tester);
-    expect(calls, 0);
-    expect(find.text('Pembaruan tersedia'), findsNothing);
-    await dispose(tester);
+    try {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls++;
+        return 5015;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await mount(tester);
+      expect(calls, 0);
+      expect(find.text('Pembaruan tersedia'), findsNothing);
+      await dispose(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('Play recheck rejecting update tap hides notice and no fallback', (tester) async {
