@@ -3692,18 +3692,26 @@ update(() { sending = true; error = null; });
                   queryParameters: targetPost == null ? null : {'post': targetPost})
               : Uri.parse(famAuthCallback);
           final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: redirect.toString());
-          if (result.session != null) { await load(); }
+          if (result.session != null) {
+            passwordAlreadyCreatedFor = result.session!.user.id;
+            await load();
+          }
           else if (mounted) {
             setState(() => message = kIsWeb
                 ? 'Periksa email untuk konfirmasi, lalu masuk kembali.'
                 : 'Buka email konfirmasi di perangkat ini untuk menyelesaikan pendaftaran di aplikasi.');
           }
         } else {
+          final linkedContent = pendingLinkedPost != null || pendingStatusId != null;
           await db.auth.signInWithPassword(email: email.text.trim(), password: password.text);
-          if (mounted && famAndroidBrowser && Uri.base.queryParameters['app'] != 'web') {
+          final uid = db.auth.currentUser?.id;
+          await load();
+          // Allow the web session to persist before browser fallback can reload
+          // the page; keep explicit post/status navigation in the active web tab.
+          if (mounted && uid != null && db.auth.currentUser?.id == uid &&
+              !linkedContent && famAndroidBrowser && Uri.base.queryParameters['app'] != 'web') {
             openInstalledFamApp();
           }
-          await load();
         }
       });
     }
@@ -3739,6 +3747,8 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
+      if (famAndroidBrowser) TextButton.icon(onPressed: busy ? null : openInstalledFamApp,
+        icon: const Icon(Icons.open_in_new), label: const Text('Buka aplikasi FAMEDIA')),
       TextButton(onPressed: busy ? null : () async {
         if (!kIsWeb) {
           final address = email.text.trim();
