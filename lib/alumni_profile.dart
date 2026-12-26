@@ -384,6 +384,7 @@ class AlumniProfilePage extends StatefulWidget {
     this.activity,
     this.banner,
     this.onReport,
+    this.onMessage,
   });
 
   final Future<Map<String, dynamic>?> Function() readProfile;
@@ -391,6 +392,7 @@ class AlumniProfilePage extends StatefulWidget {
   final Widget Function(Map<String, dynamic> profile)? activity;
   final Widget? banner;
   final Future<void> Function(Map<String, dynamic> profile)? onReport;
+  final Future<void> Function(Map<String, dynamic> profile)? onMessage;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -439,17 +441,21 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                             banner: widget.banner,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
                           ),
-                          if (widget.onReport != null)
+                          if (widget.onReport != null || widget.onMessage != null)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: OutlinedButton.icon(
+                              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                                if (widget.onMessage != null) FilledButton.icon(
+                                  onPressed: () => widget.onMessage!(row),
+                                  icon: const Icon(Icons.mail_outline, size: 18),
+                                  label: const Text('Pesan'),
+                                ),
+                                if (widget.onReport != null) OutlinedButton.icon(
                                   onPressed: () => widget.onReport!(row),
                                   icon: const Icon(Icons.outlined_flag, size: 18),
                                   label: const Text('Laporkan profil'),
                                 ),
-                              ),
+                              ]),
                             ),
                           if (widget.activity != null) widget.activity!(row),
                         ],

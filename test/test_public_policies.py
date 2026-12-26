@@ -58,6 +58,15 @@ class PublicPoliciesTest(unittest.TestCase):
         self.assertIn("profil alumni untuk membuat laporan", self.page("ketentuan"))
         self.assertIn("famTermsVersion = '2026-12-26'", (ROOT / "lib/fam_social.dart").read_text())
 
+    def test_inbox_privacy(self):
+        privacy = self.page("privasi")
+        self.assertIn("Pesan dalam aplikasi:", privacy)
+        self.assertIn("pengirim dan penerima", privacy)
+        self.assertIn("tidak dapat membuka percakapan pribadi", privacy)
+        self.assertIn("tidak ditampilkan dalam notifikasi perangkat", privacy)
+        self.assertIn("Pesan pribadi Inbox", self.page("hapus-akun"))
+        self.assertIn("Inbox hanya untuk pesan teks", self.page("ketentuan"))
+
     def test_app_and_deployment_links(self):
         app = (ROOT / "lib/online.dart").read_text()
         workflow = (ROOT / ".github/workflows/web-preview.yml").read_text()

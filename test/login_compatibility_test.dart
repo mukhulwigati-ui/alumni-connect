@@ -36,6 +36,10 @@ void main() {
   var rejectComment = false;
   var termsAccepted = true;
   final profileReportWrites = <Map<String,dynamic>>[];
+  final dmMessages = <Map<String,dynamic>>[];
+  final dmReports = <Map<String,dynamic>>[];
+  final dmSends = <Map<String,dynamic>>[];
+  var dmUnread = 0;
   var loseCommentResponse = false;
   var modern = false;
   var pinFixture = false;
@@ -125,6 +129,37 @@ void main() {
             profileReportWrites.add(jsonDecode(request.body) as Map<String,dynamic>);
             return http.Response('', 204, request: request);
           case '/rest/v1/rpc/fam_pending_profile_reports':
+            return json([]);
+          case '/rest/v1/rpc/fam_dm_unread':
+            expect(jsonDecode(request.body)['sid'], schoolId);
+            return json(dmUnread);
+          case '/rest/v1/rpc/fam_dm_threads':
+            expect(jsonDecode(request.body)['sid'], schoolId);
+            return json(dmMessages.isEmpty ? [] : [{
+              'peer': authorId, 'display_name': 'Alumni penulis uji',
+              'latest_at': now.toIso8601String(), 'unread': dmUnread,
+            }]);
+          case '/rest/v1/rpc/fam_dm_read':
+            expect(jsonDecode(request.body)['sid'], schoolId);
+            expect(jsonDecode(request.body)['peer'], authorId);
+            return json(dmMessages);
+          case '/rest/v1/rpc/fam_dm_send':
+            final data = jsonDecode(request.body) as Map<String,dynamic>;
+            expect(termsAccepted, isTrue);
+            expect(data.keys.toSet(), {'sid','peer','message_text'});
+            dmSends.add(data);
+            final id = 100 + dmSends.length;
+            dmMessages.insert(0, {'id': id, 'sender_id': userId, 'body': data['message_text'], 'created_at': now.toIso8601String()});
+            return json(id);
+          case '/rest/v1/rpc/fam_dm_mark_read':
+            expect(jsonDecode(request.body)['peer'], authorId);
+            expect(jsonDecode(request.body)['through_id'], 99);
+            dmUnread = 0;
+            return http.Response('', 204, request: request);
+          case '/rest/v1/rpc/fam_dm_report':
+            dmReports.add(jsonDecode(request.body) as Map<String,dynamic>);
+            return http.Response('', 204, request: request);
+          case '/rest/v1/rpc/fam_dm_reports_pending':
             return json([]);
           case '/rest/v1/rpc/fam_set_pinned_post':
             fixturePinId = jsonDecode(request.body)['pid'] as String?;
@@ -1239,6 +1274,82 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Kirim'));
     await tester.pumpAndSettle();
     expect(profileReportWrites.single, {'sid': schoolId, 'target': authorId, 'why': 'Alasan laporan sintetis'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('private text inbox sends after terms, reads, reports and clears on logout', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    termsAccepted = false;
+    dmMessages
+      ..clear()
+      ..add({'id': 99, 'sender_id': authorId, 'body': 'Pesan pribadi sintetis', 'created_at':'2026-12-26T12:00:00Z'});
+    dmUnread = 1;
+    dmSends.clear();
+    dmReports.clear();
+    addTearDown(() {
+      visibility.updateInterval = interval; modern = false; termsAccepted = true;
+      dmMessages.clear(); dmSends.clear(); dmReports.clear(); dmUnread = 0;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 820);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    final visitor = find.text('Alumni penulis uji').first;
+    await tester.ensureVisible(visitor);
+    await tester.tap(visitor);
+    await tester.pumpAndSettle();
+    final messageButton = find.text('Pesan');
+    await tester.ensureVisible(messageButton);
+    await tester.tap(messageButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Pesan pribadi sintetis'), findsOneWidget);
+    expect(dmUnread, 0);
+    expect(find.byIcon(Icons.attach_file), findsNothing);
+    expect(find.byIcon(Icons.photo_camera), findsNothing);
+    final editor = find.byKey(const ValueKey('inbox-message-editor'));
+    await tester.enterText(editor, 'Assalamualaikum alumni');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Kirim pesan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
+    expect(dmSends, isEmpty);
+    await tester.tap(find.text('Saya setuju'));
+    await tester.pumpAndSettle();
+    expect(dmSends.single, {'sid': schoolId, 'peer': authorId, 'message_text': 'Assalamualaikum alumni'});
+    expect(find.text('Assalamualaikum alumni'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Laporkan pesan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Alasan laporan'), 'Alasan sintetis');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kirim laporan'));
+    await tester.pumpAndSettle();
+    expect(dmReports.single, {'sid': schoolId, 'mid':99, 'why':'Alasan sintetis'});
+
+    tester.view.physicalSize = const Size(1280,900);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('community-desktop-nav')), findsOneWidget);
+    expect(find.text('Pesan pribadi sintetis'), findsOneWidget);
+    await tester.tap(find.byTooltip('Daftar percakapan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pesan pribadi sintetis'), findsNothing);
+    final central = find.byKey(const ValueKey('community-desktop-content'));
+    await tester.tap(find.descendant(of: central, matching: find.text('Alumni penulis uji')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pesan pribadi sintetis'), findsOneWidget);
+    await tester.runAsync(() => db.auth.signOut(scope: SignOutScope.local).timeout(const Duration(seconds: 10)));
+    await tester.pumpAndSettle();
+    expect(find.text('Pesan pribadi sintetis'), findsNothing);
+    expect(find.text('Assalamualaikum alumni'), findsNothing);
+    expect(find.byKey(const ValueKey('inbox-message-editor')), findsNothing);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
