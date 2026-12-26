@@ -1,0 +1,31 @@
+name: FAM alumni invitation runner
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Read-only preflight, or one new batch if controller explicitly enabled
+        type: choice
+        options:
+          - preflight
+          - dispatch
+        default: preflight
+permissions:
+  contents: read
+concurrency:
+  group: fam-production-alumni-invite
+  cancel-in-progress: false
+jobs:
+  invite:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run reviewed main invitation workflow
+        env:
+          FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
+          FAM_INVITE_ACTION: ${{ inputs.action }}
+        run: python3 tool/fam_alumni_invite_runner.py "$FAM_INVITE_ACTION"

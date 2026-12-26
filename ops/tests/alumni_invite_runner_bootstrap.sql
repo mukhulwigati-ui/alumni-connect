@@ -1,0 +1,11 @@
+create role anon; create role authenticated; create role service_role;
+create schema fam_private; create schema auth; create schema vault; create schema cron;
+create table cron.job(command text);
+create table auth.users(id uuid default gen_random_uuid(),email text);
+create table vault.secrets(name text,decrypted_secret text);
+create view vault.decrypted_secrets as select * from vault.secrets;
+insert into vault.secrets values ('fam_alumni_invite_job_token',repeat('a',64)),('fam_alumni_invite_gateway_jwt','abc.def.ghi');
+create table fam_private.alumni_invite_control(singleton boolean primary key,mode text not null,pilot_source_row integer,enabled_at timestamptz,updated_at timestamptz);
+insert into fam_private.alumni_invite_control values(true,'disabled',null,null,now());
+create table public.fam_alumni_import_20261222(source_row integer primary key,email text,state text,auth_user_id uuid,invite_sent_at timestamptz,invite_attempt_count integer default 0,invite_last_error text,invite_attempted_at timestamptz,invite_batch_id uuid);
+create function fam_private.dispatch_alumni_invites() returns integer language sql as 'select 99';
