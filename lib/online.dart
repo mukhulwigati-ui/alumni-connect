@@ -282,7 +282,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     try {
       final params = {'sid': sid, 'version_id': famTermsVersion, 'accept_now': false};
       final accepted = await db.rpc('fam_terms_receipt', params: params);
-      if (!current()) return false;
+      if (!mounted || !current()) return false;
       if (accepted != true) {
         final ctx = dialogContext ?? context;
         if (!ctx.mounted || !await askFamTerms(ctx, () => openPolicyPage('/ketentuan/'))) return false;
@@ -293,7 +293,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       termsAcceptedScope = scope;
       return current();
     } catch (_) {
-      if (current()) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted && current()) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Persetujuan belum dapat disimpan. Coba lagi sebelum berbagi.')));
       return false;
     } finally {

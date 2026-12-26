@@ -54,6 +54,9 @@ class PublicPoliciesTest(unittest.TestCase):
         self.assertIn("Supabase", self.page("privasi"))
         self.assertIn('id="keselamatan-anak"', self.page("ketentuan"))
         self.assertIn("CSAE", self.page("ketentuan"))
+        self.assertIn("26 Desember 2026", self.page("ketentuan"))
+        self.assertIn("profil alumni untuk membuat laporan", self.page("ketentuan"))
+        self.assertIn("famTermsVersion = '2026-12-26'", (ROOT / "lib/fam_social.dart").read_text())
 
     def test_app_and_deployment_links(self):
         app = (ROOT / "lib/online.dart").read_text()

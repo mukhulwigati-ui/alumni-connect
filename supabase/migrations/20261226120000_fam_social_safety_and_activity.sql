@@ -19,7 +19,7 @@ begin
     raise exception 'Forbidden' using errcode='42501';
   end if;
   -- A stale or fabricated version cannot satisfy the requirement.
-  if version_id is distinct from '2026-12-22' or accept_now is null then
+  if version_id is distinct from '2026-12-26' or accept_now is null then
     raise exception 'Unknown terms version' using errcode='22023';
   end if;
   if accept_now then
@@ -90,7 +90,7 @@ begin
   return query select r.id,r.target_id,r.reason,m.display_name
   from fam_private.profile_reports r join public.memberships m
     on m.school_id=r.school_id and m.user_id=r.target_id
-  where r.school_id=sid and r.resolved_at is null order by r.created_at,r.id limit 30;
+  where r.school_id=sid and r.target_id<>auth.uid() and r.resolved_at is null order by r.created_at,r.id limit 30;
 end;
 $$;
 
@@ -101,7 +101,7 @@ begin
     raise exception 'Forbidden' using errcode='42501';
   end if;
   update fam_private.profile_reports r set resolved_at=now(),resolved_by=auth.uid()
-    where r.school_id=sid and r.id=rid and r.resolved_at is null;
+    where r.school_id=sid and r.id=rid and r.target_id<>auth.uid() and r.resolved_at is null;
   if not found then raise exception 'Report unavailable' using errcode='22023'; end if;
 end;
 $$;

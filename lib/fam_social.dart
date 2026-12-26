@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const famTermsVersion = '2026-12-22';
+const famTermsVersion = '2026-12-26';
 
 /// Explicit opt-in, never inferred from login. The caller verifies the current
 /// account and community again before saving the receipt and performing a write.
@@ -22,7 +22,7 @@ Future<bool> askFamTerms(BuildContext context, VoidCallback openTerms) async {
           const Text('Hormati privasi dan hak cipta. Konten penipuan, pelecehan, ancaman, kebencian, eksploitasi seksual, dan perundungan tidak diperbolehkan. Gunakan laporan atau blokir jika diperlukan.'),
           TextButton.icon(onPressed: openTerms, icon: const Icon(Icons.description_outlined),
             label: const Text('Baca Ketentuan Layanan lengkap')),
-          const Text('Versi 22 Desember 2026'),
+          const Text('Versi 26 Desember 2026'),
         ],
       ),
       actions: [

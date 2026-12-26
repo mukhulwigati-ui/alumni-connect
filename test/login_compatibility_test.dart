@@ -114,7 +114,7 @@ void main() {
           case '/rest/v1/rpc/fam_terms_receipt':
             final values = jsonDecode(request.body) as Map<String,dynamic>;
             expect(values['sid'], schoolId);
-            expect(values['version_id'], '2026-12-22');
+            expect(values['version_id'], '2026-12-26');
             if (values['accept_now'] == true) termsAccepted = true;
             return json(termsAccepted);
           case '/rest/v1/rpc/fam_profile_activity_counts':
