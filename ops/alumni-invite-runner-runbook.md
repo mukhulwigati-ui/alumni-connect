@@ -26,10 +26,14 @@ After verified pilot, enable bulk only with explicit approval. Manual runs
 claim max 4, max 24/hour, max 280 rolling 24h and 280 WIB calendar day.
 Actual provider quota includes other authentication mail; reserve 20 credits
 where possible and pause earlier if necessary. Check hard-bounce/blocked/
-opt-out intersection privately. A later reviewed PR can add the schedule
-(e.g. every 10 minutes) and explicitly extend the runner event guard; this
-PR has no automatic schedule. GitHub schedules are not exact; missing or
-delayed ticks are acceptable, never catch up beyond limits. Ordinary Auth
+opt-out intersection privately. The reviewed ten-minute GitHub schedule is enabled only when the controller
+mode is bulk; scheduled calls cannot claim pilot rows, and a second bulk-mode
+check occurs before credential preparation. Manual preflight is still the
+default; manual dispatch is used for a single pilot. Keep controller disabled
+until the pilot and provider allowance are verified. GitHub schedules are not
+exact; missing or delayed ticks are acceptable, never catch up beyond limits.
+Disabling prevents further claims; one already-authorized in-flight bulk
+batch may finish. Do not set pilot mode while a bulk batch is in flight. Ordinary Auth
 remains unaffected. The phase-two pre-send check excludes any Auth identity
 already observed; the separate GoTrue call cannot be atomic with concurrent
 unconfirmed sign-up. The official API rejects confirmed existing accounts.
