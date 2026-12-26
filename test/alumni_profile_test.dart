@@ -72,6 +72,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('profile activity opens the correct discussion for posts, replies and media', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <(String, String?)>[];
+    await tester.pumpWidget(MaterialApp(home: AlumniProfilePage(
+      readProfile: () async => {'display_name': 'Alumni uji'},
+      avatarBuilder: (_) => const CircleAvatar(radius: 48),
+      activity: (_) => AlumniProfileActivity(
+        tabs: ProfileActivityTab.values,
+        readPage: (tab, offset) async => [
+          {'id': tab.name, if (tab == ProfileActivityTab.replies) 'post_id': 'original-post'},
+        ],
+        buildItem: (tab, row) => ProfileDiscussionAction(
+          activity: tab,
+          row: row,
+          openDiscussion: (postId, commentId) async { opened.add((postId, commentId)); },
+        ),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    for (final tab in ProfileActivityTab.values) {
+      await tester.tap(find.widgetWithText(Tab, tab.label));
+      await tester.pumpAndSettle();
+      final button = find.text(tab == ProfileActivityTab.replies
+          ? 'Lihat percakapan' : 'Lihat & tulis komentar');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    expect(opened, [('posts', null), ('original-post', 'replies'), ('reposts', null), ('media', null)]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('discussion action cannot open an invalid or disabled target', (tester) async {
+    var calls = 0;
+    for (final (enabled, row) in [
+      (false, <String, dynamic>{'id': 'post'}),
+      (true, <String, dynamic>{}),
+    ]) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProfileDiscussionAction(
+        activity: ProfileActivityTab.posts,
+        row: row,
+        enabled: enabled,
+        openDiscussion: (_, _) async { calls++; },
+      ))));
+      expect(tester.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
+      await tester.tap(find.text('Lihat & tulis komentar'));
+    }
+    expect(calls, 0);
+  });
+
   testWidgets('profile banner waits without flashing the old or default artwork', (tester) async {
     final pending = Completer<Uint8List?>();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: AlumniProfileHeader(

@@ -290,7 +290,24 @@ class AlumniProfileHeader extends StatelessWidget {
                     child: Text(email!, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
                   ),
                   const SizedBox(height: 12),
-                  AlumniProfileDetails(profile: profile),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerLow,
+                      border: Border.all(color: colors.outlineVariant),
+                      borderRadius: FamUi.panelRadius,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Tentang alumni', style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        AlumniProfileDetails(profile: profile),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -457,6 +474,26 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          child: Row(children: [
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Aktivitas alumni', style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800)),
+                Text('Jelajahi postingan dan percakapan',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+            )),
+            IconButton(
+              tooltip: 'Muat ulang aktivitas',
+              onPressed: loading ? null : () => load(selected),
+              icon: const Icon(Icons.refresh_outlined),
+            ),
+          ]),
+        ),
         DefaultTabController(
           length: widget.tabs.length,
           child: TabBar(
@@ -487,6 +524,45 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
       ],
     ),
   );
+}
+
+/// Opens the same school-scoped post detail used by the community feed.
+class ProfileDiscussionAction extends StatelessWidget {
+  const ProfileDiscussionAction({
+    super.key,
+    required this.activity,
+    required this.row,
+    required this.openDiscussion,
+    this.enabled = true,
+  });
+
+  final ProfileActivityTab activity;
+  final Map<String, dynamic> row;
+  final Future<void> Function(String postId, String? commentId) openDiscussion;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final reply = activity == ProfileActivityTab.replies;
+    final postId = row[reply ? 'post_id' : 'id'];
+    final commentId = reply ? row['id'] : null;
+    final String? targetPost = postId is String && postId.isNotEmpty ? postId : null;
+    final String? targetComment = commentId is String && commentId.isNotEmpty ? commentId : null;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: enabled && targetPost != null && (!reply || targetComment != null)
+            ? () async => openDiscussion(targetPost, targetComment)
+            : null,
+        icon: const Icon(Icons.chat_bubble_outline, size: 19),
+        label: Text(reply ? 'Lihat percakapan' : 'Lihat & tulis komentar'),
+      ),
+    );
+  }
 }
 
 /// Profile activity is a paged column, so its children may be built below

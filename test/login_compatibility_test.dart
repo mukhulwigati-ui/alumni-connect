@@ -331,12 +331,34 @@ void main() {
     expect(requests.any((uri) => uri.path == '/rest/v1/posts' &&
         uri.queryParameters['author_id'] == 'eq.$authorId' &&
         uri.queryParameters['school_id'] == 'eq.$schoolId'), isTrue);
-    await tester.tap(find.widgetWithText(Tab, 'Balasan'));
+    final discussion = find.text('Lihat & tulis komentar');
+    await tester.ensureVisible(discussion);
+    await tester.tap(discussion);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(find.text('Komentar pada notifikasi', findRichText: true), findsOneWidget);
+    final reply = find.byTooltip('Balas komentar');
+    expect(find.text('Balas'), findsOneWidget);
+    await tester.ensureVisible(reply);
+    await tester.tap(reply);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('reply-composer-input')), 'Balasan dari profil');
+    await tester.tap(find.byKey(const ValueKey('reply-composer-submit')));
+    await tester.pumpAndSettle();
+    expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil'), isTrue);
+    expect(find.text('Balasan dari profil', findRichText: true), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    await tester.pumpAndSettle();
+    final repliesTab = find.widgetWithText(Tab, 'Balasan');
+    await tester.ensureVisible(repliesTab);
+    await tester.tap(repliesTab);
     await tester.pumpAndSettle();
     expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
         uri.queryParameters['author_id'] == 'eq.$authorId' &&
         uri.queryParameters['posts.school_id'] == 'eq.$schoolId'), isTrue);
-    await tester.tap(find.text('Komentar pada notifikasi'));
+    final conversation = find.text('Lihat percakapan').first;
+    await tester.ensureVisible(conversation);
+    await tester.tap(conversation);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
