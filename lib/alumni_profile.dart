@@ -3,6 +3,7 @@ import 'post_photo.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -58,40 +59,81 @@ class AlumniProfileDetails extends StatelessWidget {
     final city = profile['city']?.toString().trim() ?? '';
     final profession = profile['profession']?.toString().trim() ?? '';
     final nickname = profile['nickname']?.toString().trim() ?? '';
-    final details = <(IconData, String)>[
-      if (nickname.isNotEmpty) (Icons.badge_outlined, 'Panggilan: $nickname'),
+    final details = <(IconData, String, String)>[
+      if (nickname.isNotEmpty) (Icons.badge_outlined, 'Nama panggilan', nickname),
       if (profile['graduation_year'] != null)
-        (Icons.school_outlined, 'Lulus ${profile['graduation_year']}'),
+        (Icons.school_outlined, 'Tahun kelulusan', 'Lulus ${profile['graduation_year']}'),
       if (profile['cohort_number'] != null)
-        (Icons.groups_outlined, 'Angkatan ke-${profile['cohort_number']}'),
-      if (city.isNotEmpty) (Icons.location_on_outlined, city),
-      if (profession.isNotEmpty) (Icons.work_outline, profession),
-      if (gender != null) (Icons.person_outline, gender),
+        (Icons.groups_outlined, 'Angkatan', 'Angkatan ke-${profile['cohort_number']}'),
+      if (city.isNotEmpty) (Icons.location_on_outlined, 'Domisili', city),
+      if (profession.isNotEmpty) (Icons.work_outline, 'Profesi', profession),
+      if (gender != null) (Icons.person_outline, 'Jenis kelamin', gender),
     ];
     final colors = Theme.of(context).colorScheme;
-    final detailStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant, height: 1.35);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (details.isNotEmpty) Wrap(
-          spacing: 14,
-          runSpacing: 9,
-          children: [
-            for (final (icon, label) in details)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 17, color: colors.onSurfaceVariant),
-                const SizedBox(width: 5),
-                Flexible(child: Text(label, style: detailStyle)),
-              ]),
+    final text = Theme.of(context).textTheme;
+    if (details.isEmpty && whatsapp == null) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('profile-details-panel'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Tentang alumni', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          if (details.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            LayoutBuilder(builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 620 ? 3 : constraints.maxWidth >= 260 ? 2 : 1;
+              final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (icon, label, value) in details)
+                    SizedBox(
+                      width: width,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: colors.secondaryContainer,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Icon(icon, size: 17, color: colors.onSecondaryContainer),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(label, style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant)),
+                              Text(value, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.3)),
+                            ],
+                          )),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            }),
           ],
-        ),
-        if (whatsapp != null) TextButton.icon(
-          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 40)),
-          onPressed: () => openWhatsApp(context, whatsapp),
-          icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
-          label: const Text('WhatsApp'),
-        ),
-      ],
+          if (whatsapp != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => openWhatsApp(context, whatsapp),
+              icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 19),
+              label: const Text('WhatsApp'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -160,25 +202,37 @@ class AlumniProfileHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final handle = profile['mention_handle']?.toString();
+    final handle = profile['mention_handle']?.toString().trim() ?? '';
+    final username = handle.isEmpty ? '' : handle.startsWith('@') ? handle : '@$handle';
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth >= 500;
-        final coverHeight = (constraints.maxWidth / 3).clamp(112.0, 210.0).toDouble();
+        final coverHeight = (constraints.maxWidth / 4).clamp(104.0, 176.0).toDouble();
         final colors = Theme.of(context).colorScheme;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: coverHeight + 58,
+              height: coverHeight + 56,
               child: Stack(
                 children: [
                   Positioned(
-                    top: 0, left: 0, right: 0, height: coverHeight,
-                    child: ColoredBox(
-                      color: const Color(0xFF124C39),
-                      child: banner ?? const _DefaultProfileBanner(),
+                    top: 8, left: 12, right: 12, height: coverHeight - 8,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Stack(fit: StackFit.expand, children: [
+                        ColoredBox(
+                          color: const Color(0xFF124C39),
+                          child: banner ?? const _DefaultProfileBanner(),
+                        ),
+                        const IgnorePointer(child: DecoratedBox(
+                          decoration: BoxDecoration(gradient: LinearGradient(
+                            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Color(0x33000000)],
+                          )),
+                        )),
+                      ]),
                     ),
                   ),
                   if (editable) Positioned(
@@ -203,10 +257,11 @@ class AlumniProfileHeader extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: 16,
+                    left: 24,
                     top: coverHeight - 46,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: colors.surface, shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: colors.shadow.withValues(alpha: .18), blurRadius: 10, offset: const Offset(0, 3))]),
                       child: Padding(
                         padding: const EdgeInsets.all(4),
                         child: editable
@@ -228,8 +283,8 @@ class AlumniProfileHeader extends StatelessWidget {
                   ),
                   if (editable) Positioned(
                     top: coverHeight + 6,
-                    left: 124,
-                    right: 12,
+                    left: 132,
+                    right: 16,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -247,7 +302,10 @@ class AlumniProfileHeader extends StatelessWidget {
                           child: OutlinedButton(
                             onPressed: onEdit,
                             style: OutlinedButton.styleFrom(
-                              shape: FamUi.controlShape,
+                              shape: const StadiumBorder(),
+                              foregroundColor: colors.primary,
+                              side: BorderSide(color: colors.primary),
+                              backgroundColor: colors.primaryContainer.withValues(alpha: .25),
                               minimumSize: const Size(0, 40),
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                             ),
@@ -261,7 +319,7 @@ class AlumniProfileHeader extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 8, wide ? 24 : 16, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -276,38 +334,38 @@ class AlumniProfileHeader extends StatelessWidget {
                       FamProfileRoleBadge(role: profile['verified_management_role']),
                     ],
                   ),
-                  if (handle != null && handle.isNotEmpty) Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(handle.startsWith('@') ? handle : '@$handle',
-                      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 14)),
+                  if (username.isNotEmpty) Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: Text(username,
+                        style: TextStyle(color: colors.primary, fontSize: 14, fontWeight: FontWeight.w600))),
+                      IconButton(
+                        tooltip: 'Salin username',
+                        icon: const Icon(Icons.copy_outlined, size: 17),
+                        color: colors.primary,
+                        onPressed: () async {
+                          try {
+                            await Clipboard.setData(ClipboardData(text: username));
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Username disalin.')));
+                          } catch (_) {
+                            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Username gagal disalin.')));
+                          }
+                        },
+                      ),
+                    ],
                   ),
                   if ((profile['bio']?.toString().trim() ?? '').isNotEmpty) Padding(
                     padding: const EdgeInsets.only(top: 13, bottom: 2),
                     child: Text(profile['bio'].toString(), style: const TextStyle(fontSize: 15, height: 1.45)),
                   ),
-                  if (email != null && email!.isNotEmpty) Padding(
+                  if (editable && email != null && email!.isNotEmpty) Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(email!, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      border: Border.all(color: colors.outlineVariant),
-                      borderRadius: FamUi.panelRadius,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Tentang alumni', style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        AlumniProfileDetails(profile: profile),
-                      ],
-                    ),
-                  ),
+                  const SizedBox(height: 8),
+                  AlumniProfileDetails(profile: profile),
                 ],
               ),
             ),
@@ -395,14 +453,15 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
 }
 
 enum ProfileActivityTab {
-  posts('Postingan', 'Belum ada postingan.'),
-  replies('Balasan', 'Belum ada balasan.'),
-  reposts('Posting ulang', 'Belum ada posting ulang.'),
-  media('Media', 'Belum ada foto postingan.');
+  posts('Postingan', 'Belum ada postingan.', Icons.article_outlined),
+  replies('Balasan', 'Belum ada balasan.', Icons.chat_bubble_outline),
+  reposts('Posting ulang', 'Belum ada posting ulang.', Icons.repeat),
+  media('Media', 'Belum ada foto postingan.', Icons.photo_library_outlined);
 
-  const ProfileActivityTab(this.label, this.emptyMessage);
+  const ProfileActivityTab(this.label, this.emptyMessage, this.icon);
   final String label;
   final String emptyMessage;
+  final IconData icon;
 }
 
 class AlumniProfileActivity extends StatefulWidget {
@@ -509,7 +568,7 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
               final tab = widget.tabs[index];
               if (tab != selected) load(tab);
             },
-            tabs: [for (final tab in widget.tabs) Tab(text: tab.label)],
+            tabs: [for (final tab in widget.tabs) Tab(icon: Icon(tab.icon, size: 18), text: tab.label, height: 62)],
           ),
         ),
         if (loading) const LinearProgressIndicator(),
@@ -520,7 +579,18 @@ class _AlumniProfileActivityState extends State<AlumniProfileActivity> {
             child: Text(failed ? 'Aktivitas gagal dimuat. Coba lagi' : 'Muat berikutnya'),
           ),
         if (!loading && !failed && rows.isEmpty)
-          Padding(padding: const EdgeInsets.all(20), child: Text(selected.emptyMessage)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            child: Column(children: [
+              CircleAvatar(radius: 22, backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer, child: Icon(selected.icon)),
+              const SizedBox(height: 8),
+              Text(selected.emptyMessage, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text('Aktivitas baru akan tampil di sini.', textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ]),
+          ),
       ],
     ),
   );
