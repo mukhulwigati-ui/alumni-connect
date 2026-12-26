@@ -313,6 +313,7 @@ void main() {
             }] : []);
           case '/rest/v1/alumni_mentions':
           case '/rest/v1/rpc/fam_trending':
+            return json([]);
           case '/rest/v1/rpc/fam_post_metrics':
             if (paginateProfileDiscussion) return json([{
               'post_id': postId, 'comments': comments.length, 'likes': 0, 'liked': false, 'bookmarked': false,
@@ -1516,35 +1517,6 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-}
-
-
-class _FlyerPicker extends ImagePickerPlatform {
-  _FlyerPicker(this.bytes);
-
-  final Uint8List bytes;
-
-  @override
-  Future<XFile?> getImageFromSource({
-    required ImageSource source,
-    ImagePickerOptions options = const ImagePickerOptions(),
-  }) async => _FlyerFile(bytes);
-}
-
-class _FlyerFile extends XFile {
-  _FlyerFile(this.bytes) : super('flyer.png');
-
-  final Uint8List bytes;
-
-  @override
-  String get name => 'flyer.png';
-
-  @override
-  Future<int> length() async => bytes.length;
-
-  @override
-  Future<Uint8List> readAsBytes() async => bytes;
-
   testWidgets('mobile profile discussion paginates inline and requires terms before sending', (tester) async {
     final visibility = VisibilityDetectorController.instance;
     final interval = visibility.updateInterval;
@@ -1621,5 +1593,34 @@ class _FlyerFile extends XFile {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+}
+
+
+class _FlyerPicker extends ImagePickerPlatform {
+  _FlyerPicker(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => _FlyerFile(bytes);
+}
+
+class _FlyerFile extends XFile {
+  _FlyerFile(this.bytes) : super('flyer.png');
+
+  final Uint8List bytes;
+
+  @override
+  String get name => 'flyer.png';
+
+  @override
+  Future<int> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
 
 }
