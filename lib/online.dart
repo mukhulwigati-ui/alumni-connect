@@ -6499,6 +6499,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
     if (sent) {
       submissionId = null;
       attemptedBody = null;
+      focus.unfocus();
       editor.clear();
       widget.onClose?.call();
     }
@@ -6566,7 +6567,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         child: Text(sending ? 'Mengirim…' : sendLabel),
       );
       return LayoutBuilder(builder: (context, constraints) {
-        final compact = constraints.maxWidth < 430 || MediaQuery.textScalerOf(context).scale(1) > 1.5;
+        final compact = constraints.maxWidth < 520 || MediaQuery.textScalerOf(context).scale(1) > 1.3;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             widget.avatar,
@@ -6579,12 +6580,11 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
               send,
             ],
           ]),
-          if (compact) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            emoji,
-            if (mention != null) mention,
-            const SizedBox(width: 4),
-            send,
-          ]),
+          if (compact) Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4, runSpacing: 4, children: [emoji, if (mention != null) mention, send]),
+          ),
           if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
             child: Text(failure,
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
@@ -6645,7 +6645,9 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         failure,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
-      Row(children: [
+      Align(alignment: Alignment.centerRight, child: Wrap(
+        alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4, runSpacing: 4, children: [
         emoji,
         if (widget.onMention != null) IconButton(
           tooltip: 'Sebut alumni',
@@ -6655,14 +6657,13 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             if (mounted) setState(() => failed = false);
           },
         ),
-        const Spacer(),
         FilledButton(
           key: ValueKey(widget.composer ? 'reply-composer-submit' : 'reply-inline-submit'),
           onPressed: sending || editor.text.trim().isEmpty ? null : submit,
           style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
           child: Text(sending ? 'Mengirim…' : sendLabel),
         ),
-      ]),
+      ])),
     ],
   );
   }
