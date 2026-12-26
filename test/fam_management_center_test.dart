@@ -103,7 +103,7 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.text('3 pendaftaran perlu ditinjau'), findsOneWidget);
-    expect(find.text('2 laporan konten terbuka'), findsOneWidget);
+    expect(find.text('2 laporan postingan terbuka'), findsOneWidget);
     await tester.ensureVisible(find.text('3 pendaftaran perlu ditinjau'));
     await tester.tap(find.text('3 pendaftaran perlu ditinjau'));
     await tester.pumpAndSettle();
@@ -121,7 +121,27 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(find.textContaining('pendaftaran perlu ditinjau'), findsNothing);
-    expect(find.text('2 laporan konten terbuka'), findsOneWidget);
+    expect(find.text('2 laporan postingan terbuka'), findsOneWidget);
+  });
+
+  testWidgets('profile report count is separately labeled and actionable for moderator', (tester) async {
+    var profileVisits = 0;
+    var postVisits = 0;
+    await tester.pumpWidget(MaterialApp(home: FamManagementCenter(
+      role: FamManagementRole.moderator,
+      loadSummary: () async => {'open_reports': 2, 'open_profile_reports': 7, 'my_resolved_7d': 1},
+      openReports: () async { postVisits++; },
+      openProfileReports: () async { profileVisits++; },
+    )));
+    await tester.pumpAndSettle();
+    final profile = find.text('7 laporan profil terbuka');
+    expect(profile, findsOneWidget);
+    expect(find.text('2 laporan postingan terbuka'), findsOneWidget);
+    await tester.ensureVisible(profile);
+    await tester.tap(profile);
+    await tester.pumpAndSettle();
+    expect(profileVisits, 1);
+    expect(postVisits, 0);
   });
 
   testWidgets('activity cards route to matching detail and refresh their metrics', (tester) async {

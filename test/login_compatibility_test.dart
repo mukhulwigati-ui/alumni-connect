@@ -100,6 +100,8 @@ void main() {
               'token_type': 'bearer',
               'user': {'id': userId, 'aud': 'authenticated', 'email': 'alumni@example.invalid', 'created_at': now.toIso8601String()},
             });
+          case '/auth/v1/logout':
+            return http.Response('', 204, request: request);
           case '/rest/v1/schools':
             return json([{'id': schoolId, 'name': 'FAM'}]);
           case '/rest/v1/memberships':
@@ -841,6 +843,25 @@ void main() {
     }
 
     expectThreeColumns();
+    await navigate('Konsul');
+    expectThreeColumns();
+    await tester.tap(inContent('Konsul Jepara'));
+    await tester.pumpAndSettle();
+    expectThreeColumns();
+    expect(inContent('Alumni penulis uji'), findsOneWidget);
+    await tester.tap(inContent('Alumni penulis uji'));
+    await tester.pumpAndSettle();
+    expectThreeColumns();
+    expect(inContent('Profil alumni'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expectThreeColumns();
+    expect(inContent('Konsul Jepara'), findsOneWidget);
+    expect(inContent('Alumni penulis uji'), findsOneWidget);
+    await tester.tap(find.byTooltip('Daftar Konsul'));
+    await tester.pumpAndSettle();
+    expect(inContent('Konsul Jepara'), findsOneWidget);
+
     await navigate('Alumni');
     await tester.tap(inContent('Alumni penulis uji'));
     await tester.pumpAndSettle();
@@ -910,6 +931,14 @@ void main() {
     await navigate('Beranda');
     expectThreeColumns();
     expect(find.text('Ringkasan komunitas'), findsNothing);
+    await navigate('Konsul');
+    await tester.tap(inContent('Konsul Jepara'));
+    await tester.pumpAndSettle();
+    expect(inContent('Alumni penulis uji'), findsOneWidget);
+    await tester.runAsync(() => db.auth.signOut(scope: SignOutScope.local).timeout(const Duration(seconds: 10)));
+    await tester.pumpAndSettle();
+    expect(find.text('Konsul Jepara'), findsNothing);
+    expect(find.text('Alumni penulis uji'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

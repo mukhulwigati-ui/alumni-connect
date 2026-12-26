@@ -33,9 +33,12 @@ select pg_temp.ok(not exists(select * from public.fam_profile_activity_counts('1
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000002';
 select pg_temp.ok(not public.fam_terms_receipt('7612b62c-9db4-46a8-8fb2-77be080e25d1','2026-12-26',false),'different user has no receipt');
 select pg_temp.ok(not exists(select * from public.fam_pending_profile_reports('7612b62c-9db4-46a8-8fb2-77be080e25d1')),'moderator cannot see own report');
+select pg_temp.ok((public.fam_management_summary('7612b62c-9db4-46a8-8fb2-77be080e25d1')->>'open_profile_reports')::int=0,'moderator count excludes own report');
 select pg_temp.denied('select * from public.fam_pending_profile_reports(''10000000-0000-0000-0000-000000000002'')');
 set local request.jwt.claim.sub='20000000-0000-0000-0000-000000000003';
 select pg_temp.ok((select count(*) from public.fam_pending_profile_reports('7612b62c-9db4-46a8-8fb2-77be080e25d1'))=1,'duplicate open report coalesced; admin sees queue');
+select pg_temp.ok((public.fam_management_summary('7612b62c-9db4-46a8-8fb2-77be080e25d1')->>'open_profile_reports')::int=1,'separate exact count scoped to admin');
+select pg_temp.ok((public.fam_management_summary('7612b62c-9db4-46a8-8fb2-77be080e25d1')->>'open_reports')::int=0,'post-report total remains distinct');
 select pg_temp.ok((select body from public.fam_pending_profile_reports('7612b62c-9db4-46a8-8fb2-77be080e25d1'))='Test Alumni 2','only public display name returned');
 select public.fam_resolve_profile_report('7612b62c-9db4-46a8-8fb2-77be080e25d1',(select id from public.fam_pending_profile_reports('7612b62c-9db4-46a8-8fb2-77be080e25d1')));
 select pg_temp.ok(not exists(select * from public.fam_pending_profile_reports('7612b62c-9db4-46a8-8fb2-77be080e25d1')),'resolution removes report from queue');

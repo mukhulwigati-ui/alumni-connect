@@ -5,6 +5,7 @@ import 'fam_statistic_navigation.dart';
 import 'fam_egress.dart';
 import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
+import 'fam_konsul.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -87,20 +88,27 @@ class _OnlineHomeState extends State<OnlineHome> {
   final profession = TextEditingController();
   String search = '';
   String activeSearch = '';
+  final directorySearchEditor = TextEditingController();
+  FamDirectoryFilter directoryFilter = FamDirectoryFilter.all;
+  FamDirectoryFilter activeDirectoryFilter = FamDirectoryFilter.all;
   bool moreDirectory = false;
   static const pageSize = 30;
 
   Future<List<Map<String, dynamic>>> directoryPage(String id, int offset, {bool? legacy}) async {
+    final useLegacy = legacy ?? legacyBackend;
     const fields = 'user_id,display_name,graduation_year,city,profession';
-    final columns = (legacy ?? legacyBackend) ? fields : '$fields,mention_handle';
+    final columns = useLegacy ? fields : '$fields,mention_handle,cohort_number';
+    final filter = FamDirectoryQuery(activeSearch, activeDirectoryFilter, legacy: useLegacy);
+    if (filter.impossible) return [];
     var q = db.from('memberships').select(columns).eq('school_id', id).eq('status', 'approved');
-    final term = activeSearch.trim();
-    if (term.isNotEmpty) {
-      final safe = term.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
-      if (safe.isNotEmpty) {
-        final y = int.tryParse(safe);
-        q = q.or('display_name.ilike.%$safe%,city.ilike.%$safe%,profession.ilike.%$safe%${y != null && y >= 1900 && y <= 2100 ? ',graduation_year.eq.$y' : ''}');
-      }
+    if (filter.exactHandle != null) {
+      q = q.eq('mention_handle', filter.exactHandle!);
+    } else if (activeDirectoryFilter == FamDirectoryFilter.cohort) {
+      q = q.eq('cohort_number', filter.number!);
+    } else if (activeDirectoryFilter == FamDirectoryFilter.graduation) {
+      q = q.eq('graduation_year', filter.number!);
+    } else if (filter.orExpression != null) {
+      q = q.or(filter.orExpression!);
     }
     return await q.order('display_name').order('user_id').range(offset, offset + pageSize - 1);
   }
@@ -109,13 +117,34 @@ class _OnlineHomeState extends State<OnlineHome> {
     final id = school;
     final uid = db.auth.currentUser?.id;
     if (id == null || uid == null) return;
-    if (!append) activeSearch = search;
+    if (!append) { activeSearch = search; activeDirectoryFilter = directoryFilter; }
     final rows = await directoryPage(id, append ? directory.length : 0);
     if (!mounted || school != id || db.auth.currentUser?.id != uid) return;
     setState(() { directory = append ? [...directory, ...rows] : rows; moreDirectory = rows.length == pageSize; });
     final ids = rows.map((v) => v['user_id'].toString()).toList();
     await Future.wait<void>([loadAvatars(ids), loadFeedRoleBadges(ids, id, uid)]);
   }
+  Future<void> openKonsul() async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null) return;
+    bool canRead() => mounted && school == sid && db.auth.currentUser?.id == uid &&
+        members.any((r) => r['school_id'] == sid && r['user_id'] == uid && r['status'] == 'approved');
+    if (!canRead()) return;
+    final own = members.firstWhere((r) => r['school_id'] == sid && r['user_id'] == uid);
+    final reader = FamKonsulReader(client: db, schoolId: sid, viewerId: uid, canRead: canRead, legacy: legacyBackend);
+    await openCommunityPage('Konsul', (_) => FamKonsulPage(
+      ownKey: konsulKey(own['city']),
+      readMembers: reader.readMembers,
+      canRead: canRead,
+      verifyAccess: reader.verifyAccess,
+      readPosts: (group, kind, before) => reader.readPosts(group, kind, before: before),
+      openMember: (target) async { if (canRead()) await openAlumniProfile(target); },
+      openPost: (id) async { if (canRead()) await openPostDetail(id); },
+      editDomicile: () { if (canRead()) returnToCommunityTab(2); },
+    ));
+  }
+
   List<Map<String, dynamic>> directory = [];
   String? school;
   int tab = 0;
@@ -570,9 +599,9 @@ class _OnlineHomeState extends State<OnlineHome> {
       );
       return allowed;
     }
-    Future<void> reports() async {
+    Future<void> reports({String initialKind = 'post'}) async {
       if (await verifyAccess(moderation: true)) {
-        await openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid, openProfile: openAlumniProfile));
+        await openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid, openProfile: openAlumniProfile, initialKind: initialKind));
       }
     }
     Future<void> bulletin({bool agenda = false}) async {
@@ -698,6 +727,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       },
       openAdministration: canAdmin ? administration : null,
       openReports: reports,
+      openProfileReports: () => reports(initialKind: 'profile'),
       openDirectory: canAdmin ? () => detail(FamDashboardMetric.approved) : null,
       openPosts: canAdmin ? () => detail(FamDashboardMetric.posts) : null,
       openResolvedReports: () => detail(FamDashboardMetric.resolved),
@@ -1655,6 +1685,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     post.removeListener(persistInlineDraft);
     post.dispose();
     postSearchEditor.dispose();
+    directorySearchEditor.dispose();
     year.dispose();
     cohort.dispose();
     city.dispose();
@@ -1787,6 +1818,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     pollResults.clear();
     search = '';
     activeSearch = '';
+    directorySearchEditor.clear();
+    directoryFilter = FamDirectoryFilter.all;
+    activeDirectoryFilter = FamDirectoryFilter.all;
     school = null;
     loadedUser = null;
     resetManagementRole();
@@ -3973,12 +4007,14 @@ update(() { sending = true; error = null; });
                         if (value == 'data-saver') { toggleDataSaver(); }
                         else if (value == 'bulletin') { openBulletin(); }
                         else if (value == 'agenda') { openBulletin(agenda: true); }
+                        else if (value == 'konsul') { openKonsul(); }
                         else if (value == 'admin') { openAdmin(); }
                         else if (value == 'retry-role') { retryManagementRole(); }
                         else { returnToCommunityTab(int.parse(value)); }
                       },
                       itemBuilder: (_) => [
                         PopupMenuItem(value: 'data-saver', child: Text(dataSaverMenuLabel)),
+                        const PopupMenuItem(value: 'konsul', child: Text('Konsul')),
                         for (final (index, item) in tabs.indexed)
                           if (!visible.contains(index))
                             PopupMenuItem(value: '$index', child: Text(item.$2)),
@@ -4398,6 +4434,7 @@ update(() { sending = true; error = null; });
                 case 'retry-role': retryManagementRole(); break;
                 case 'announcement': openBulletin(); break;
                 case 'agenda': openBulletin(agenda: true); break;
+                case 'konsul': openKonsul(); break;
                 case 'profile': selectTab(2); break;
                 case 'saved': selectTab(4); break;
                  case 'umkm': selectTab(6); break;
@@ -4415,6 +4452,7 @@ update(() { sending = true; error = null; });
               if (approved) const PopupMenuItem(value: 'saved', child: ListTile(leading: Icon(Icons.bookmark_border), title: Text('Tersimpan'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
+              if (approved) const PopupMenuItem(value: 'konsul', child: ListTile(leading: Icon(Icons.location_city_outlined), title: Text('Konsul'))),
               if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
               if (approved && managementRoleChecking)
                 const PopupMenuItem(value: 'retry-role', enabled: false, child: ListTile(leading: Icon(Icons.hourglass_top), title: Text('Memeriksa jabatan…'))),
@@ -4554,6 +4592,8 @@ update(() { sending = true; error = null; });
                       onTap: () {
                         if (entry.$1 == 3) {
                           search = postSearchEditor.text;
+                          directorySearchEditor.text = search;
+                          directoryFilter = FamDirectoryFilter.all;
                           selectTab(1);
                           run(() => refreshDirectory());
                         } else {
@@ -4585,6 +4625,16 @@ update(() { sending = true; error = null; });
                       ])),
                     ]),
                   ),
+                  ListTile(leading: const Icon(Icons.location_city_outlined), title: const Text('Konsul'),
+                    subtitle: const Text('Temukan alumni berdasarkan daerah'), trailing: const Icon(Icons.chevron_right), onTap: openKonsul),
+                  ListTile(leading: const Icon(Icons.storefront_outlined), title: const Text('UMKM Alumni'),
+                    trailing: const Icon(Icons.chevron_right), onTap: () => selectTab(6)),
+                  ListTile(leading: const Icon(Icons.work_outline), title: const Text('Lowongan pekerjaan'),
+                    trailing: const Icon(Icons.chevron_right), onTap: () {
+                      postSearch = 'lowongan';
+                      postSearchEditor.text = postSearch;
+                      run(() => searchPosts());
+                    }),
                   if (!legacyBackend) ...[
                     ListTile(leading: const Icon(Icons.campaign_outlined), title: const Text('Pengumuman'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin()),
                     ListTile(leading: const Icon(Icons.event_outlined), title: const Text('Agenda alumni'), trailing: const Icon(Icons.chevron_right), onTap: () => openBulletin(agenda: true)),
@@ -4606,14 +4656,40 @@ update(() { sending = true; error = null; });
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (!desktop) heading('Temukan alumni', 'JARINGAN FAM'),
                     searchModeSelector(),
+                    OutlinedButton.icon(onPressed: busy ? null : openKonsul,
+                      icon: const Icon(Icons.location_city_outlined), label: const Text('Jelajahi Konsul')),
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, children: [
+                      for (final filter in FamDirectoryFilter.values)
+                        if (!legacyBackend || filter != FamDirectoryFilter.cohort)
+                          ChoiceChip(
+                            label: Text(switch (filter) {
+                              FamDirectoryFilter.all => 'Semua',
+                              FamDirectoryFilter.cohort => 'Angkatan',
+                              FamDirectoryFilter.graduation => 'Tahun lulus',
+                            }),
+                            selected: directoryFilter == filter,
+                            onSelected: busy ? null : (_) {
+                              setState(() => directoryFilter = filter);
+                              run(() => refreshDirectory());
+                            },
+                          ),
+                    ]),
+                    const SizedBox(height: 8),
                     TextField(
                       key: ValueKey('search-$school'),
+                      controller: directorySearchEditor,
+                      keyboardType: directoryFilter == FamDirectoryFilter.all ? TextInputType.text : TextInputType.number,
                       enabled: !busy,
                       onChanged: (value) => search = value,
                       onSubmitted: (_) => run(() => refreshDirectory()),
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
-                        hintText: 'Cari nama, angkatan, kota atau profesi',
+                        hintText: switch (directoryFilter) {
+                          FamDirectoryFilter.all => 'Cari nama, @username, kota atau profesi',
+                          FamDirectoryFilter.cohort => 'Masukkan nomor angkatan',
+                          FamDirectoryFilter.graduation => 'Masukkan tahun kelulusan',
+                        },
                         suffixIcon: IconButton(
                           tooltip: 'Cari alumni',
                           onPressed: busy ? null : () => run(() => refreshDirectory()),
@@ -4624,6 +4700,11 @@ update(() { sending = true; error = null; });
                     const SizedBox(height: 14),
                   ]),
                 ),
+                if (!busy && directory.isEmpty)
+                  Padding(padding: const EdgeInsets.all(20), child: Text(
+                    activeDirectoryFilter == FamDirectoryFilter.cohort && activeSearch.isEmpty ? 'Masukkan nomor angkatan untuk mencari alumni.' :
+                    activeDirectoryFilter == FamDirectoryFilter.graduation && activeSearch.isEmpty ? 'Masukkan tahun kelulusan untuk mencari alumni.' :
+                    'Belum ada alumni yang cocok. Coba kata kunci atau filter lain.')),
                 for (final d in directory) ...[
                   const Divider(indent: 16, endIndent: 16),
                   ListTile(
@@ -4642,8 +4723,10 @@ update(() { sending = true; error = null; });
                       ],
                     ),
                     subtitle: Text([
-                      if (!legacyBackend) '@${d['mention_handle']}',
-                      d['graduation_year'], d['city'], d['profession'],
+                      if (!legacyBackend && d['mention_handle'] != null) '@${d['mention_handle']}',
+                      if (d['cohort_number'] != null) 'Angkatan ${d['cohort_number']}',
+                      if (d['graduation_year'] != null) 'Lulus ${d['graduation_year']}',
+                      d['city'], d['profession'],
                     ].where((value) => value != null && value.toString().isNotEmpty).join(' • ')),
                   ),
                 ],
@@ -5458,16 +5541,17 @@ class _FamAdminPageState extends State<FamAdminPage> {
 }
 
 class FamReportsPage extends StatefulWidget {
-  const FamReportsPage({super.key,required this.sid,this.openProfile});
+  const FamReportsPage({super.key,required this.sid,this.openProfile,this.initialKind = 'post'});
   final String sid;
   final Future<void> Function(String target)? openProfile;
+  final String initialKind;
   @override
   State<FamReportsPage> createState()=>_FamReportsPageState();
 }
 class _FamReportsPageState extends State<FamReportsPage> {
   List<Map<String,dynamic>> rows = [];
   bool busy = false;
-  String reportKind = 'post';
+  late String reportKind = {'post','comment','profile'}.contains(widget.initialKind) ? widget.initialKind : 'post';
   bool get comments => reportKind == 'comment';
   bool get profiles => reportKind == 'profile';
   String error = '';
