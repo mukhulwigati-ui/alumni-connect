@@ -137,6 +137,27 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('role badges use Admin label without changing other roles', (tester) async {
+    for (final compact in [false, true]) {
+      for (final (role, label) in [
+        ('admin', 'Admin'),
+        ('super_admin', 'Super Admin'),
+        ('moderator', 'Moderator'),
+      ]) {
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+          child: FamProfileRoleBadge(role: role, compact: compact),
+        ))));
+        expect(find.text(label), findsOneWidget);
+        expect(find.text('Admin FAM'), findsNothing);
+      }
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+        child: FamProfileRoleBadge(role: 'member', compact: compact),
+      ))));
+      expect(find.text('Admin'), findsNothing);
+      expect(find.text('Anggota FAM'), compact ? findsNothing : findsOneWidget);
+    }
+  });
+
   testWidgets('editable profile header is responsive in light and dark mode', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
