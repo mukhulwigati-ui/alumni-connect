@@ -733,8 +733,13 @@ void main() {
 
     final center = find.byKey(const ValueKey('community-desktop-content'));
     Finder inCenter(String label) => find.descendant(of: center, matching: find.text(label, findRichText: true));
-    await tester.ensureVisible(inCenter('Alumni penulis uji').first);
-    await tester.tap(inCenter('Alumni penulis uji').first);
+    final authorLink = inCenter('Alumni penulis uji').first;
+    // Emoji selection focuses the editor and may scroll the thread. Allow
+    // scroll-to-visible layout to finish before pressing the author's name.
+    await tester.ensureVisible(authorLink);
+    await tester.pumpAndSettle();
+    expect(authorLink.hitTestable(), findsOneWidget);
+    await tester.tap(authorLink);
     await tester.pumpAndSettle();
     expect(inCenter('Profil alumni'), findsOneWidget);
     await tester.ensureVisible(inCenter('Postingan dari skema lama'));
