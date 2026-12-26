@@ -38,6 +38,8 @@ void main() {
   var modern = false;
   String? managementRoleOverride;
   var managementRoleFailures = 0;
+  var showRegistrationFixture = false;
+  String? registrationReadAt;
   var communityQuota = 0;
   var mediaQuota = 0;
   Map<String, dynamic>? mediaOverride;
@@ -213,6 +215,16 @@ void main() {
               'ends_at': start.add(const Duration(hours: 2)).toUtc().toIso8601String(),
             }]);
           case '/rest/v1/fam_announcements':
+          case '/rest/v1/fam_registration_notifications':
+            if (request.method == 'PATCH') {
+              registrationReadAt = (jsonDecode(request.body) as Map)['read_at'] as String;
+              return http.Response('', 204, request: request);
+            }
+            return json(showRegistrationFixture ? [{
+              'id': '40000000-0000-4000-8000-000000000012',
+              'school_id': schoolId, 'registration_status': 'pending',
+              'created_at': now.toIso8601String(), 'read_at': registrationReadAt,
+            }] : []);
           case '/rest/v1/alumni_mentions':
           case '/rest/v1/rpc/fam_trending':
           case '/rest/v1/rpc/fam_post_metrics':
@@ -574,6 +586,41 @@ void main() {
     await tester.tap(center);
     await tester.pumpAndSettle();
     expect(find.text('Super Admin Center'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('registration inbox opens authorized member review and marks read', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    showRegistrationFixture = true;
+    registrationReadAt = null;
+    managementRoleOverride = 'admin';
+    addTearDown(() {
+      visibility.updateInterval = interval;
+      modern = false;
+      showRegistrationFixture = false;
+      registrationReadAt = null;
+      managementRoleOverride = null;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 850);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notifikasi').first);
+    await tester.pumpAndSettle();
+    final alert = find.text('Pendaftaran anggota baru');
+    expect(alert, findsOneWidget);
+    await tester.tap(alert);
+    await tester.pumpAndSettle();
+    expect(registrationReadAt, isNotNull);
+    expect(find.text('Pendaftaran anggota'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

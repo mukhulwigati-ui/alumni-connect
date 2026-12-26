@@ -21,3 +21,5 @@ docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/manag
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/public_sharing.sql
 # Verified import claim tests use synthetic fixture emails only.
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/alumni_verified_claim.sql
+
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/registration_notifications.sql
