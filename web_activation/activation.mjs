@@ -10,6 +10,18 @@ export function readActivation(fragment) {
       !token || !/^[A-Za-z0-9_-]{32,256}$/.test(token) || !['invite','recovery'].includes(type)) return null;
   return {token_hash: token, type};
 }
+// A PKCE callback which Android did not dispatch automatically can be
+// retried on an explicit user gesture. Only the official package receives
+// the one-time code; the browser fallback is always credential-free.
+export function nativeActivationIntent(search, fragment, userAgent) {
+  if (fragment || !userAgent.includes('Android')) return null;
+  const params = new URLSearchParams(search);
+  const code = params.get('code');
+  if ([...params].length !== 1 || !code || !/^[A-Za-z0-9_-]{16,256}$/.test(code)) return null;
+  return 'intent://famedia.web.id/aktivasi/?code=' + code +
+    '#Intent;scheme=https;package=id.alumniconnect.alumni_connect;S.browser_fallback_url=' +
+    encodeURIComponent('https://famedia.web.id/aktivasi/') + ';end';
+}
 export function passwordValid(password, confirmation) {
   return password.length >= 10 && password === confirmation;
 }
@@ -52,6 +64,7 @@ function setupPage() {
   let activation = readActivation(location.hash);
   const hadFragment = Boolean(location.hash);
   const hasCode = new URLSearchParams(location.search).has('code');
+  let nativeIntent = nativeActivationIntent(location.search, location.hash, navigator.userAgent);
   history.replaceState(null, '', location.pathname);
   const client = createActivationClient();
   const $ = id => document.getElementById(id);
@@ -81,8 +94,18 @@ function setupPage() {
   } else {
     showRecovery();
     if (hadFragment) status('Tautan tidak valid. Silakan minta tautan baru.', true);
-    else if (hasCode) status('Kembali ke aplikasi FAMEDIA di perangkat tempat Anda memulai pendaftaran, lalu masuk dengan password Anda. Untuk reset password, buka tautan terbaru di perangkat tersebut atau minta tautan baru.');
+    else if (hasCode) {
+      if (nativeIntent) {
+        $('open-native').hidden = false;
+        status('Buka tautan aktivasi di aplikasi FAMEDIA pada perangkat yang sama. Jika aplikasi tidak dapat dibuka, minta tautan baru.');
+      } else {
+        status('Buka kembali email terbaru di perangkat tempat Anda memulai pendaftaran atau reset password. Jika tidak berhasil, minta tautan baru.');
+      }
+    }
   }
+  $('open-native').addEventListener('click', () => {
+    if (nativeIntent) location.assign(nativeIntent);
+  });
   $('show').addEventListener('change', () => {
     const type = $('show').checked ? 'text' : 'password';
     $('password').type = type;
@@ -122,6 +145,8 @@ function setupPage() {
   $('recovery-form').addEventListener('submit', async event => {
     event.preventDefault();
     if ($('send').disabled) return;
+    nativeIntent = null;
+    $('open-native').hidden = true;
     $('send').disabled = true;
     status('Mengirim tautan…');
     try {
@@ -132,6 +157,6 @@ function setupPage() {
     } finally { $('send').disabled = false; }
   });
   // Never persist a recovery session or the password to browser storage.
-  addEventListener('pagehide', () => { client.clear(); activation = null; });
+  addEventListener('pagehide', () => { client.clear(); activation = null; nativeIntent = null; $('open-native').hidden = true; });
 }
 if (typeof document !== 'undefined') setupPage();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readActivation, passwordValid, createActivationClient} from './activation.mjs';
+import {readActivation, passwordValid, createActivationClient, nativeActivationIntent} from './activation.mjs';
 
 const fakeToken = 'fake-test-token-only_' + 'a'.repeat(48);
 const password = 'Synthetic-test-password!';
@@ -64,4 +64,57 @@ test('recovery sends email only to Supabase, with fixed redirect', async () => {
   await client.requestRecovery('synthetic@example.invalid');
   assert.equal(new URL(request.url).searchParams.get('redirect_to'),'https://famedia.web.id/');
   assert.deepEqual(JSON.parse(request.opts.body),{email:'synthetic@example.invalid'});
+});
+
+test('Android browser can retry a native PKCE callback without leaking the code to its fallback', () => {
+  const code = 'synthetic-pkce-code-12345678';
+  const intent = nativeActivationIntent('?code='+code, '', 'Android');
+  assert.equal(intent, 'intent://famedia.web.id/aktivasi/?code='+code+
+    '#Intent;scheme=https;package=id.alumniconnect.alumni_connect;S.browser_fallback_url='+
+    encodeURIComponent('https://famedia.web.id/aktivasi/')+';end');
+  assert.equal(nativeActivationIntent('?code='+code, '', 'Desktop'), null);
+  for (const search of ['?code=short', '?code='+code+'&code='+code, '?code='+code+'&next=evil',
+    '?code='+code+'%3Bpackage%3Devil', '?access_token='+code]) {
+    assert.equal(nativeActivationIntent(search, '', 'Android'), null);
+  }
+  assert.equal(nativeActivationIntent('?code='+code, '#type=recovery', 'Android'), null);
+});
+
+test('fallback page offers a manual app button and strips the URL before any tap', async () => {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, {hidden:true, dataset:{}, value:'',
+      addEventListener(event, callback) { this[event] = callback; }});
+    return elements.get(id);
+  };
+  const code = 'synthetic-pkce-code-12345678';
+  const calls = [];
+  const listeners = {};
+  const saved = new Map();
+  for (const [key,value] of Object.entries({
+    document:{getElementById:element},
+    navigator:{userAgent:'Android'},
+    location:{hash:'', search:'?code='+code, pathname:'/aktivasi/', assign:url=>calls.push(['open',url])},
+    history:{replaceState:(_state,_title,path)=>calls.push(['history',path])},
+    addEventListener:(name,callback)=>listeners[name]=callback,
+  })) {
+    saved.set(key,Object.getOwnPropertyDescriptor(globalThis,key));
+    Object.defineProperty(globalThis,key,{value, configurable:true, writable:true});
+  }
+  try {
+    await import('./activation.mjs?fallback-page-test');
+    assert.deepEqual(calls,[['history','/aktivasi/']]);
+    assert.equal(element('open-native').hidden,false);
+    element('open-native').click();
+    assert.deepEqual(calls[1],['open',nativeActivationIntent('?code='+code,'','Android')]);
+    listeners.pagehide();
+    assert.equal(element('open-native').hidden,true);
+    element('open-native').click();
+    assert.equal(calls.length,2);
+  } finally {
+    for (const [key,descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis,key,descriptor);
+      else delete globalThis[key];
+    }
+  }
 });
