@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -60,6 +61,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('@alumni23'), findsOneWidget);
     expect(find.text('Aktivitas Postingan'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Balasan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(Tab, 'Balasan'));
     await tester.pumpAndSettle();
     expect(find.text('Aktivitas Balasan'), findsOneWidget);
@@ -93,6 +96,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
     for (final tab in ProfileActivityTab.values) {
+      await tester.ensureVisible(find.widgetWithText(Tab, tab.label));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(Tab, tab.label));
       await tester.pumpAndSettle();
       final button = find.text(tab == ProfileActivityTab.replies
@@ -207,6 +212,85 @@ void main() {
       expect(find.text('Admin'), findsNothing);
       expect(find.text('Anggota FAM'), compact ? findsNothing : findsOneWidget);
     }
+  });
+
+  testWidgets('premium profile adapts real details and keeps private email owner-only', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const profile = {
+      'display_name': 'Nama Panjang Alumni yang Menjalankan Usaha dan Berkarya',
+      'mention_handle': 'alumni_jepara',
+      'nickname': 'Nama Panggilan',
+      'profession': 'Pengusaha perdagangan dan industri kreatif bersama komunitas',
+      'graduation_year': 2004,
+      'cohort_number': 12,
+      'city': 'Jepara',
+      'gender': 'male',
+      'email': 'hidden-in-row@example.invalid',
+    };
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    for (final viewport in [const Size(320, 700), const Size(1100, 800)]) {
+      await tester.binding.setSurfaceSize(viewport);
+      for (final theme in [ThemeData.light(), ThemeData.dark()]) {
+        await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: ListView(
+          children: [
+            AlumniProfileHeader(
+              profile: profile,
+              avatar: const CircleAvatar(radius: 48),
+              email: 'owner-only@example.invalid',
+            ),
+          ],
+        ))));
+        await tester.pumpAndSettle();
+        expect(find.text(profile['display_name'] as String), findsOneWidget);
+        expect(find.text('Domisili'), findsOneWidget);
+        expect(find.text('Jepara'), findsOneWidget);
+        expect(find.text('Tahun kelulusan'), findsOneWidget);
+        expect(find.text('Lulus 2004'), findsOneWidget);
+        expect(find.text('owner-only@example.invalid'), findsNothing);
+        expect(find.text('hidden-in-row@example.invalid'), findsNothing);
+        expect(find.text('WhatsApp'), findsNothing);
+        expect(find.text('Edit profil'), findsNothing);
+        await tester.tap(find.byTooltip('Salin username'));
+        await tester.pumpAndSettle();
+        expect(copied, '@alumni_jepara');
+        expect(tester.takeException(), isNull);
+      }
+    }
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(children: [
+      const AlumniProfileHeader(
+        profile: profile,
+        avatar: CircleAvatar(radius: 48),
+        editable: true,
+        email: 'owner-only@example.invalid',
+      ),
+    ]))));
+    await tester.pumpAndSettle();
+    expect(find.text('owner-only@example.invalid'), findsOneWidget);
+    expect(find.text('hidden-in-row@example.invalid'), findsNothing);
+  });
+
+  testWidgets('empty profile activity uses the corresponding icon and keeps refresh available', (tester) async {
+    var reads = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AlumniProfileActivity(
+      tabs: ProfileActivityTab.values,
+      readPage: (tab, offset) async { reads++; return []; },
+      buildItem: (tab, row) => const SizedBox.shrink(),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada postingan.'), findsOneWidget);
+    expect(find.text('Aktivitas baru akan tampil di sini.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(Tab, 'Media'));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada foto postingan.'), findsOneWidget);
+    expect(find.byIcon(Icons.photo_library_outlined), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Muat ulang aktivitas'));
+    await tester.pumpAndSettle();
+    expect(reads, 3);
   });
 
   testWidgets('editable profile header is responsive in light and dark mode', (tester) async {
