@@ -112,6 +112,21 @@ class _OnlineHomeState extends State<OnlineHome> {
     } finally { pendingPages.remove(key); }
   }
   String message = '';
+  // UX-only debounce; the Auth server remains the authority for rate limits.
+  final Map<String, DateTime> loginEmailRequests = {};
+
+  bool allowLoginEmailRequest(String address) {
+    final now = DateTime.now();
+    loginEmailRequests.removeWhere((_, time) => now.difference(time) >= const Duration(seconds: 60));
+    final key = address.toLowerCase();
+    if (loginEmailRequests.containsKey(key)) {
+      setState(() => message = 'Tunggu minimal 60 detik sejak permintaan terakhir, lalu coba lagi.');
+      return false;
+    }
+    loginEmailRequests[key] = now;
+    return true;
+  }
+
   List<Map<String, dynamic>> schools = [];
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> posts = [];
@@ -1498,7 +1513,12 @@ class _OnlineHomeState extends State<OnlineHome> {
     } on PlatformException catch (e) {
       if (mounted) setState(() => message = 'Pemilih foto: ${e.message ?? e.code}');
     } on AuthException catch (e) {
-      if (mounted) setState(() => message = e.message);
+      if (mounted) setState(() => message = switch (e.code) {
+        'over_email_send_rate_limit' => 'Permintaan email dibatasi sementara. Tunggu minimal 60 detik sejak permintaan terakhir, lalu coba lagi.',
+        'email_not_confirmed' => 'Email belum dikonfirmasi. Pilih Kirim ulang link aktivasi, lalu periksa email.',
+        'invalid_credentials' => 'Email atau kata sandi tidak sesuai. Jika sudah punya akun, pilih Buat / Lupa password.',
+        _ => e.message,
+      });
     } catch (_) {
       if (mounted) setState(() => message = 'Operasi gagal. Periksa koneksi dan izin akses.');
     } finally {
@@ -3828,27 +3848,53 @@ update(() { sending = true; error = null; });
         ),
       ),
     );
-    Future<void> authenticate(bool register) async {
-      if (!email.text.trim().contains('@') || password.text.isEmpty) {
-        setState(() => message = 'Masukkan email dan kata sandi terlebih dahulu.');
+    Uri registrationRedirect() {
+      final targetPost = pendingLinkedPost;
+      return kIsWeb
+          ? Uri.parse('$officialSite/').replace(
+              queryParameters: targetPost == null ? null : {'post': targetPost})
+          : Uri.parse(famAuthCallback);
+    }
+
+    const activationGuidance = 'Jika pendaftaran membutuhkan konfirmasi, link aktivasi akan dikirim. Periksa Kotak Masuk, Spam dan Promosi. Gunakan email terbaru di perangkat ini. Jika email sudah aktif, pilih Buat / Lupa password.';
+    Future<void> resendActivation() async {
+      final address = email.text.trim();
+      if (!address.contains('@')) {
+        setState(() => message = 'Masukkan alamat email yang digunakan untuk mendaftar.');
         return;
       }
+      if (busy || !allowLoginEmailRequest(address)) return;
+      await run(() async {
+        try {
+          await db.auth.resend(
+            type: OtpType.signup, email: address, emailRedirectTo: registrationRedirect().toString(),
+          );
+        } on AuthException catch (e) {
+          // Do not distinguish nonexistent or already-active accounts in the signed-out UI.
+          if (!const {'user_not_found', 'user_already_exists', 'email_exists', 'email_not_confirmed'}.contains(e.code)) rethrow;
+        }
+        if (mounted) setState(() => message = activationGuidance);
+      });
+    }
+
+    Future<void> authenticate(bool register) async {
+      final address = email.text.trim();
+      if (!address.contains('@') || password.text.isEmpty) {
+        setState(() => message = register
+            ? 'Untuk membuat akun baru, isi email dan buat kata sandi terlebih dahulu.'
+            : 'Masukkan email dan kata sandi terlebih dahulu.');
+        return;
+      }
+      if (busy || (register && !allowLoginEmailRequest(address))) return;
       await run(() async {
         if (register) {
-          final targetPost = pendingLinkedPost;
-          final redirect = kIsWeb
-              ? Uri.parse('$officialSite/').replace(
-                  queryParameters: targetPost == null ? null : {'post': targetPost})
-              : Uri.parse(famAuthCallback);
-          final result = await db.auth.signUp(email: email.text.trim(), password: password.text, emailRedirectTo: redirect.toString());
+          final result = await db.auth.signUp(email: address, password: password.text, emailRedirectTo: registrationRedirect().toString());
           if (result.session != null) {
             passwordAlreadyCreatedFor = result.session!.user.id;
             await load();
           }
           else if (mounted) {
-            setState(() => message = kIsWeb
-                ? 'Periksa email untuk konfirmasi, lalu masuk kembali.'
-                : 'Buka email konfirmasi di perangkat ini untuk menyelesaikan pendaftaran di aplikasi.');
+            setState(() => message = activationGuidance);
           }
         } else {
           final linkedContent = pendingLinkedPost != null || pendingStatusId != null;
@@ -3896,6 +3942,10 @@ update(() { sending = true; error = null; });
       SizedBox(height: 52, child: FilledButton(onPressed: busy ? null : () => authenticate(false), child: const Text('Masuk'))),
       const SizedBox(height: 12),
       SizedBox(height: 52, child: OutlinedButton(onPressed: busy ? null : () => authenticate(true), child: const Text('Buat akun baru'))),
+      const SizedBox(height: 8),
+      Text('Baru mendaftar? Isi email dan buat kata sandi. Setelah itu konfirmasi melalui email.', textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
+      TextButton(onPressed: busy ? null : resendActivation, child: const Text('Kirim ulang link aktivasi')),
       if (famAndroidBrowser) TextButton.icon(onPressed: busy ? null : openInstalledFamApp,
         icon: const Icon(Icons.open_in_new), label: const Text('Buka aplikasi FAMEDIA')),
       TextButton(onPressed: busy ? null : () async {
@@ -3905,6 +3955,7 @@ update(() { sending = true; error = null; });
             setState(() => message = 'Masukkan email akun FAMEDIA terlebih dahulu.');
             return;
           }
+          if (busy || !allowLoginEmailRequest(address)) return;
           await run(() async {
             await db.auth.resetPasswordForEmail(address, redirectTo: famAuthCallback);
             if (mounted) setState(() => message = 'Jika email terdaftar, buka tautan di perangkat ini untuk membuat password di aplikasi.');
