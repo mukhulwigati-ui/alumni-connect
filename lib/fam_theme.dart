@@ -100,10 +100,19 @@ ThemeData famTheme({Brightness brightness = Brightness.light}) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: colors.surface,
       indicatorColor: colors.secondaryContainer,
-      indicatorShape: FamUi.controlShape,
+      indicatorShape: const StadiumBorder(),
       elevation: 0,
-      height: 70,
-      labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      height: 72,
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+        size: 25,
+        color: states.contains(WidgetState.selected) ? colors.primary : colors.onSurfaceVariant,
+      )),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+        fontSize: 11.5,
+        letterSpacing: .1,
+        fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+        color: states.contains(WidgetState.selected) ? colors.primary : colors.onSurfaceVariant,
+      )),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
       minimumSize: const Size(0, 46),
