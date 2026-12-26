@@ -149,6 +149,9 @@ class _OnlineHomeState extends State<OnlineHome> {
   List<Map<String, dynamic>> directory = [];
   String? school;
   int tab = 0;
+  // Saved remains accessible from the menu, but no longer occupies a modern
+  // mobile destination. Retain the originating primary highlight on that page.
+  int savedOriginTab = 0;
   static const famId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
   bool busy = false;
   bool feedSubmitting = false;
@@ -907,6 +910,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   void selectTab(int value) {
     setState(() {
+      if (value == 4 && tab != 4) savedOriginTab = tab >= 5 ? 1 : tab;
       tab = value;
       if (value == 5) { exploreMode = 0; activePostSearch = ''; }
     });
@@ -1914,6 +1918,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     loadedUser = null;
     resetManagementRole();
     tab = 0;
+    savedOriginTab = 0;
     password.clear();
     showPassword = false;
     legacyBackend = false;
@@ -4512,7 +4517,36 @@ update(() { sending = true; error = null; });
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
         backgroundColor: colors.surface,
-        bottomNavigationBar: approved && !desktop ? NavigationBar(selectedIndex: tab >= 5 ? 1 : tab, onDestinationSelected: selectTab, destinations: [NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: colors.primary), label: 'Beranda'), const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'), const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'), NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'), const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')]) : null,
+        bottomNavigationBar: approved && !desktop ? NavigationBar(
+          selectedIndex: tab >= 5 ? 1 : tab == 4 && !legacyBackend ? savedOriginTab : tab,
+          onDestinationSelected: (value) {
+            if (value == 4 && !legacyBackend) {
+              // Inbox is a community route; Back returns to the originating tab.
+              unawaited(openInbox());
+            } else {
+              selectTab(value);
+            }
+          },
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: colors.primary), label: 'Beranda'),
+            const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Alumni'),
+            const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profil'),
+            NavigationDestination(icon: notificationIcon(), label: 'Notifikasi'),
+            if (legacyBackend)
+              const NavigationDestination(icon: Icon(Icons.bookmark_border), label: 'Simpan')
+            else
+              NavigationDestination(
+                key: const ValueKey('mobile-inbox-destination'),
+                icon: Badge(
+                  isLabelVisible: inboxUnread > 0,
+                  backgroundColor: colors.primary, textColor: colors.onPrimary,
+                  label: Text(inboxUnread > 99 ? '99+' : '$inboxUnread'),
+                  child: const Icon(Icons.chat_bubble_outline),
+                ),
+                label: 'Inbox',
+              ),
+          ],
+        ) : null,
         appBar: desktop ? null : AppBar(toolbarHeight: 68, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(36), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
           if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),

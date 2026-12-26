@@ -42,6 +42,7 @@ void main() {
   var dmUnread = 0;
   var loseCommentResponse = false;
   var modern = false;
+  var pendingMember = false;
   var pinFixture = false;
   var visitorPinFixture = false;
   String? fixturePinId;
@@ -113,6 +114,7 @@ void main() {
               return json({'code': '42703', 'message': 'column memberships.mention_handle does not exist'}, status: 400);
             }
             final filter = request.url.queryParameters['user_id'];
+            if (pendingMember && filter == 'eq.$userId') return json([{...member, 'status':'pending'}]);
             if (filter == 'eq.$authorId') return json(visitorPinFixture ? {...author, 'pinned_post_id': postId} : author);
             if (filter?.startsWith('in.') == true) return json([author]);
             if (modern && filter == null) return json([member, author]);
@@ -393,6 +395,9 @@ void main() {
     expect(find.text('Postingan dari skema lama', findRichText: true), findsOneWidget);
     expect(find.text('Operasi gagal. Periksa koneksi dan izin akses.'), findsNothing);
     expect(find.byTooltip('Buat polling'), findsNothing);
+    final legacyNav = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect((legacyNav.destinations.last as NavigationDestination).label, 'Simpan');
+    expect(find.byKey(const ValueKey('mobile-inbox-destination')), findsNothing);
     expect(requests.any((uri) => uri.path == '/rest/v1/reply_notifications'), isTrue);
     expect(requests.any((uri) => uri.path == '/rest/v1/alumni_mentions'), isFalse);
     expect(requests.any((uri) => uri.path == '/rest/v1/rpc/fam_post_metrics'), isFalse);
@@ -1350,6 +1355,94 @@ void main() {
     expect(find.text('Assalamualaikum alumni'), findsNothing);
     expect(find.byKey(const ValueKey('inbox-message-editor')), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('mobile bottom navigation opens Inbox with scoped unread and keeps saved in menu', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    dmUnread = 1;
+    dmMessages
+      ..clear()
+      ..add({'id': 99, 'sender_id': authorId, 'body': 'Privat di dalam obrolan saja', 'created_at':'2026-12-26T12:00:00Z'});
+    addTearDown(() {
+      visibility.updateInterval = interval;
+      modern = false; dmMessages.clear(); dmUnread = 0;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390,820);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+
+    NavigationBar nav() => tester.widget<NavigationBar>(find.byType(NavigationBar));
+    NavigationDestination inbox() => nav().destinations.last as NavigationDestination;
+    expect(nav().destinations.map((d) => (d as NavigationDestination).label).toList(),
+      ['Beranda', 'Alumni', 'Profil', 'Notifikasi', 'Inbox']);
+    expect(inbox().label, 'Inbox');
+    final unread = inbox().icon as Badge;
+    expect(unread.isLabelVisible, isTrue);
+    expect((unread.label! as Text).data, '1');
+    expect((unread.child! as Icon).icon, Icons.chat_bubble_outline);
+    expect(find.text('Privat di dalam obrolan saja'), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Alumni')));
+    await tester.pumpAndSettle();
+    expect(nav().selectedIndex, 1);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Inbox')));
+    await tester.pumpAndSettle();
+    expect(find.text('Inbox'), findsOneWidget);
+    expect(find.text('Alumni penulis uji'), findsOneWidget);
+    expect(find.text('Privat di dalam obrolan saja'), findsNothing);
+
+    await tester.tap(find.text('Alumni penulis uji'));
+    await tester.pumpAndSettle();
+    expect(find.text('Privat di dalam obrolan saja'), findsOneWidget);
+    expect(dmUnread, 0);
+    await tester.tap(find.byTooltip('Daftar percakapan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Privat di dalam obrolan saja'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(nav().selectedIndex, 1);
+    expect((inbox().icon as Badge).isLabelVisible, isFalse);
+
+    await tester.tap(find.byTooltip('Menu FAM'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tersimpan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Postingan tersimpan'), findsOneWidget);
+    expect(nav().selectedIndex, 1); // Do not highlight Inbox while viewing saved.
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Beranda')));
+    await tester.pumpAndSettle();
+    expect(nav().selectedIndex, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('pending member has no bottom navigation or Inbox access', (tester) async {
+    modern = true;
+    pendingMember = true;
+    addTearDown(() { modern = false; pendingMember = false; });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390,820);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final before = requests.length;
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byKey(const ValueKey('mobile-inbox-destination')), findsNothing);
+    await tester.tap(find.byTooltip('Menu FAM'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inbox'), findsNothing);
+    expect(requests.skip(before).any((uri) => uri.path.contains('/rpc/fam_dm_')), isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
