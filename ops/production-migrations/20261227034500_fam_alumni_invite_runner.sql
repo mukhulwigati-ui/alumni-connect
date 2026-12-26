@@ -172,9 +172,19 @@ revoke all on function fam_private.dispatch_alumni_invites(),
  from public,anon,authenticated,service_role;
 do $check$
 begin
-  if has_schema_privilege('anon','fam_invite_runner_private','USAGE')
-    or has_schema_privilege('authenticated','fam_invite_runner_private','USAGE')
-    or has_schema_privilege('service_role','fam_invite_runner_private','USAGE')
+  if not exists(select 1 from pg_namespace where nspname='fam_invite_runner_private'
+    and pg_get_userbyid(nspowner)='postgres')
+    or exists(select 1 from (values ('anon'),('authenticated'),('service_role')) as api(role_name)
+      where has_schema_privilege(api.role_name,'fam_invite_runner_private','USAGE')
+        or has_schema_privilege(api.role_name,'fam_invite_runner_private','CREATE')
+        or has_schema_privilege(api.role_name,'fam_invite_runner_private','USAGE WITH GRANT OPTION')
+        or has_schema_privilege(api.role_name,'fam_invite_runner_private','CREATE WITH GRANT OPTION'))
+    or exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname<>'fam_invite_runner_private'
+        and p.prosrc ilike '%fam_invite_runner_private.%'
+        and (has_function_privilege('anon',p.oid,'EXECUTE')
+          or has_function_privilege('authenticated',p.oid,'EXECUTE')
+          or has_function_privilege('service_role',p.oid,'EXECUTE')))
     or exists (select 1 from pg_proc p where p.oid in
       ('fam_private.dispatch_alumni_invites()'::regprocedure,
        'fam_invite_runner_private.claim_alumni_invite_batch()'::regprocedure,

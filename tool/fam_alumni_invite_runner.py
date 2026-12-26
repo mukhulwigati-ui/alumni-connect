@@ -74,9 +74,18 @@ select (
    and not has_function_privilege('anon',p.oid,'EXECUTE')
    and not has_function_privilege('authenticated',p.oid,'EXECUTE')
    and not has_function_privilege('service_role',p.oid,'EXECUTE'))
- and not has_schema_privilege('anon','fam_invite_runner_private','USAGE')
- and not has_schema_privilege('authenticated','fam_invite_runner_private','USAGE')
- and not has_schema_privilege('service_role','fam_invite_runner_private','USAGE')
+ and exists(select 1 from pg_namespace where nspname='fam_invite_runner_private'
+   and pg_get_userbyid(nspowner)='postgres')
+ and not exists(select 1 from (values ('anon'),('authenticated'),('service_role')) as api(role_name)
+   where has_schema_privilege(api.role_name,'fam_invite_runner_private','USAGE')
+      or has_schema_privilege(api.role_name,'fam_invite_runner_private','CREATE')
+      or has_schema_privilege(api.role_name,'fam_invite_runner_private','USAGE WITH GRANT OPTION')
+      or has_schema_privilege(api.role_name,'fam_invite_runner_private','CREATE WITH GRANT OPTION'))
+ and not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname<>'fam_invite_runner_private' and p.prosrc ilike '%fam_invite_runner_private.%'
+     and (has_function_privilege('anon',p.oid,'EXECUTE')
+       or has_function_privilege('authenticated',p.oid,'EXECUTE')
+       or has_function_privilege('service_role',p.oid,'EXECUTE')))
  and current_setting('log_statement') in ('none','ddl')
  and (select count(*)=2 from vault.secrets where name in
    ('fam_alumni_invite_job_token','fam_alumni_invite_gateway_jwt'))
