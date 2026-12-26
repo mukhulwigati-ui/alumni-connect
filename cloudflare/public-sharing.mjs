@@ -13,16 +13,33 @@ const thumbPath = new RegExp('^/thumbnail/(' + uuid + ')\\.jpg$');
 const safeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const privateRobots = 'noindex, nofollow, noarchive, nosnippet';
 
-// No paid storage or per-request database writes. The optional Cloudflare
-// binding is preferred; the bounded per-isolate fallback is best-effort only.
+// No paid storage or per-request database writes. Both ceilings live in memory and
+// apply per isolate, so they are best-effort and not a global billing cap. The
+// optional Cloudflare binding is an additional check; it never bypasses them.
 const localLimits = new Map();
+const localPerIpLimit = 90;
+const localTotalLimit = 600;
+let localTotal = { minute: -1, count: 0 };
+
+// One IPv6 subscriber normally controls a whole /64, so rotating addresses inside
+// it must share a bucket. IPv4 (including IPv4-mapped IPv6) stays per address.
+function clientKey(ip) {
+  if (!ip.includes(':') || ip.includes('.')) return ip.toLowerCase();
+  const [head, tail] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left
+    : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
 async function publicRateAllowed(request, env) {
-  const ip = request.headers.get('CF-Connecting-IP');
-  if (!ip) return true; // Local/staging tests; Cloudflare populates this header.
-  if (env.FAM_PUBLIC_RATE_LIMIT) {
-    return (await env.FAM_PUBLIC_RATE_LIMIT.limit({key: ip})).success === true;
-  }
+  const address = request.headers.get('CF-Connecting-IP');
+  if (!address) return true; // Local/staging tests; Cloudflare populates this header.
+  const ip = clientKey(address);
   const minute = Math.floor(Date.now() / 60000);
+  if (localTotal.minute !== minute) localTotal = {minute, count: 0};
+  if (localTotal.count >= localTotalLimit) return false;
   let entry = localLimits.get(ip);
   if (!entry || entry.minute !== minute) {
     if (localLimits.size >= 4096) {
@@ -34,7 +51,35 @@ async function publicRateAllowed(request, env) {
     entry = {minute, count: 0};
     localLimits.set(ip, entry);
   }
-  return ++entry.count <= 90;
+  if (++entry.count > localPerIpLimit) return false;
+  // Reserve the shared slot before awaiting, so concurrent requests cannot overshoot.
+  localTotal.count++;
+  if (env.FAM_PUBLIC_RATE_LIMIT) {
+    return (await env.FAM_PUBLIC_RATE_LIMIT.limit({key: ip})).success === true;
+  }
+  return true;
+}
+
+// RPCs that the database only answers with a short-lived proof from this Worker.
+// The proof is bound to the function name and arguments; see migration 20261217170000.
+const provenArguments = {
+  fam_public_story: p => (p.post_id ?? '') + '|' + (p.requested_status ?? ''),
+  fam_public_status_sitemap: () => '',
+  fam_card_jpeg: p => p.target,
+  fam_photo_preview_id: p => p.requested_status,
+};
+
+async function workerProof(env, name, parameters) {
+  const secret = env.MEDIA_QUOTA_SECRET;
+  if (!Object.hasOwn(provenArguments, name) || typeof secret !== 'string' || secret.length < 32) return {};
+  const stamp = Math.floor(Date.now() / 1000);
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const bytes = await crypto.subtle.sign('HMAC', key, encoder.encode(
+    ['fam-public-rpc-v1', name, provenArguments[name](parameters), stamp].join('\n')));
+  const signature = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  return { 'x-fam-worker-proof': stamp + '.' + signature };
 }
 
 function escape(value) {
@@ -55,6 +100,7 @@ async function rpc(env, name, parameters, signal) {
     headers: {
       apikey: env.SUPABASE_PUBLISHABLE_KEY,
       'Content-Type': 'application/json',
+      ...await workerProof(env, name, parameters),
     },
     body: JSON.stringify(parameters),
     // Older Workers compatibility dates reject redirect:'error' before sending fetch.
@@ -307,7 +353,9 @@ async function serveImage(request, env, id, signal) {
   const photo = request.method === 'HEAD' ? await env.MEDIA_BUCKET.head(r2Key) : await env.MEDIA_BUCKET.get(r2Key);
   const contentType = photo?.httpMetadata?.contentType;
   if (!safeTypes.has(contentType)) return reply(request, 404, null, 'text/plain; charset=utf-8');
-  return reply(request, 200, photo.body, contentType, 'index', { 'Content-Length': String(photo.size) });
+  // This route also serves link-preview photos of member-only posts (owner consent
+  // covers viewing by link, not search indexing), so never invite image indexing.
+  return reply(request, 200, photo.body, contentType, 'noindex', { 'Content-Length': String(photo.size) });
 }
 
 export async function handlePublicSharing(request, env) {
@@ -462,5 +510,6 @@ ${image === logo ? '' : '<meta property="og:image:type" content="image/jpeg">'}
     return (postId || requestedStatus) ? unavailable(request, postId, 503) : reply(request, 503, null, 'text/plain; charset=utf-8');
   }
 }
+
 
 
