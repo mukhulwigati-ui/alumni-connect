@@ -654,6 +654,8 @@ void main() {
     final centerResolved = find.byKey(const ValueKey('center-my_resolved_7d'));
     await tester.scrollUntilVisible(centerResolved, 150, scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(centerResolved);
+    await tester.pumpAndSettle();
+    expect(centerResolved.hitTestable(), findsOneWidget);
     await tester.tap(centerResolved);
     await tester.pumpAndSettle();
     expect(find.text('Laporan saya selesai'), findsOneWidget);
@@ -665,6 +667,8 @@ void main() {
     final administration = find.text('Administrasi komunitas');
     await tester.scrollUntilVisible(administration, 180, scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(administration);
+    await tester.pumpAndSettle();
+    expect(administration.hitTestable(), findsOneWidget);
     await tester.tap(administration);
     await tester.pumpAndSettle();
     expect(find.text('Admin FAM'), findsOneWidget);
@@ -676,6 +680,8 @@ void main() {
       final card = find.byKey(ValueKey('admin-$field'));
       await tester.scrollUntilVisible(card, 180, scrollable: scroll);
       await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      expect(card.hitTestable(), findsOneWidget);
       await tester.tap(card);
       await tester.pumpAndSettle();
     }
