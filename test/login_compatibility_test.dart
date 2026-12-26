@@ -343,7 +343,7 @@ void main() {
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(find.text('Komentar pada notifikasi', findRichText: true), findsOneWidget);
     final reply = find.byTooltip('Balas komentar');
-    expect(find.text('Balas'), findsOneWidget);
+    expect(find.descendant(of: reply, matching: find.text('Balas')), findsOneWidget);
     await tester.ensureVisible(reply);
     await tester.pumpAndSettle();
     await tester.tap(reply);
