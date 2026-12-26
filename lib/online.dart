@@ -6251,48 +6251,61 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
   @override
   Widget build(BuildContext context) {
     if (!widget.composer) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          widget.avatar,
-          const SizedBox(width: 10),
-          Expanded(child: TextField(
-            key: const ValueKey('reply-inline-input'),
-            controller: editor,
-            focusNode: focus,
-            readOnly: sending,
-            minLines: 1,
-            maxLines: 6,
-            maxLength: 4000,
-            style: const TextStyle(fontSize: 17, height: 1.4),
-            onChanged: (_) => setState(() => failed = false),
-            decoration: const InputDecoration(
-              hintText: 'Posting balasan Anda',
-              filled: false, isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 10),
-              border: InputBorder.none, enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none, counterText: '',
-            ),
-          )),
-          if (widget.onMention != null) IconButton(
-            tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email, size: 19),
-            onPressed: sending ? null : () async {
-              await widget.onMention!(editor);
-              if (mounted) setState(() => failed = false);
-            },
-          ),
-          const SizedBox(width: 4),
-          FilledButton(
-            key: const ValueKey('reply-inline-submit'),
-            onPressed: sending || editor.text.trim().isEmpty ? null : submit,
-            style: FilledButton.styleFrom(shape: const StadiumBorder(),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),
-            child: Text(sending ? 'Mengirim…' : 'Balas'),
-          ),
-        ]),
-        if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
-          child: Text('Balasan gagal dikirim. Coba lagi.',
-            style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      ]);
+      final field = Expanded(child: TextField(
+        key: const ValueKey('reply-inline-input'),
+        controller: editor,
+        focusNode: focus,
+        readOnly: sending,
+        minLines: 1,
+        maxLines: 6,
+        maxLength: 4000,
+        style: const TextStyle(fontSize: 17, height: 1.4),
+        onChanged: (_) => setState(() => failed = false),
+        decoration: const InputDecoration(
+          hintText: 'Posting balasan Anda',
+          filled: false, isDense: true,
+          contentPadding: EdgeInsets.symmetric(vertical: 10),
+          border: InputBorder.none, enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none, counterText: '',
+        ),
+      ));
+      final mention = widget.onMention == null ? null : IconButton(
+        tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email, size: 19),
+        onPressed: sending ? null : () async {
+          await widget.onMention!(editor);
+          if (mounted) setState(() => failed = false);
+        },
+      );
+      final send = FilledButton(
+        key: const ValueKey('reply-inline-submit'),
+        onPressed: sending || editor.text.trim().isEmpty ? null : submit,
+        style: FilledButton.styleFrom(shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),
+        child: Text(sending ? 'Mengirim…' : 'Balas'),
+      );
+      return LayoutBuilder(builder: (context, constraints) {
+        final compact = constraints.maxWidth < 430 || MediaQuery.textScalerOf(context).scale(1) > 1.5;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            widget.avatar,
+            const SizedBox(width: 10),
+            field,
+            if (!compact) ...[
+              if (mention != null) mention,
+              const SizedBox(width: 4),
+              send,
+            ],
+          ]),
+          if (compact) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            if (mention != null) mention,
+            const SizedBox(width: 4),
+            send,
+          ]),
+          if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
+            child: Text('Balasan gagal dikirim. Coba lagi.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error))),
+        ]);
+      });
     }
     return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
