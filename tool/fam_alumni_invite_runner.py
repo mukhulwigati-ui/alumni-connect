@@ -19,7 +19,7 @@ UUID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 TOKEN = re.compile(r"[a-f0-9]{64}")
 JWT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 DISABLE = "update fam_private.alumni_invite_control set mode='disabled',updated_at=now() where singleton=true;"
-CLAIM = "select coalesce(fam_private.claim_alumni_invite_batch()::text,'');"
+CLAIM = "select coalesce(fam_invite_runner_private.claim_alumni_invite_batch()::text,'');"
 
 
 class StopDispatch(RuntimeError):
@@ -65,12 +65,19 @@ def preflight(env, sql=query):
 select (
  current_user='postgres'
  and (select count(*)=4 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-   where n.nspname='fam_private' and p.proname in ('dispatch_alumni_invites',
-   'claim_alumni_invite_batch','prepare_alumni_invite_batch','complete_alumni_invite_batch')
+   where ((n.nspname='fam_private' and p.proname='dispatch_alumni_invites'
+           and trim(p.prosrc)='select 0;')
+       or (n.nspname='fam_invite_runner_private' and p.proname in
+           ('claim_alumni_invite_batch','prepare_alumni_invite_batch','complete_alumni_invite_batch')
+           and p.prosrc !~* '(net[.]http_|extensions[.]http)'))
    and pg_get_userbyid(p.proowner)='postgres' and not p.prosecdef
    and not has_function_privilege('anon',p.oid,'EXECUTE')
    and not has_function_privilege('authenticated',p.oid,'EXECUTE')
    and not has_function_privilege('service_role',p.oid,'EXECUTE'))
+ and not has_schema_privilege('anon','fam_invite_runner_private','USAGE')
+ and not has_schema_privilege('authenticated','fam_invite_runner_private','USAGE')
+ and not has_schema_privilege('service_role','fam_invite_runner_private','USAGE')
+ and current_setting('log_statement') in ('none','ddl')
  and (select count(*)=2 from vault.secrets where name in
    ('fam_alumni_invite_job_token','fam_alumni_invite_gateway_jwt'))
  and not exists(select 1 from cron.job where command ilike '%dispatch_alumni_invites%')
@@ -94,7 +101,7 @@ def dispatch(env, sql=query, send=invoke):
             raise StopDispatch()
         # UUID is strictly validated before interpolation; values never logged.
         prepared = json.loads(sql(
-            f"select coalesce(fam_private.prepare_alumni_invite_batch('{batch_id}'::uuid)::text,'null');", env))
+            f"select coalesce(fam_invite_runner_private.prepare_alumni_invite_batch('{batch_id}'::uuid)::text,'null');", env))
         if not isinstance(prepared, dict) or set(prepared) != {"count", "invite_token", "gateway_jwt"}:
             raise StopDispatch()
         expected = prepared["count"]
@@ -106,7 +113,7 @@ def dispatch(env, sql=query, send=invoke):
         result = send(batch_id, token, jwt)
         if result != {"sent": expected, "failed": 0, "held": 0}:
             raise StopDispatch()
-        if sql(f"select fam_private.complete_alumni_invite_batch('{batch_id}'::uuid,{expected});", env) != "t":
+        if sql(f"select fam_invite_runner_private.complete_alumni_invite_batch('{batch_id}'::uuid,{expected});", env) != "t":
             raise StopDispatch()
         return expected
     except BaseException:

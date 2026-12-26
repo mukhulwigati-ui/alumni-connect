@@ -22,11 +22,14 @@ begin
   end if;
 end
 $check$;
+-- Dedicated private schema; do not change existing fam_private usage.
+create schema fam_invite_runner_private authorization postgres;
+revoke all on schema fam_invite_runner_private from public,anon,authenticated,service_role;
 -- Remove the legacy credential-bearing transport; old invocations are inert.
 create or replace function fam_private.dispatch_alumni_invites()
 returns integer language sql security invoker set search_path to ''
 as $disabled$ select 0; $disabled$;
-create or replace function fam_private.claim_alumni_invite_batch()
+create or replace function fam_invite_runner_private.claim_alumni_invite_batch()
 returns uuid
 language plpgsql
 security invoker
@@ -104,7 +107,7 @@ $function$;
 
 -- In-memory credentials returned only to the trusted postgres runner.
 -- No recipient rows, credentials in arguments, public RPC or network dispatch.
-create or replace function fam_private.prepare_alumni_invite_batch(bid uuid)
+create or replace function fam_invite_runner_private.prepare_alumni_invite_batch(bid uuid)
 returns jsonb language plpgsql stable security invoker set search_path to ''
 as $function$
 declare
@@ -139,7 +142,7 @@ begin
 end
 $function$;
 
-create or replace function fam_private.complete_alumni_invite_batch(bid uuid, expected integer)
+create or replace function fam_invite_runner_private.complete_alumni_invite_batch(bid uuid, expected integer)
 returns boolean language plpgsql security invoker set search_path to ''
 as $function$
 declare
@@ -163,17 +166,20 @@ end
 $function$;
 
 revoke all on function fam_private.dispatch_alumni_invites(),
- fam_private.claim_alumni_invite_batch(),
- fam_private.prepare_alumni_invite_batch(uuid),
- fam_private.complete_alumni_invite_batch(uuid,integer)
+ fam_invite_runner_private.claim_alumni_invite_batch(),
+ fam_invite_runner_private.prepare_alumni_invite_batch(uuid),
+ fam_invite_runner_private.complete_alumni_invite_batch(uuid,integer)
  from public,anon,authenticated,service_role;
 do $check$
 begin
-  if exists (select 1 from pg_proc p where p.oid in
+  if has_schema_privilege('anon','fam_invite_runner_private','USAGE')
+    or has_schema_privilege('authenticated','fam_invite_runner_private','USAGE')
+    or has_schema_privilege('service_role','fam_invite_runner_private','USAGE')
+    or exists (select 1 from pg_proc p where p.oid in
       ('fam_private.dispatch_alumni_invites()'::regprocedure,
-       'fam_private.claim_alumni_invite_batch()'::regprocedure,
-       'fam_private.prepare_alumni_invite_batch(uuid)'::regprocedure,
-       'fam_private.complete_alumni_invite_batch(uuid,integer)'::regprocedure)
+       'fam_invite_runner_private.claim_alumni_invite_batch()'::regprocedure,
+       'fam_invite_runner_private.prepare_alumni_invite_batch(uuid)'::regprocedure,
+       'fam_invite_runner_private.complete_alumni_invite_batch(uuid,integer)'::regprocedure)
     and (pg_get_userbyid(p.proowner)<>'postgres' or p.prosecdef
       or has_function_privilege('anon',p.oid,'EXECUTE')
       or has_function_privilege('authenticated',p.oid,'EXECUTE')

@@ -36,3 +36,5 @@ unconfirmed sign-up. The official API rejects confirmed existing accounts.
 
 The separate CI checks run against a network-isolated synthetic PostgreSQL
 container and mock HTTPS/SQL Python tests. No live credentials or sends.
+
+New functions live in dedicated postgres-only fam_invite_runner_private schema. Existing fam_private access is unchanged; legacy dispatcher remains inert and non-executable by API roles.
