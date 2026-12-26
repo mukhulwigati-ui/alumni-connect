@@ -34,6 +34,7 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var rejectComment = false;
+  var denyProfileDiscussion = false;
   var termsAccepted = true;
   final profileReportWrites = <Map<String,dynamic>>[];
   final dmMessages = <Map<String,dynamic>>[];
@@ -195,6 +196,8 @@ void main() {
               ? {...post, 'body': '[UMKM FAM]\nKopi uji\nHarga: 15000\nWhatsApp: https://wa.me/628111111111', 'is_repost': false, 'photo_attached': false}
               : modern ? {...post, 'body': 'Postingan alumni di desktop'} : post;
             final idFilter = request.url.queryParameters['id'];
+            if (denyProfileDiscussion && idFilter == 'eq.$postId' &&
+                request.url.queryParameters['school_id'] == 'eq.$schoolId') return json([]);
             final matching = [...newPhotoPosts, row].where((p) => 'eq.${p['id']}' == idFilter).firstOrNull;
             if (pinFixture && request.url.queryParameters['author_id'] == 'eq.$userId') {
               if (idFilter?.startsWith('eq.') == true) return json(matching ?? {});
@@ -415,24 +418,77 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(discussion);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(find.text('Profil alumni'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
     expect(find.text('Komentar pada notifikasi', findRichText: true), findsOneWidget);
-    final reply = find.byTooltip('Balas komentar');
+    final inlineInput = find.byKey(const ValueKey('reply-inline-input'));
+    final sendInline = find.byKey(const ValueKey('reply-inline-submit'));
+    final initialCount = comments.length;
+    addTearDown(() {
+      comments.removeWhere((c) => {'Komentar langsung dari profil', 'Balasan dari profil'}.contains(c['body']));
+      rejectComment = false;
+      denyProfileDiscussion = false;
+    });
+    await tester.ensureVisible(inlineInput);
+    await tester.enterText(inlineInput, 'Komentar langsung dari profil');
+    await tester.pump();
+    rejectComment = true;
+    await tester.ensureVisible(sendInline);
+    await tester.tap(sendInline);
+    await tester.pumpAndSettle();
+    expect(find.text('Balasan gagal dikirim. Coba lagi.'), findsOneWidget);
+    expect(comments.length, initialCount);
+    rejectComment = false;
+    await tester.tap(sendInline);
+    await tester.pumpAndSettle();
+    expect(comments.any((c) => c['parent_id'] == null && c['body'] == 'Komentar langsung dari profil'), isTrue);
+    expect(find.text('Komentar langsung dari profil', findRichText: true), findsOneWidget);
+    expect(find.text('· ${initialCount + 1} komentar'), findsOneWidget);
+
+    final reply = find.descendant(of: find.byKey(const ValueKey('comment-$commentId')),
+      matching: find.byTooltip('Balas komentar'));
     expect(find.descendant(of: reply, matching: find.text('Balas')), findsOneWidget);
     await tester.ensureVisible(reply);
     await tester.pumpAndSettle();
     await tester.tap(reply);
     await tester.pumpAndSettle();
-    addTearDown(() => comments.removeWhere((c) => c['body'] == 'Balasan dari profil'));
-    await tester.enterText(find.byKey(const ValueKey('reply-composer-input')), 'Balasan dari profil');
+    expect(find.text('Membalas Alumni penulis uji'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-composer-input')), findsNothing);
+    await tester.enterText(inlineInput, 'Balasan dari profil');
     await tester.pump();
-    final send = find.byKey(const ValueKey('reply-composer-submit'));
-    expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
-    await tester.tap(send);
+    expect(tester.widget<FilledButton>(sendInline).onPressed, isNotNull);
+    await tester.ensureVisible(sendInline);
+    await tester.tap(sendInline);
     await tester.pumpAndSettle();
     expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil'), isTrue);
     expect(find.text('Balasan dari profil', findRichText: true), findsOneWidget);
-    await tester.tap(find.byTooltip('Tutup detail postingan'));
+    expect(find.text('· ${initialCount + 2} komentar'), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(find.text('Profil alumni'), findsOneWidget);
+
+    final collapse = find.text('Sembunyikan komentar');
+    await tester.ensureVisible(collapse);
+    await tester.pumpAndSettle();
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+    expect(inlineInput, findsNothing);
+    // Simulate permission revoked after the original profile post was listed.
+    denyProfileDiscussion = true;
+    await tester.ensureVisible(discussion);
+    await tester.tap(discussion);
+    await tester.pumpAndSettle();
+    expect(find.text('Percakapan tidak tersedia.'), findsOneWidget);
+    expect(find.text('Komentar pada notifikasi', findRichText: true), findsNothing);
+    expect(inlineInput, findsNothing);
+    denyProfileDiscussion = false;
+    final retry = find.text('Coba lagi');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(inlineInput, findsOneWidget);
+    expect(find.text('Komentar pada notifikasi', findRichText: true), findsOneWidget);
+    await tester.ensureVisible(collapse);
+    await tester.tap(collapse);
     await tester.pumpAndSettle();
     final repliesTab = find.widgetWithText(Tab, 'Balasan');
     await tester.ensureVisible(repliesTab);
@@ -447,9 +503,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(conversation);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
-    await tester.tap(find.byTooltip('Tutup detail postingan'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(find.text('Profil alumni'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-inline-input')), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
