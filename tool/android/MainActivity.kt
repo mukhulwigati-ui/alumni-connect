@@ -25,6 +25,8 @@ import kotlin.math.max
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.embedding.android.FlutterActivity
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.UpdateAvailability
 
 class MainActivity : FlutterActivity() {
     private var linkChannel: MethodChannel? = null
@@ -60,6 +62,75 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Play alone decides whether this installed account/app is eligible. */
+    private fun playInstalled(): Boolean = try {
+        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstallerPackageName(packageName)
+        }
+        installer == "com.android.vending"
+    } catch (_: Exception) { false }
+
+    @Suppress("DEPRECATION")
+    private fun installedVersion(): Long {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+        else info.versionCode.toLong()
+    }
+
+    private fun playUpdate(result: MethodChannel.Result, openStore: Boolean, expected: Int? = null) {
+        var completed = false
+        fun finish(value: Any?) {
+            if (!completed) {
+                completed = true
+                result.success(value)
+            }
+        }
+        fun unavailable() { finish(if (openStore) false else null) }
+        if (!playInstalled() || isFinishing || isDestroyed ||
+            (openStore && (expected == null || expected <= 0 || !hasWindowFocus()))) {
+            unavailable()
+            return
+        }
+        // Never launch Play belatedly after the Flutter call has timed out.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ unavailable() }, 7000L)
+        try {
+            AppUpdateManagerFactory.create(applicationContext).appUpdateInfo
+                .addOnSuccessListener { info ->
+                    if (completed) return@addOnSuccessListener
+                    try {
+                        if (isFinishing || isDestroyed || !playInstalled() ||
+                            (openStore && !hasWindowFocus()) ||
+                            info.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) {
+                            unavailable()
+                            return@addOnSuccessListener
+                        }
+                        val version = info.availableVersionCode()
+                        if (version <= 0 || version.toLong() <= installedVersion()) {
+                            unavailable()
+                            return@addOnSuccessListener
+                        }
+                        if (!openStore) {
+                            finish(version)
+                        } else if (version != expected) {
+                            // A new eligibility/version decision must be shown afresh.
+                            unavailable()
+                        } else {
+                            val store = Intent(Intent.ACTION_VIEW,
+                                android.net.Uri.parse("market://details?id=$packageName"))
+                                .setPackage("com.android.vending")
+                            startActivity(store)
+                            finish(true)
+                        }
+                    } catch (_: Exception) { unavailable() }
+                }
+                .addOnFailureListener { unavailable() }
+                .addOnCanceledListener { unavailable() }
+        } catch (_: Exception) { unavailable() }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.platformViewsController.registry.registerViewFactory(
@@ -68,6 +139,13 @@ class MainActivity : FlutterActivity() {
                     FamYoutubeView(context, this@MainActivity, args as? String)
             }
         )
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/play-update").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "availableVersion" -> playUpdate(result, false)
+                "openUpdate" -> playUpdate(result, true, call.arguments as? Int)
+                else -> result.notImplemented()
+            }
+        }
         pendingLink = famLink(intent)
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fam/links")
         linkChannel?.setMethodCallHandler { call, result ->

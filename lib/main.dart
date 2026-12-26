@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'fam_update_notice.dart';
 import 'fam_egress.dart';
 import 'package:http/http.dart' as http;
 import 'push.dart';
@@ -63,6 +64,7 @@ class _AlumniConnectAppState extends State<AlumniConnectApp> {
       theme: famTheme().copyWith(pageTransitionsTheme: transitions),
       darkTheme: famTheme(brightness: Brightness.dark).copyWith(pageTransitionsTheme: transitions),
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      builder: (context, child) => FamUpdateNotice(child: child ?? const SizedBox.shrink()),
       home: OnlineHome(onToggleTheme: toggleTheme),
     );
   }

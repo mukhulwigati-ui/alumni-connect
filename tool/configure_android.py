@@ -8,6 +8,17 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 VALUE = ANDROID + "value"
 
+def configure_play_update() -> None:
+    gradle = Path("android/app/build.gradle.kts")
+    source = gradle.read_text()
+    dependency = 'implementation("com.google.android.play:app-update:2.1.0")'
+    if dependency in source:
+        return
+    if "com.google.android.play:app-update:" in source:
+        raise ValueError("Unexpected Play in-app update library version")
+    gradle.write_text(source + "\n\ndependencies {\n    " + dependency + "\n}\n")
+
+
 def configure_signing() -> None:
     if environ.get("FAM_ANDROID_SIGNED_RELEASE") != "true":
         return
@@ -115,4 +126,5 @@ def configure() -> None:
 
 if __name__ == "__main__":
     configure()
+    configure_play_update()
     configure_signing()
