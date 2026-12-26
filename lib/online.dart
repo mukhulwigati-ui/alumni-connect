@@ -6,6 +6,7 @@ import 'fam_egress.dart';
 import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
 import 'fam_konsul.dart';
+import 'fam_inbox.dart';
 import 'fam_youtube.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
@@ -330,6 +331,82 @@ class _OnlineHomeState extends State<OnlineHome> {
     }
   }
 
+  int inboxUnreadCount = 0;
+  String? inboxUnreadScope;
+  bool inboxUnreadLoading = false;
+  int get inboxUnread => inboxUnreadScope == '$school:${db.auth.currentUser?.id}' ? inboxUnreadCount : 0;
+
+  Future<void> refreshInboxUnread() async {
+    final viewer = db.auth.currentUser?.id;
+    final sid = school;
+    if (!mounted || viewer == null || sid == null || legacyBackend || quotaMode >= 4 ||
+        inboxUnreadLoading || !members.any((r) => r['school_id'] == sid && r['user_id'] == viewer && r['status'] == 'approved')) return;
+    bool current() => mounted && db.auth.currentUser?.id == viewer && school == sid;
+    inboxUnreadLoading = true;
+    try {
+      final result = await db.rpc('fam_dm_unread', params: {'sid': sid});
+      if (current()) setState(() {
+        inboxUnreadScope = '$sid:$viewer';
+        inboxUnreadCount = result is num && result >= 0 ? result.toInt() : 0;
+      });
+    } catch (_) {
+      if (current()) setState(() { inboxUnreadScope = null; inboxUnreadCount = 0; });
+    } finally { inboxUnreadLoading = false; }
+  }
+
+  Future<void> openInbox({FamInboxPeer? initialPeer}) async {
+    final viewer = db.auth.currentUser?.id;
+    final sid = school;
+    if (viewer == null || sid == null || legacyBackend) return;
+    bool current() => mounted && db.auth.currentUser?.id == viewer && school == sid &&
+        members.any((r) => r['school_id'] == sid && r['user_id'] == viewer && r['status'] == 'approved');
+    void guard() { if (!current()) throw StateError('Inbox tidak tersedia.'); }
+    Future<List<Map<String,dynamic>>> readRows(String method, Map<String,dynamic> params) async {
+      guard();
+      final result = await db.rpc(method,params: {'sid':sid,...params});
+      guard();
+      return (result as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
+    }
+    if (!current()) return;
+    await openCommunityPage('Inbox', (pageContext) => FamInboxPage(
+      viewer: viewer, isCurrent: current, initialPeer: initialPeer,
+      readThreads: (offset) => readRows('fam_dm_threads',{'page_offset':offset}),
+      readMessages: (peer,before) => readRows('fam_dm_read',{'peer':peer,'before_id':before}),
+      send: (peer,body) async {
+        guard();
+        if (!await ensureTerms(pageContext)) return false;
+        guard();
+        final result = await db.rpc('fam_dm_send',params: {'sid':sid,'peer':peer,'message_text':body});
+        guard();
+        return result is num && result > 0;
+      },
+      markRead: (peer,through) async {
+        guard();
+        await db.rpc('fam_dm_mark_read',params: {'sid':sid,'peer':peer,'through_id':through});
+        guard();
+      },
+      report: (mid,reason) async {
+        guard();
+        await db.rpc('fam_dm_report',params: {'sid':sid,'mid':mid,'why':reason});
+        guard();
+      },
+      block: (peer) async {
+        guard();
+        try {
+          await db.from('member_preferences').insert({'school_id':sid,'target_id':peer,'kind':'block'});
+        } on PostgrestException catch (e) {
+          if (e.code != '23505') rethrow;
+        }
+        guard();
+        openPostDetails.removeWhere((row) => row['author_id'] == peer);
+        unawaited(quietly('inbox-block-refresh', load));
+      },
+      startConversation: () { if (current()) returnToCommunityTab(1); },
+      onUnreadChanged: () { if (current()) unawaited(refreshInboxUnread()); },
+    ));
+    if (current()) await refreshInboxUnread();
+  }
+
   Future<void> openAlumniProfile(String target) async {
     final viewer = db.auth.currentUser?.id;
     final sid = school;
@@ -369,6 +446,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
       banner: profileBanner(target, viewer),
       onReport: legacyBackend ? null : (profile) => reportProfile(target, profile['display_name'].toString()),
+      onMessage: legacyBackend ? null : (profile) => openInbox(initialPeer: FamInboxPeer(target, profile['display_name']?.toString() ?? 'Alumni')),
       activity: (profile) => profileActivity(sid, target, viewer, profile['display_name'].toString(), role: profile['verified_management_role'], pinId: profile['pinned_post_id'] as String?),
     ));
   }
@@ -1119,13 +1197,14 @@ class _OnlineHomeState extends State<OnlineHome> {
   String? notificationUser;
   bool notificationLoading = false;
   bool notificationError = false;
-  int get unread => notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications, if (isAdmin) ...registrationNotifications].where((n) => n['read_at'] == null).length : 0;
+  int get unread => inboxUnread + (notificationUser == db.auth.currentUser?.id ? [...notifications, ...mentionNotifications, if (isAdmin) ...registrationNotifications].where((n) => n['read_at'] == null).length : 0);
   Widget notificationIcon() => Badge(isLabelVisible: unread > 0, backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.notifications_outlined));
   Future<void> loadNotifications() async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
     if (uid == null || sid == null || quotaMode >= 4 || notificationLoading || !members.any((m) => m['user_id'] == uid && m['school_id'] == school && m['status'] == 'approved')) return;
     notificationLoading = true;
+    if (!legacyBackend) unawaited(refreshInboxUnread());
     try {
       final rows = await db.from('reply_notifications').select('comment_id,read_at,post_comments!inner(id,body,author_id,created_at,post_id)').eq('recipient_id',uid).order('read_at',nullsFirst:true).limit(100);
       final mentions = legacyBackend ? <Map<String, dynamic>>[] : await db.from('alumni_mentions').select('id,actor_id,post_id,comment_id,read_at,created_at')
@@ -1183,6 +1262,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       );
     }
     return [
+      if (!legacyBackend && inboxUnread > 0) ListTile(
+        leading: const Icon(Icons.mail_outline),
+        title: const Text('Pesan pribadi baru'),
+        subtitle: Text('$inboxUnread pesan belum dibaca'),
+        trailing: const Icon(Icons.chevron_right), onTap: () => openInbox(),
+      ),
       FamNotificationGroup(label: 'Belum dibaca', entries: entries.where((e) => e.unread).toList(), buildRow: row),
       FamNotificationGroup(label: 'Sudah dibaca', entries: entries.where((e) => !e.unread).toList(), buildRow: row),
     ];
@@ -1804,6 +1889,9 @@ class _OnlineHomeState extends State<OnlineHome> {
     mentionNotifications.clear();
     registrationNotifications.clear();
     notificationUser = null;
+    inboxUnreadCount = 0;
+    inboxUnreadScope = null;
+    inboxUnreadLoading = false;
     notificationError = false;
     expanded.clear();
     expandedReplies.clear();
@@ -4008,6 +4096,7 @@ update(() { sending = true; error = null; });
                         else if (value == 'bulletin') { openBulletin(); }
                         else if (value == 'agenda') { openBulletin(agenda: true); }
                         else if (value == 'konsul') { openKonsul(); }
+                        else if (value == 'inbox') { openInbox(); }
                         else if (value == 'admin') { openAdmin(); }
                         else if (value == 'retry-role') { retryManagementRole(); }
                         else { returnToCommunityTab(int.parse(value)); }
@@ -4015,6 +4104,7 @@ update(() { sending = true; error = null; });
                       itemBuilder: (_) => [
                         PopupMenuItem(value: 'data-saver', child: Text(dataSaverMenuLabel)),
                         const PopupMenuItem(value: 'konsul', child: Text('Konsul')),
+                        if (!legacyBackend) PopupMenuItem(value: 'inbox', child: Text(inboxUnread > 0 ? 'Inbox ($inboxUnread)' : 'Inbox')),
                         for (final (index, item) in tabs.indexed)
                           if (!visible.contains(index))
                             PopupMenuItem(value: '$index', child: Text(item.$2)),
@@ -4435,6 +4525,7 @@ update(() { sending = true; error = null; });
                 case 'announcement': openBulletin(); break;
                 case 'agenda': openBulletin(agenda: true); break;
                 case 'konsul': openKonsul(); break;
+                case 'inbox': openInbox(); break;
                 case 'profile': selectTab(2); break;
                 case 'saved': selectTab(4); break;
                  case 'umkm': selectTab(6); break;
@@ -4453,6 +4544,7 @@ update(() { sending = true; error = null; });
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
               if (approved) const PopupMenuItem(value: 'konsul', child: ListTile(leading: Icon(Icons.location_city_outlined), title: Text('Konsul'))),
+              if (approved && !legacyBackend) PopupMenuItem(value: 'inbox', child: ListTile(leading: const Icon(Icons.mail_outline), title: Text(inboxUnread > 0 ? 'Inbox ($inboxUnread)' : 'Inbox'))),
               if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
               if (approved && managementRoleChecking)
                 const PopupMenuItem(value: 'retry-role', enabled: false, child: ListTile(leading: Icon(Icons.hourglass_top), title: Text('Memeriksa jabatan…'))),
@@ -4735,7 +4827,7 @@ update(() { sending = true; error = null; });
               if (approved && tab == 3) ...[
                 if (!desktop) heading('Notifikasi', 'AKTIVITAS ALUMNI'),
                 if (notificationError) const Padding(padding: EdgeInsets.all(16), child: Text('Notifikasi belum dapat dimuat. Tarik untuk mencoba lagi.')),
-                if (!notificationError && notifications.isEmpty && mentionNotifications.isEmpty && (!isAdmin || registrationNotifications.isEmpty)) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
+                if (!notificationError && inboxUnread == 0 && notifications.isEmpty && mentionNotifications.isEmpty && (!isAdmin || registrationNotifications.isEmpty)) const Padding(padding: EdgeInsets.all(24), child: Text('Belum ada notifikasi baru.')),
                 if (notificationUser == user.id) ...buildNotificationGroups(),
               ],
               if (approved && tab == 2) ...[
@@ -5551,9 +5643,10 @@ class FamReportsPage extends StatefulWidget {
 class _FamReportsPageState extends State<FamReportsPage> {
   List<Map<String,dynamic>> rows = [];
   bool busy = false;
-  late String reportKind = {'post','comment','profile'}.contains(widget.initialKind) ? widget.initialKind : 'post';
+  late String reportKind = {'post','comment','profile','message'}.contains(widget.initialKind) ? widget.initialKind : 'post';
   bool get comments => reportKind == 'comment';
   bool get profiles => reportKind == 'profile';
+  bool get messageReports => reportKind == 'message';
   String error = '';
   @override
   void initState() { super.initState(); refresh(); }
@@ -5563,7 +5656,7 @@ class _FamReportsPageState extends State<FamReportsPage> {
     if (viewer == null) return;
     setState(() { busy = true; error = ''; rows = []; });
     try {
-      final result = await db.rpc(profiles ? 'fam_pending_profile_reports' : comments ? 'fam_pending_comment_reports' : 'fam_reports_pending', params: {'sid': widget.sid});
+      final result = await db.rpc(messageReports ? 'fam_dm_reports_pending' : profiles ? 'fam_pending_profile_reports' : comments ? 'fam_pending_comment_reports' : 'fam_reports_pending', params: {'sid': widget.sid});
       if (mounted && db.auth.currentUser?.id == viewer) setState(() {
         rows = (result as List).map((v) => Map<String,dynamic>.from(v as Map)).toList();
       });
@@ -5579,7 +5672,8 @@ class _FamReportsPageState extends State<FamReportsPage> {
     final kind = reportKind;
     final isComment = comments;
     final isProfile = profiles;
-    if (viewer == null || busy || (isProfile && remove)) return;
+    final isMessage = messageReports;
+    if (viewer == null || busy || ((isProfile || isMessage) && remove)) return;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: Text(remove ? (isComment ? 'Hapus isi komentar?' : 'Hapus postingan?') : 'Tutup laporan?'),
       content: Text(remove && isComment ? 'Isi komentar akan diganti, tetapi rangkaian balasan tetap tersedia.' : 'Tindakan ini akan dicatat oleh sistem moderasi.'),
@@ -5591,7 +5685,9 @@ class _FamReportsPageState extends State<FamReportsPage> {
     if (ok != true || !mounted || busy || reportKind != kind || db.auth.currentUser?.id != viewer) return;
     setState(() => busy = true);
     try {
-      if (isProfile) {
+      if (isMessage) {
+        await db.rpc('fam_dm_resolve_report', params: {'sid': widget.sid, 'rid': row['id']});
+      } else if (isProfile) {
         await db.rpc('fam_resolve_profile_report', params: {'sid': widget.sid, 'rid': row['id']});
       } else if (isComment) {
         await db.rpc('fam_act_comment_report', params: {'sid': widget.sid, 'rid': row['id'], 'decision': remove ? 'remove' : 'resolve'});
@@ -5613,7 +5709,7 @@ class _FamReportsPageState extends State<FamReportsPage> {
     ]),
     body: ListView(primary: true, padding: const EdgeInsets.all(16), children: [
       Wrap(spacing: 8, children: [
-        for (final (value, label) in [('post', 'Postingan'), ('comment', 'Komentar'), ('profile', 'Profil')])
+        for (final (value, label) in [('post', 'Postingan'), ('comment', 'Komentar'), ('profile', 'Profil'), ('message', 'Pesan')])
           ChoiceChip(label: Text(label), selected: reportKind == value, onSelected: busy ? null : (_) {
             if (reportKind == value) return;
             setState(() => reportKind = value);
@@ -5630,10 +5726,10 @@ class _FamReportsPageState extends State<FamReportsPage> {
           const SizedBox(height: 8),
           Text('Alasan: ${row['reason']}'),
           Wrap(spacing: 8, children: [
-            if (profiles && widget.openProfile != null && row['target_id'] is String)
+            if ((profiles || messageReports) && widget.openProfile != null && row['target_id'] is String)
               OutlinedButton(onPressed: busy ? null : () => widget.openProfile!(row['target_id'] as String), child: const Text('Tinjau profil')),
             TextButton(onPressed: busy ? null : () => resolve(row, false), child: const Text('Tutup laporan')),
-            if (!profiles) OutlinedButton(onPressed: busy ? null : () => resolve(row, true), child: Text(comments ? 'Hapus isi komentar' : 'Hapus postingan')),
+            if (!profiles && !messageReports) OutlinedButton(onPressed: busy ? null : () => resolve(row, true), child: Text(comments ? 'Hapus isi komentar' : 'Hapus postingan')),
           ]),
         ],
       ))),
