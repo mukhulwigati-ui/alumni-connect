@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:alumni_connect/fam_inbox.dart';
+
+void main() {
+  for (final width in [320.0, 1100.0]) {
+    testWidgets('Messenger-style text room fits narrow and wide themes at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 760);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var reads = 0;
+      var preferences = 0;
+      var blocks = 0;
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.green, brightness: width < 500 ? Brightness.light : Brightness.dark);
+      final rows = <Map<String,dynamic>>[
+        {'id':3,'sender_id':'me','body':'Pesan keluar terakhir','created_at':'2020-01-02T09:05:00'},
+        {'id':2,'sender_id':'me','body':'Pesan keluar sebelumnya','created_at':'2020-01-02T09:04:00'},
+        {'id':1,'sender_id':'peer','body':'Pesan masuk satu','created_at':'2020-01-01T08:03:00'},
+      ];
+      const name = 'Alumni Nama Panjang Untuk Percakapan';
+      await tester.pumpWidget(MaterialApp(theme: ThemeData(colorScheme:scheme), home: FamInboxPage(
+        viewer:'me',isCurrent:()=>true,initialPeer: const FamInboxPeer('peer',name),
+        readThreads: (_) async => [],
+        readMessages: (_,__) async { reads++; return rows; },
+        send: (_,__) async => true, markRead: (_,__) async {},
+        report: (_,__) async {}, block: (_) async { blocks++; },
+        startConversation: () {}, onUnreadChanged: () {},
+        managePreferences: () async { preferences++; },
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+      expect(find.text('Pesan pribadi'), findsOneWidget);
+      expect(find.text('2 Jan 2020'), findsOneWidget);
+      expect(find.text('1 Jan 2020'), findsOneWidget);
+      expect(find.text('09:05'), findsOneWidget);
+      expect(find.text('09:04'), findsNothing);
+      expect(tester.widget<Text>(find.text('Pesan keluar terakhir')).style!.color, scheme.onPrimary);
+      expect(tester.widget<Text>(find.text('Pesan masuk satu')).style!.color, scheme.onSurface);
+      expect(find.byKey(const ValueKey('inbox-message-editor')), findsOneWidget);
+      expect(find.byIcon(Icons.attach_file), findsNothing);
+      expect(find.byIcon(Icons.video_call), findsNothing);
+      expect(find.byTooltip('Laporkan pesan'), findsOneWidget);
+      await tester.tap(find.byTooltip('Opsi percakapan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Muat ulang pesan'));
+      await tester.pumpAndSettle();
+      expect(reads,2);
+      await tester.tap(find.byTooltip('Opsi percakapan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kelola blokir dan mute'));
+      await tester.pumpAndSettle();
+      expect(preferences,1);
+      await tester.tap(find.byTooltip('Opsi percakapan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blokir alumni'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(blocks,0);
+      expect(tester.takeException(),isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+}
