@@ -1557,6 +1557,8 @@ void main() {
       await tester.scrollUntilVisible(discussion, 200, scrollable: find.byType(Scrollable).first);
     }
     await tester.ensureVisible(discussion);
+    await tester.pumpAndSettle();
+    expect(discussion.hitTestable(), findsOneWidget);
     await tester.tap(discussion);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
@@ -1575,9 +1577,11 @@ void main() {
     final editor = find.byKey(const ValueKey('reply-inline-input'));
     final send = find.byKey(const ValueKey('reply-inline-submit'));
     await tester.ensureVisible(editor);
+    await tester.pumpAndSettle();
     await tester.enterText(editor, 'Komentar mobile setelah persetujuan');
     await tester.pump();
     await tester.ensureVisible(send);
+    await tester.pumpAndSettle();
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
