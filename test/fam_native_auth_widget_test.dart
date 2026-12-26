@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:alumni_connect/fam_auth_links.dart';
+import 'package:alumni_connect/main.dart';
 import 'package:alumni_connect/online.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -58,6 +59,28 @@ void main() {
   });
 
   setUp(() => requests.clear());
+
+  testWidgets('real app entry point shows Play-confirmed optional update on login page', (tester) async {
+    const updateChannel = MethodChannel('fam/play-update');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(updateChannel, (call) async =>
+        call.method == 'availableVersion' ? 5015 : false);
+    addTearDown(() => messenger.setMockMethodCallHandler(updateChannel, null));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(AlumniConnectApp(prefs: prefs));
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan tersedia'), findsOneWidget);
+    final email = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Email');
+    await tester.enterText(email, 'still-here@example.invalid');
+    await tester.tap(find.text('Nanti saja'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan tersedia'), findsNothing);
+    expect(find.text('still-here@example.invalid'), findsOneWidget);
+    expect(requests, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  }, skip: kIsWeb);
 
   testWidgets('native signup redirects confirmation to official app callback', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
