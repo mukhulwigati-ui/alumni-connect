@@ -1,0 +1,103 @@
+"""Exercise the exact production icon/metadata pipeline with the real FAM logo."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+import json
+from pathlib import Path
+import tempfile
+from threading import Thread
+import unittest
+from urllib.request import Request, urlopen
+
+from PIL import Image
+
+from tool.install_web_branding import (
+    install, SOCIAL_PATH, SOCIAL_WIDTH, SOCIAL_HEIGHT, SOCIAL_MAX_BYTES,
+    FALLBACK_TITLE, FALLBACK_DESCRIPTION,
+)
+from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, DESCRIPTION
+from tool.verify_public_seo import (
+    CRAWLERS, require_social_metadata, verify_social_card,
+)
+
+LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
+SHELL = ('<!doctype html><html lang="id"><head><title>Scaffold</title>'
+         '<meta name="description" content="Scaffold">'
+         '<link rel="icon" type="image/png" href="favicon.png">'
+         '<meta name="fam-release" content="fixture"></head><body>'
+         '<script src="flutter_bootstrap.hash.js" async></script></body></html>')
+
+
+class BrandingTest(unittest.TestCase):
+    def test_real_logo_and_public_crawler_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            (web / 'index.html').write_text(SHELL, encoding='utf-8')
+            (web / 'manifest.json').write_text('{"name":"scaffold"}', encoding='utf-8')
+            install(web, LOGO)
+            self.assertEqual((web / 'images/fam_logo.png').read_bytes(), LOGO.read_bytes())
+            self.assertTrue((web / 'images/fam_logo_social_v2.png').exists())
+            self.assertLessEqual((web / 'images/fam_logo_social_v2.png').stat().st_size, SOCIAL_MAX_BYTES)
+            self.assertTrue((web / 'favicon.ico').exists())
+            self.assertTrue((web / 'icons/Icon-512.png').exists())
+            self.assertEqual(json.loads((web / 'manifest.json').read_text())['name'], 'FAM FALUJA')
+            actual_card = (web / SOCIAL_PATH).read_bytes()
+            self.assertLessEqual(len(actual_card), SOCIAL_MAX_BYTES)
+            with Image.open(BytesIO(actual_card)) as card:
+                card.load()
+                self.assertEqual(card.size, (SOCIAL_WIDTH, SOCIAL_HEIGHT))
+                self.assertEqual(card.format, 'JPEG')
+                self.assertEqual(card.mode, 'RGB')
+                self.assertFalse(card.getexif())
+                self.assertFalse(card.info.get('progressive', False))
+                # Confirm the brand artwork is visible rather than a blank image.
+                self.assertTrue(any(lo < hi for lo, hi in card.getextrema()))
+
+            prepare(web)
+            home = (web / 'index.html').read_text(encoding='utf-8')
+            fallback = (web / '404.html').read_text(encoding='utf-8')
+            self.assertIn(PUBLIC, home)
+            self.assertNotIn(PRIVATE, home)
+            self.assertIn(PRIVATE, fallback)
+            self.assertNotIn('application/ld+json', fallback)
+            self.assertNotIn('rel="canonical"', fallback)
+            self.assertIn('flutter_bootstrap.hash.js', home)
+            self.assertIn('fam-release', home)
+            require_social_metadata(home, TITLE, DESCRIPTION)
+            require_social_metadata(fallback, FALLBACK_TITLE, FALLBACK_DESCRIPTION)
+
+            # Exercise an actual local HTTP response with crawler user agents.
+            # The only files served are synthetic HTML and public brand assets.
+            observed = []
+
+            class Handler(SimpleHTTPRequestHandler):
+                def do_GET(self):
+                    observed.append((self.path, self.headers.get('User-Agent')))
+                    super().do_GET()
+
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(web)))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def fetch(path, user_agent):
+                    url = f'http://127.0.0.1:{server.server_port}/' + path
+                    with urlopen(Request(url, headers={'User-Agent': user_agent}), timeout=5) as response:
+                        return response.status, response.headers.get_content_type(), response.read()
+
+                verify_social_card(fetch)
+                self.assertEqual(observed, [
+                    (path, agent)
+                    for agent in CRAWLERS
+                    for path in ('/', '/' + SOCIAL_PATH)
+                ])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
+if __name__ == '__main__':
+    unittest.main()
