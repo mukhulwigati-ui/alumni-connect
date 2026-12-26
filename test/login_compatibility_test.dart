@@ -304,6 +304,10 @@ void main() {
   });
 
   testWidgets('approved user can load feed and reply inbox on the current production schema', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final visibility = VisibilityDetectorController.instance;
     final interval = visibility.updateInterval;
     visibility.updateInterval = Duration.zero;
@@ -333,6 +337,7 @@ void main() {
         uri.queryParameters['school_id'] == 'eq.$schoolId'), isTrue);
     final discussion = find.text('Lihat & tulis komentar');
     await tester.ensureVisible(discussion);
+    await tester.pumpAndSettle();
     await tester.tap(discussion);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
@@ -340,6 +345,7 @@ void main() {
     final reply = find.byTooltip('Balas komentar');
     expect(find.text('Balas'), findsOneWidget);
     await tester.ensureVisible(reply);
+    await tester.pumpAndSettle();
     await tester.tap(reply);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('reply-composer-input')), 'Balasan dari profil');
@@ -351,6 +357,7 @@ void main() {
     await tester.pumpAndSettle();
     final repliesTab = find.widgetWithText(Tab, 'Balasan');
     await tester.ensureVisible(repliesTab);
+    await tester.pumpAndSettle();
     await tester.tap(repliesTab);
     await tester.pumpAndSettle();
     expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
@@ -358,6 +365,7 @@ void main() {
         uri.queryParameters['posts.school_id'] == 'eq.$schoolId'), isTrue);
     final conversation = find.text('Lihat percakapan').first;
     await tester.ensureVisible(conversation);
+    await tester.pumpAndSettle();
     await tester.tap(conversation);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);

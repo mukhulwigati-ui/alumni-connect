@@ -117,7 +117,7 @@ void main() {
         enabled: enabled,
         openDiscussion: (postId, commentId) async { calls++; },
       ))));
-      expect(tester.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
+      expect(tester.widget<TextButton>(find.byWidgetPredicate((widget) => widget is TextButton)).onPressed, isNull);
       await tester.tap(find.text('Lihat & tulis komentar'));
     }
     expect(calls, 0);
