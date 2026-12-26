@@ -22,6 +22,21 @@ const schoolId = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
 const postId = '30000000-0000-4000-8000-000000000001';
 const commentId = '40000000-0000-4000-8000-000000000001';
 
+Future<void> pickComposerEmoji(WidgetTester tester, String emoji) async {
+  final button = find.byTooltip('Tambah emoji');
+  expect(button, findsOneWidget);
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+  expect(find.text('Pilih emoji'), findsOneWidget);
+  final choice = find.text(emoji);
+  await tester.ensureVisible(choice);
+  await tester.tap(choice);
+  await tester.pumpAndSettle();
+  expect(find.text('Pilih emoji'), findsNothing);
+}
+
 void main() {
   late Future<Uint8List?> Function(Uint8List, int, int, int) originalEncoder;
   setUp(() {
@@ -449,13 +464,15 @@ void main() {
     expect(find.descendant(of: sendInline, matching: find.text('Kirim komentar')), findsOneWidget);
     expect(parentBubble, findsOneWidget);
     addTearDown(() {
-      comments.removeWhere((c) => {'Komentar langsung dari profil', 'Balasan dari profil'}.contains(c['body']));
+      comments.removeWhere((c) => {'Komentar langsung dari profil😊', 'Balasan dari profil❤️'}.contains(c['body']));
       rejectComment = false;
       denyProfileDiscussion = false;
     });
     await tester.ensureVisible(inlineInput);
     await tester.enterText(inlineInput, 'Komentar langsung dari profil');
     await tester.pump();
+    await pickComposerEmoji(tester, '😊');
+    expect(tester.widget<TextField>(inlineInput).controller?.text, 'Komentar langsung dari profil😊');
     rejectComment = true;
     await tester.ensureVisible(sendInline);
     await tester.tap(sendInline);
@@ -465,8 +482,8 @@ void main() {
     rejectComment = false;
     await tester.tap(sendInline);
     await tester.pumpAndSettle();
-    expect(comments.any((c) => c['parent_id'] == null && c['body'] == 'Komentar langsung dari profil'), isTrue);
-    expect(find.text('Komentar langsung dari profil', findRichText: true), findsOneWidget);
+    expect(comments.any((c) => c['parent_id'] == null && c['body'] == 'Komentar langsung dari profil😊'), isTrue);
+    expect(find.text('Komentar langsung dari profil😊', findRichText: true), findsOneWidget);
     expect(find.text('Komentar (${initialCount + 1})'), findsOneWidget);
 
     final reply = find.descendant(of: find.byKey(const ValueKey('comment-$commentId')),
@@ -497,14 +514,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(inlineInput, 'Balasan dari profil');
     await tester.pump();
+    await pickComposerEmoji(tester, '❤️');
+    expect(tester.widget<TextField>(inlineInput).controller?.text, 'Balasan dari profil❤️');
     expect(tester.widget<FilledButton>(sendInline).onPressed, isNotNull);
     await tester.ensureVisible(sendInline);
     await tester.tap(sendInline);
     await tester.pumpAndSettle();
-    expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil'), isTrue);
-    expect(find.text('Balasan dari profil', findRichText: true), findsOneWidget);
+    expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil❤️'), isTrue);
+    expect(find.text('Balasan dari profil❤️', findRichText: true), findsOneWidget);
     expect(find.text('Komentar (${initialCount + 2})'), findsOneWidget);
-    final nested = comments.singleWhere((c) => c['body'] == 'Balasan dari profil');
+    final nested = comments.singleWhere((c) => c['body'] == 'Balasan dari profil❤️');
     final nestedBubble = find.byKey(ValueKey('comment-bubble-${nested['id']}'));
     expect(nestedBubble, findsOneWidget);
     expect(find.descendant(of: nestedBubble, matching: find.text('Membalas Alumni penulis uji')), findsOneWidget);
@@ -668,12 +687,14 @@ void main() {
     final send = find.byKey(const ValueKey('reply-composer-submit'));
     await tester.enterText(composer, 'Balasan dari timeline');
     await tester.pump();
+    await pickComposerEmoji(tester, '😊');
+    expect(tester.widget<TextField>(composer).controller?.text, 'Balasan dari timeline😊');
     rejectComment = true;
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(comments.length, initialCount);
     expect(find.text('Komentar gagal dikirim. Coba lagi.'), findsOneWidget);
-    expect(tester.widget<TextField>(composer).controller?.text, 'Balasan dari timeline');
+    expect(tester.widget<TextField>(composer).controller?.text, 'Balasan dari timeline😊');
     rejectComment = false;
     await tester.tap(send);
     await tester.pumpAndSettle();
@@ -681,7 +702,7 @@ void main() {
     expect(comments[1]['parent_id'], isNull);
     expect(comments.map((c) => c['id']).toSet().length, comments.length);
     expect(find.byType(Dialog), findsNothing);
-    expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
+    expect(find.text('Balasan dari timeline😊', findRichText: true), findsNothing);
     expect(find.text('Lihat ${initialCount + 1} komentar'), findsNothing);
     final thread = find.text('Postingan dari skema lama', findRichText: true);
     await tester.ensureVisible(thread);
@@ -691,20 +712,22 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
     expect(find.byKey(const ValueKey('community-desktop-nav')), findsOneWidget);
     expect(find.byKey(const ValueKey('community-desktop-discovery')), findsOneWidget);
-    expect(find.text('Balasan dari timeline', findRichText: true), findsOneWidget);
+    expect(find.text('Balasan dari timeline😊', findRichText: true), findsOneWidget);
     final inline = find.byKey(const ValueKey('reply-inline-input'));
     await tester.enterText(inline, 'Balasan langsung di detail');
     await tester.pump();
+    await pickComposerEmoji(tester, '👍');
+    expect(tester.widget<TextField>(inline).controller?.text, 'Balasan langsung di detail👍');
     final inlineSend = find.byKey(const ValueKey('reply-inline-submit'));
     loseCommentResponse = true;
     await tester.tap(inlineSend);
     await tester.pumpAndSettle();
     expect(comments.length, initialCount + 2);
-    expect(tester.widget<TextField>(inline).controller?.text, 'Balasan langsung di detail');
+    expect(tester.widget<TextField>(inline).controller?.text, 'Balasan langsung di detail👍');
     await tester.tap(inlineSend);
     await tester.pumpAndSettle();
     expect(comments.length, initialCount + 2);
-    expect(find.text('Balasan langsung di detail', findRichText: true), findsOneWidget);
+    expect(find.text('Balasan langsung di detail👍', findRichText: true), findsOneWidget);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
 
@@ -733,7 +756,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Tutup detail postingan'));
     await tester.pumpAndSettle();
-    expect(find.text('Balasan dari timeline', findRichText: true), findsNothing);
+    expect(find.text('Balasan dari timeline😊', findRichText: true), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
@@ -1429,15 +1452,23 @@ void main() {
     expect(find.byIcon(Icons.photo_camera), findsNothing);
     final editor = find.byKey(const ValueKey('inbox-message-editor'));
     await tester.enterText(editor, 'Assalamualaikum alumni');
+    final controller = tester.widget<TextField>(editor).controller!;
+    controller.selection = TextSelection(baseOffset: 'Assalamualaikum '.length, extentOffset: controller.text.length);
     await tester.pumpAndSettle();
+    await pickComposerEmoji(tester, '😊');
+    expect(controller.text, 'Assalamualaikum 😊');
+    expect(controller.selection.baseOffset, controller.text.length);
+    expect(dmSends, isEmpty);
+    expect(find.byIcon(Icons.attach_file), findsNothing);
+    expect(find.byIcon(Icons.photo_camera), findsNothing);
     await tester.tap(find.byTooltip('Kirim pesan'));
     await tester.pumpAndSettle();
     expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
     expect(dmSends, isEmpty);
     await tester.tap(find.text('Saya setuju'));
     await tester.pumpAndSettle();
-    expect(dmSends.single, {'sid': schoolId, 'peer': authorId, 'message_text': 'Assalamualaikum alumni'});
-    expect(find.text('Assalamualaikum alumni'), findsOneWidget);
+    expect(dmSends.single, {'sid': schoolId, 'peer': authorId, 'message_text': 'Assalamualaikum 😊'});
+    expect(find.text('Assalamualaikum 😊'), findsOneWidget);
 
     expect(find.byIcon(Icons.outlined_flag), findsNothing);
     await tester.longPress(find.text('Pesan pribadi sintetis'));
@@ -1462,7 +1493,7 @@ void main() {
     await tester.runAsync(() => db.auth.signOut(scope: SignOutScope.local).timeout(const Duration(seconds: 10)));
     await tester.pumpAndSettle();
     expect(find.text('Pesan pribadi sintetis'), findsNothing);
-    expect(find.text('Assalamualaikum alumni'), findsNothing);
+    expect(find.text('Assalamualaikum 😊'), findsNothing);
     expect(find.byKey(const ValueKey('inbox-message-editor')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -1600,7 +1631,7 @@ void main() {
       visibility.updateInterval = interval;
       modern = false; termsAccepted = true; paginateProfileDiscussion = false;
       comments.removeWhere((row) => row['body'].toString().startsWith('Komentar paginasi ') ||
-          row['body'] == 'Komentar mobile setelah persetujuan');
+          row['body'] == 'Komentar mobile setelah persetujuan🙏');
     });
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360,800);
@@ -1665,16 +1696,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(editor, 'Komentar mobile setelah persetujuan');
     await tester.pump();
+    await pickComposerEmoji(tester, '🙏');
+    expect(tester.widget<TextField>(editor).controller?.text, 'Komentar mobile setelah persetujuan🙏');
     await tester.ensureVisible(send);
     await tester.pumpAndSettle();
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
-    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan'), isFalse);
+    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan🙏'), isFalse);
     await tester.tap(find.text('Saya setuju'));
     await tester.pumpAndSettle();
     expect(termsAccepted, isTrue);
-    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan' &&
+    expect(comments.any((row) => row['body'] == 'Komentar mobile setelah persetujuan🙏' &&
       row['post_id'] == postId && row['parent_id'] == null), isTrue);
     expect(find.text('Profil alumni'), findsOneWidget);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
