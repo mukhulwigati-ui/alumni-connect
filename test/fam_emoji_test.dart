@@ -77,7 +77,7 @@ void main() {
 
     await tester.pumpWidget(page(false));
     await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(find.byTooltip('Tambah emoji')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.descendant(of: find.byType(FamEmojiButton), matching: find.byType(IconButton))).onPressed, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
