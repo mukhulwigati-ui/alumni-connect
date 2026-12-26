@@ -36,6 +36,8 @@ void main() {
   var rejectComment = false;
   var loseCommentResponse = false;
   var modern = false;
+  String? managementRoleOverride;
+  var managementRoleFailures = 0;
   var communityQuota = 0;
   var mediaQuota = 0;
   Map<String, dynamic>? mediaOverride;
@@ -173,6 +175,11 @@ void main() {
           case '/rest/v1/rpc/fam_media_quota_mode':
             return json(mediaQuota);
           case '/rest/v1/rpc/fam_management_role':
+            if (managementRoleFailures > 0) {
+              managementRoleFailures--;
+              return json({'code': '57014', 'message': 'temporary role failure'}, status: 400);
+            }
+            if (managementRoleOverride != null) return json(managementRoleOverride!);
             return modern ? json('admin') : http.Response('null', 200, headers: {'content-type': 'application/json'}, request: request);
           case '/rest/v1/rpc/fam_management_summary':
             return json({'approved': 2, 'pending': 0, 'posts_7d': 1, 'open_reports': 0, 'my_resolved_7d': 0});
@@ -526,6 +533,50 @@ void main() {
     });
     expect(find.textContaining('Unggah foto: Dibatasi'), findsOneWidget);
     expect(find.textContaining('Pembatasan komunitas: Hemat'), findsOneWidget);
+  });
+
+  testWidgets('failed role lookup can be retried to restore Super Admin Center', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    addTearDown(() => visibility.updateInterval = interval);
+    managementRoleOverride = 'super_admin';
+    managementRoleFailures = 3;
+    addTearDown(() {
+      managementRoleOverride = null;
+      managementRoleFailures = 0;
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 850);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    await tester.pumpAndSettle();
+    expect(managementRoleFailures, 0);
+    await tester.tap(find.byTooltip('Menu FAM'));
+    await tester.pumpAndSettle();
+    expect(find.text('Super Admin Center'), findsNothing);
+    final retry = find.text('Periksa ulang jabatan');
+    expect(retry, findsOneWidget);
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Menu FAM'));
+    await tester.pumpAndSettle();
+    final center = find.text('Super Admin Center');
+    expect(center, findsOneWidget);
+    await tester.ensureVisible(center);
+    await tester.tap(center);
+    await tester.pumpAndSettle();
+    expect(find.text('Super Admin Center'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('desktop community pages keep both sidebars and show another alumni’s posts', (tester) async {

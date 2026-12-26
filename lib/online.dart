@@ -115,26 +115,58 @@ class _OnlineHomeState extends State<OnlineHome> {
   String? loadedUser;
   bool isAdmin = false;
   FamManagementRole? managementRole;
+  bool managementRoleChecking = false;
+  bool managementRoleUnavailable = false;
+  int managementRoleEpoch = 0;
+
+  void resetManagementRole({bool checking = false}) {
+    managementRoleEpoch++;
+    managementRole = null;
+    isAdmin = false;
+    managementRoleChecking = checking;
+    managementRoleUnavailable = false;
+  }
+
+  String? get managementRoleBadge {
+    if (managementRoleChecking) return 'checking';
+    if (managementRoleUnavailable) return 'unavailable';
+    return switch (managementRole) {
+      FamManagementRole.superAdmin => 'super_admin',
+      FamManagementRole.admin => 'admin',
+      FamManagementRole.moderator => 'moderator',
+      null => null,
+    };
+  }
+
   Future<void> checkAdmin(String? sid, String uid) async {
-    FamManagementRole? role;
-    if (sid != null) {
-      try {
-        role = FamManagementRole.fromServer(await db.rpc('fam_management_role', params: {'sid': sid}));
-      } on PostgrestException catch (e) {
-        // Compatibility only while the new RPC has not been deployed.
-        if (e.code == 'PGRST202') {
-          try {
-            if (await db.rpc('fam_is_admin', params: {'sid': sid}) == true) role = FamManagementRole.admin;
-          } catch (_) {}
-        }
-      } catch (_) {}
+    if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
+    setState(() => resetManagementRole(checking: sid != null));
+    if (sid == null) return;
+    final epoch = managementRoleEpoch;
+    bool isCurrent() => mounted && db.auth.currentUser?.id == uid &&
+        school == sid && managementRoleEpoch == epoch;
+    final result = await verifyFamManagementRole(
+      () async => await db.rpc('fam_management_role', params: {'sid': sid}),
+      isCurrent: isCurrent,
+    );
+    if (!isCurrent()) return;
+    setState(() {
+      managementRole = result.role;
+      isAdmin = result.role == FamManagementRole.admin ||
+          result.role == FamManagementRole.superAdmin;
+      managementRoleChecking = false;
+      managementRoleUnavailable = !result.verified;
+    });
+  }
+
+  Future<void> retryManagementRole() async {
+    final uid = db.auth.currentUser?.id;
+    final sid = school;
+    if (uid == null || sid == null || managementRoleChecking ||
+        !members.any((r) => r['school_id'] == sid && r['status'] == 'approved')) {
+      return;
     }
-    if (mounted && db.auth.currentUser?.id == uid && school == sid) {
-      setState(() {
-        managementRole = role;
-        isAdmin = role == FamManagementRole.admin || role == FamManagementRole.superAdmin;
-      });
-    }
+    await checkAdmin(sid, uid);
   }
 
   static const desktopBreakpoint = 1050.0;
@@ -371,7 +403,14 @@ class _OnlineHomeState extends State<OnlineHome> {
     await checkAdmin(sid, uid);
     if (!mounted || school != sid || db.auth.currentUser?.id != uid) return;
     final role = managementRole;
-    if (role == null) return;
+    if (role == null) {
+      if (managementRoleUnavailable) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Hak akses belum dapat diverifikasi. Periksa ulang jabatan.'),
+        ));
+      }
+      return;
+    }
     final canAdmin = role != FamManagementRole.moderator;
     Future<void> reports() => openCommunityPage('Laporan konten', (_) => FamReportsPage(sid: sid));
     await openCommunityPage(role.title, (_) => FamManagementCenter(
@@ -1237,8 +1276,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     activeSearch = '';
     school = null;
     loadedUser = null;
-    isAdmin = false;
-    managementRole = null;
+    resetManagementRole();
     tab = 0;
     password.clear();
     showPassword = false;
@@ -1306,7 +1344,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       }
     }
     if (!mounted || db.auth.currentUser?.id != uid) return;
-    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; isAdmin = false; managementRole = null; legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
+    setState(() { schools = s; members = m; school = next; posts = p; rankedFeedPosts = p; moreFeed = p.length == feedPageSize; feedError = false; directory = d; moreDirectory = d.length == pageSize; loadedUser = uid; resetManagementRole(checking: approved); legacyBackend = useLegacy; sharingAvailable = canShare && !useLegacy;
       if (!sharingAvailable) feedPublic = false;
       showPassword = false; password.clear(); });
     if (approved) await restoreTimelineTopics(uid);
@@ -1325,6 +1363,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       if (quotaMode >= 4) return;
       unawaited(refreshQuotaMode());
+      if (managementRoleUnavailable) unawaited(retryManagementRole());
       unawaited(famEgressMeter.flush(db));
       final last = lastNotificationFetch;
       final interval = switch (quotaMode) {
@@ -3252,6 +3291,7 @@ update(() { sending = true; error = null; });
                         else if (value == 'bulletin') { openBulletin(); }
                         else if (value == 'agenda') { openBulletin(agenda: true); }
                         else if (value == 'admin') { openAdmin(); }
+                        else if (value == 'retry-role') { retryManagementRole(); }
                         else { returnToCommunityTab(int.parse(value)); }
                       },
                       itemBuilder: (_) => [
@@ -3264,6 +3304,10 @@ update(() { sending = true; error = null; });
                           const PopupMenuItem(value: 'agenda', child: Text('Agenda alumni')),
                         ],
                         if (managementRole != null) PopupMenuItem(value: 'admin', child: Text(managementRole!.title)),
+                        if (managementRoleChecking)
+                          const PopupMenuItem(value: 'retry-role', enabled: false, child: Text('Memeriksa jabatan…')),
+                        if (managementRoleUnavailable)
+                          const PopupMenuItem(value: 'retry-role', child: Text('Periksa ulang jabatan')),
                       ],
                       child: const ListTile(
                         contentPadding: EdgeInsets.symmetric(horizontal: 12),
@@ -3604,6 +3648,7 @@ update(() { sending = true; error = null; });
             onSelected: (value) {
               switch (value) {
                 case 'admin': openAdmin(); break;
+                case 'retry-role': retryManagementRole(); break;
                 case 'announcement': openBulletin(); break;
                 case 'agenda': openBulletin(agenda: true); break;
                 case 'profile': selectTab(2); break;
@@ -3624,6 +3669,10 @@ update(() { sending = true; error = null; });
               if (approved && !legacyBackend) const PopupMenuItem(value: 'announcement', child: ListTile(leading: Icon(Icons.campaign_outlined), title: Text('Pengumuman'))),
               if (approved && !legacyBackend) const PopupMenuItem(value: 'agenda', child: ListTile(leading: Icon(Icons.event_outlined), title: Text('Agenda alumni'))),
               if (approved && managementRole != null) PopupMenuItem(value: 'admin', child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(managementRole!.title))),
+              if (approved && managementRoleChecking)
+                const PopupMenuItem(value: 'retry-role', enabled: false, child: ListTile(leading: Icon(Icons.hourglass_top), title: Text('Memeriksa jabatan…'))),
+              if (approved && managementRoleUnavailable)
+                const PopupMenuItem(value: 'retry-role', child: ListTile(leading: Icon(Icons.refresh), title: Text('Periksa ulang jabatan'))),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'privacy', child: ListTile(leading: Icon(Icons.privacy_tip_outlined), title: Text('Kebijakan Privasi'))),
               const PopupMenuItem(value: 'terms', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Ketentuan Layanan'))),
@@ -3862,12 +3911,7 @@ update(() { sending = true; error = null; });
                 AlumniProfileHeader(
                   profile: {
                     ...membership!,
-                    'verified_management_role': switch (managementRole) {
-                      FamManagementRole.superAdmin => 'super_admin',
-                      FamManagementRole.admin => 'admin',
-                      FamManagementRole.moderator => 'moderator',
-                      null => null,
-                    },
+                    'verified_management_role': managementRoleBadge,
                   },
                   avatar: avatar(membership['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id),
                   email: user.email,
@@ -3879,6 +3923,13 @@ update(() { sending = true; error = null; });
                   onAvatarEdit: busy ? null : () => run(uploadAvatar),
                   onPreferences: busy ? null : openMemberPreferences,
                 ),
+                if (managementRoleUnavailable)
+                  ListTile(
+                    leading: const Icon(Icons.refresh),
+                    title: const Text('Periksa ulang jabatan'),
+                    subtitle: const Text('Hak akses belum dapat diverifikasi.'),
+                    onTap: retryManagementRole,
+                  ),
                 ListTile(
                   leading: const Icon(Icons.person_remove_outlined),
                   title: const Text('Hapus akun'),

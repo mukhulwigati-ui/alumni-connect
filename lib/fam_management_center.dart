@@ -18,6 +18,35 @@ enum FamManagementRole {
   };
 }
 
+/// Distinguish an authoritative no-role response from a failed role request.
+/// Never infer privileges from a failed request or a cached role.
+Future<({FamManagementRole? role, bool verified})> verifyFamManagementRole(
+  Future<Object?> Function() readRole, {
+  List<Duration> retryDelays = const [
+    Duration.zero,
+    Duration(milliseconds: 250),
+    Duration(milliseconds: 750),
+  ],
+  Duration timeout = const Duration(seconds: 6),
+  bool Function()? isCurrent,
+}) async {
+  for (final delay in retryDelays) {
+    if (delay != Duration.zero) await Future<void>.delayed(delay);
+    if (isCurrent?.call() == false) break;
+    try {
+      final value = await readRole().timeout(timeout);
+      if (isCurrent?.call() == false) break;
+      final role = FamManagementRole.fromServer(value);
+      if (role != null || value == null || value == 'member') {
+        return (role: role, verified: true);
+      }
+    } catch (_) {
+      // Retry bounded failures; the caller displays an unverified role.
+    }
+  }
+  return (role: null, verified: false);
+}
+
 class FamManagementCenter extends StatefulWidget {
   const FamManagementCenter({
     super.key,
