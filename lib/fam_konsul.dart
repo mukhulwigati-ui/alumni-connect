@@ -97,23 +97,37 @@ enum FamKonsulTab {
 /// A user must still be an approved member of the current school before
 /// and after each request. Posts additionally preserve the existing mute
 /// and block policies; they are not a new publication audience.
+class FamKonsulAccessDenied extends StateError {
+  FamKonsulAccessDenied() : super('Konsul hanya untuk anggota terverifikasi.');
+}
+
 class FamKonsulReader {
   FamKonsulReader({
     required this.client,
     required this.schoolId,
+    required this.viewerId,
     required this.canRead,
     required this.legacy,
   });
 
   final SupabaseClient client;
   final String schoolId;
+  final String viewerId;
   final bool Function() canRead;
   final bool legacy;
   static const directoryPageSize = 200;
   static const postPageSize = 20;
 
   void requireScope() {
-    if (!canRead()) throw StateError('Keanggotaan Konsul tidak tersedia.');
+    if (!canRead()) throw FamKonsulAccessDenied();
+  }
+
+  Future<void> verifyAccess() async {
+    requireScope();
+    final membership = await client.from('memberships').select('status')
+        .eq('school_id', schoolId).eq('user_id', viewerId).maybeSingle();
+    requireScope();
+    if (membership?['status'] != 'approved') throw FamKonsulAccessDenied();
   }
 
   Future<List<Map<String, dynamic>>> readMembers() async {
@@ -129,7 +143,11 @@ class FamKonsulReader {
       final rows = await query.order('user_id').limit(directoryPageSize);
       requireScope();
       result.addAll(rows);
-      if (rows.length < directoryPageSize) return result;
+      if (rows.length < directoryPageSize) {
+        await verifyAccess();
+        if (!result.any((row) => row['user_id'] == viewerId)) throw FamKonsulAccessDenied();
+        return result;
+      }
       final next = rows.last['user_id']?.toString();
       if (next == null || next == cursor) throw StateError('Direktori tidak dapat dimuat.');
       cursor = next;
@@ -138,7 +156,7 @@ class FamKonsulReader {
 
   Future<List<Map<String, dynamic>>> readPosts(FamKonsulGroup group, FamKonsulTab kind,
       {Map<String, dynamic>? before}) async {
-    requireScope();
+    await verifyAccess();
     if (kind == FamKonsulTab.members) return [];
     final ids = group.members.map((r) => r['user_id']?.toString() ?? '')
         .where((id) => id.isNotEmpty).toSet().toList();
@@ -180,7 +198,7 @@ class FamKonsulReader {
       final date = ad != null && bd != null ? bd.compareTo(ad) : 0;
       return date != 0 ? date : b['id'].toString().compareTo(a['id'].toString());
     });
-    requireScope();
+    await verifyAccess();
     return result.take(postPageSize).toList();
   }
 }
@@ -189,7 +207,7 @@ class FamKonsulPage extends StatefulWidget {
   const FamKonsulPage({
     super.key, required this.ownKey, required this.readMembers,
     required this.readPosts, required this.openMember, required this.openPost,
-    required this.editDomicile,
+    required this.editDomicile, required this.canRead, required this.verifyAccess,
   });
 
   final String? ownKey;
@@ -197,6 +215,8 @@ class FamKonsulPage extends StatefulWidget {
   final Future<List<Map<String, dynamic>>> Function(FamKonsulGroup, FamKonsulTab, Map<String,dynamic>?) readPosts;
   final Future<void> Function(String) openMember, openPost;
   final VoidCallback editDomicile;
+  final bool Function() canRead;
+  final Future<void> Function() verifyAccess;
 
   @override
   State<FamKonsulPage> createState() => _FamKonsulPageState();
@@ -209,13 +229,28 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
   String query = '';
   final queryEditor = TextEditingController();
   List<Map<String,dynamic>> posts = [];
-  bool loadingPosts = false, failedPosts = false, morePosts = false;
+  bool loadingPosts = false, failedPosts = false, morePosts = false, accessDenied = false;
   int generation = 0;
 
   @override
   void initState() {
     super.initState();
     directory = loadDirectory();
+  }
+
+  void clearDenied() {
+    generation++;
+    selected = null;
+    posts = [];
+    directory = Future.value([]);
+    loadingPosts = false;
+    accessDenied = true;
+  }
+
+  @override
+  void didUpdateWidget(FamKonsulPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.canRead()) clearDenied();
   }
 
   @override
@@ -231,6 +266,7 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
     setState(() {
       generation++;
       selected = null;
+      accessDenied = false;
       tab = FamKonsulTab.members;
       query = '';
       queryEditor.clear();
@@ -271,9 +307,28 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
         morePosts = rows.length == FamKonsulReader.postPageSize;
         loadingPosts = false;
       });
+    } on FamKonsulAccessDenied {
+      if (!mounted || currentGeneration != generation) return;
+      setState(clearDenied);
     } catch (_) {
       if (!mounted || currentGeneration != generation) return;
       setState(() { failedPosts = true; loadingPosts = false; });
+    }
+  }
+
+  Future<void> openItem(String id, Future<void> Function(String) open) async {
+    final currentGeneration = generation;
+    try {
+      await widget.verifyAccess();
+      if (!mounted || currentGeneration != generation) return;
+      if (!widget.canRead()) { setState(clearDenied); return; }
+      await open(id);
+    } on FamKonsulAccessDenied {
+      if (!mounted || currentGeneration != generation) return;
+      setState(clearDenied);
+    } catch (_) {
+      if (!mounted || currentGeneration != generation) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum dapat membuka Konsul. Coba lagi.')));
     }
   }
 
@@ -305,6 +360,7 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
       if (state.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
       }
+      if (state.error is FamKonsulAccessDenied) return _denied();
       if (state.hasError) return Center(child: TextButton.icon(
         onPressed: resetDirectory, icon: const Icon(Icons.refresh),
         label: const Text('Konsul belum dapat dimuat. Coba lagi.'),
@@ -360,8 +416,10 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
           ChoiceChip(label: Text(choice.label), selected: tab == choice,
             onSelected: (_) => selectTab(choice)),
       ])),
-      if (!showingMembers) const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Text('Postingan anggota Konsul ini dari linimasa FAMEDIA. Bukan ruang privat Konsul.')),
+      if (!showingMembers) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Text(tab == FamKonsulTab.agenda
+          ? 'Postingan bertema agenda dari anggota setempat, bukan daftar agenda resmi. Lihat Agenda alumni di menu utama.'
+          : 'Postingan anggota Konsul ini dari linimasa FAMEDIA. Bukan ruang privat Konsul.')),
       Expanded(child: ListView.builder(itemCount: rows.length + 1, itemBuilder: (context,index) {
         if (index == rows.length) {
           if (showingMembers) return const SizedBox(height: 24);
@@ -384,7 +442,7 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
               if (row['profession']?.toString().trim().isNotEmpty == true) row['profession'].toString(),
             ].join(' · ')),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => widget.openMember(row['user_id'].toString()),
+            onTap: () => openItem(row['user_id'].toString(), widget.openMember),
           );
         }
         final name = group.members.where((m) => m['user_id'] == row['author_id']).firstOrNull?['display_name']?.toString() ?? 'Alumni';
@@ -395,13 +453,17 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
             title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(row['body']?.toString() ?? '', maxLines: 4, overflow: TextOverflow.ellipsis),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => widget.openPost(row['id'].toString()),
+            onTap: () => openItem(row['id'].toString(), widget.openPost),
           ),
           const Divider(height: 1, indent: 16, endIndent: 16),
         ]);
       })),
     ]);
   }
+
+  Widget _denied() => const Center(child: Padding(
+    padding: EdgeInsets.all(24), child: Text('Konsul hanya untuk anggota terverifikasi.'),
+  ));
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +477,7 @@ class _FamKonsulPageState extends State<FamKonsulPage> {
         title: const Text('Konsul'),
         actions: [IconButton(onPressed: resetDirectory, tooltip: 'Muat ulang Konsul', icon: const Icon(Icons.refresh))],
       ),
-      body: group == null ? _directory(context) : _group(context, group),
+      body: accessDenied || !widget.canRead() ? _denied() : group == null ? _directory(context) : _group(context, group),
     );
   }
 }

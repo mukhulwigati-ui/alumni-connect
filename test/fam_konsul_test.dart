@@ -64,11 +64,16 @@ void main() {
         final filter = request.url.queryParameters;
         expect(filter['school_id'], 'eq.$schoolId');
         if (request.url.path.endsWith('/memberships')) {
+          if (filter['select'] == 'status') {
+            expect(filter['user_id'], 'eq.$first');
+            return http.Response(jsonEncode([{'status':'approved'}]), 200,
+              request: request, headers: {'content-type':'application/json'});
+          }
           expect(filter['status'], 'eq.approved');
           expect(filter['select'], isNot(contains('email')));
           expect(filter['select'], isNot(contains('whatsapp')));
           return http.Response(jsonEncode([member(first, 'Amin', 'Banyumas')]), 200,
-            headers: {'content-type': 'application/json'});
+            request: request, headers: {'content-type': 'application/json'});
         }
         expect(request.url.path, endsWith('/posts'));
         expect(filter['author_id'], contains(first));
@@ -77,10 +82,10 @@ void main() {
         return http.Response(jsonEncode([{
           'id': postId, 'body':'[UMKM FAM] Produk lokal',
           'created_at':'2026-12-26T12:00:00Z','author_id':first,
-        }]), 200, headers: {'content-type': 'application/json'});
+        }]), 200, request: request, headers: {'content-type': 'application/json'});
       }));
     addTearDown(client.dispose);
-    final reader = FamKonsulReader(client: client, schoolId: schoolId,
+    final reader = FamKonsulReader(client: client, schoolId: schoolId, viewerId: first,
       canRead: () => authorized, legacy: false);
     await expectLater(reader.readMembers(), throwsStateError);
     expect(seen, isEmpty);
@@ -91,7 +96,7 @@ void main() {
     expect((await reader.readPosts(group, FamKonsulTab.umkm)).single['id'], postId);
     authorized = false;
     await expectLater(reader.readPosts(group, FamKonsulTab.discussion), throwsStateError);
-    expect(seen.length, 2);
+    expect(seen.length, 5);
   });
 
   test('a scope revocation during a read discards returned data', () async {
@@ -100,12 +105,26 @@ void main() {
       httpClient: MockClient((request) async {
         allowed = false;
         return http.Response(jsonEncode([member(first, 'Amin', 'Banyumas')]), 200,
-          headers: {'content-type':'application/json'});
+          request: request, headers: {'content-type':'application/json'});
       }));
     addTearDown(client.dispose);
-    final reader = FamKonsulReader(client: client, schoolId: schoolId,
+    final reader = FamKonsulReader(client: client, schoolId: schoolId, viewerId: first,
       canRead: () => allowed, legacy: false);
     await expectLater(reader.readMembers(), throwsStateError);
+  });
+
+  test('revoked membership is rejected even while local session is unchanged', () async {
+    final client = SupabaseClient('https://synthetic.example.invalid', 'fake-test-key',
+      httpClient: MockClient((request) async {
+        expect(request.url.queryParameters['select'], 'status');
+        return http.Response(jsonEncode([{'status':'pending'}]), 200,
+          request: request, headers: {'content-type':'application/json'});
+      }));
+    addTearDown(client.dispose);
+    final reader = FamKonsulReader(client: client, schoolId: schoolId, viewerId: first,
+      canRead: () => true, legacy: false);
+    final group = groupKonsul([member(first,'Uji','Banyumas')]).single;
+    await expectLater(reader.readPosts(group, FamKonsulTab.discussion), throwsA(isA<FamKonsulAccessDenied>()));
   });
 
   testWidgets('Konsul list, members and local content work on phone and desktop', (tester) async {
@@ -133,6 +152,8 @@ void main() {
         openMember: (id) async { opened.add(id); },
         openPost: (id) async { opened.add(id); },
         editDomicile: () {},
+        canRead: () => true,
+        verifyAccess: () async {},
       )));
       await tester.pumpAndSettle();
       expect(find.text('2 Konsul · 3 alumni berdomisili'), findsOneWidget);
@@ -163,5 +184,29 @@ void main() {
     expect(opened, [first,postId,postId,postId,first,postId,postId,postId]);
     expect(kinds, [FamKonsulTab.discussion,FamKonsulTab.agenda,FamKonsulTab.umkm,
       FamKonsulTab.discussion,FamKonsulTab.agenda,FamKonsulTab.umkm]);
+  });
+
+  testWidgets('a scope revocation clears the current Konsul member list', (tester) async {
+    var allowed = true;
+    Widget page() => MaterialApp(home: FamKonsulPage(
+      ownKey: 'banyumas',
+      readMembers: () async => [member(first,'Amin','Banyumas')],
+      readPosts: (_, __, ___) async => throw FamKonsulAccessDenied(),
+      openMember: (_) async {},
+      openPost: (_) async {},
+      editDomicile: () {},
+      canRead: () => allowed,
+      verifyAccess: () async {},
+    ));
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Konsul Banyumas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Amin'), findsOneWidget);
+    allowed = false;
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(find.text('Amin'), findsNothing);
+    expect(find.text('Konsul hanya untuk anggota terverifikasi.'), findsOneWidget);
   });
 }

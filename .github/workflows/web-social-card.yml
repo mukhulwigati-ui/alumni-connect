@@ -1,0 +1,25 @@
+name: Web social card checks
+on:
+  pull_request:
+    paths:
+      - 'assets/images/fam_logo.png'
+      - 'tool/install_web_branding.py'
+      - 'tool/public_home_seo.py'
+      - 'tool/verify_public_seo.py'
+      - 'test/test_web_branding.py'
+      - 'test/test_public_home_seo.py'
+      - '.github/workflows/web-social-card.yml'
+      - '.github/workflows/web-preview.yml'
+permissions:
+  contents: read
+jobs:
+  social-card:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow
+      - run: python3 -m unittest discover -s test -p test_web_branding.py
+      - run: python3 -m unittest discover -s test -p test_public_home_seo.py

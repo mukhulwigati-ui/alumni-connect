@@ -105,10 +105,12 @@ class _OnlineHomeState extends State<OnlineHome> {
         members.any((r) => r['school_id'] == sid && r['user_id'] == uid && r['status'] == 'approved');
     if (!canRead()) return;
     final own = members.firstWhere((r) => r['school_id'] == sid && r['user_id'] == uid);
-    final reader = FamKonsulReader(client: db, schoolId: sid, canRead: canRead, legacy: legacyBackend);
+    final reader = FamKonsulReader(client: db, schoolId: sid, viewerId: uid, canRead: canRead, legacy: legacyBackend);
     await openCommunityPage('Konsul', (_) => FamKonsulPage(
       ownKey: konsulKey(own['city']),
       readMembers: reader.readMembers,
+      canRead: canRead,
+      verifyAccess: reader.verifyAccess,
       readPosts: (group, kind, before) => reader.readPosts(group, kind, before: before),
       openMember: (target) async { if (canRead()) await openAlumniProfile(target); },
       openPost: (id) async { if (canRead()) await openPostDetail(id); },
