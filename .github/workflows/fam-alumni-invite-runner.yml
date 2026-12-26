@@ -1,5 +1,7 @@
 name: FAM alumni invitation runner
 on:
+  schedule:
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       action:
@@ -16,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   invite:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,5 +29,5 @@ jobs:
       - name: Run reviewed main invitation workflow
         env:
           FAM_PRODUCTION_DATABASE_URL: ${{ secrets.FAM_PRODUCTION_DATABASE_URL }}
-          FAM_INVITE_ACTION: ${{ inputs.action }}
+          FAM_INVITE_ACTION: ${{ github.event_name == 'schedule' && 'dispatch' || inputs.action }}
         run: python3 tool/fam_alumni_invite_runner.py "$FAM_INVITE_ACTION"

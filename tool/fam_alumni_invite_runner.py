@@ -20,6 +20,33 @@ TOKEN = re.compile(r"[a-f0-9]{64}")
 JWT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 DISABLE = "update fam_private.alumni_invite_control set mode='disabled',updated_at=now() where singleton=true;"
 CLAIM = "select coalesce(fam_invite_runner_private.claim_alumni_invite_batch()::text,'');"
+# Lock the controller in the SAME short transaction as the mode check and
+# claim. The psql \gset consumes the lock-query output; only the UUID is
+# returned. Never hold a controller or ledger lock over HTTPS.
+BULK_LOCK = r"""begin;
+select singleton as invite_control_present from fam_private.alumni_invite_control
+where singleton=true for update \gset
+"""
+BULK_MODE = "exists(select 1 from fam_private.alumni_invite_control where singleton=true and mode='bulk')"
+BULK_CLAIM = BULK_LOCK + f"""select coalesce(case when {BULK_MODE}
+ then fam_invite_runner_private.claim_alumni_invite_batch() end::text,'');
+commit;"""
+
+
+def prepare_sql(batch_id, scheduled):
+    if not UUID.fullmatch(batch_id):
+        raise StopDispatch()
+    call = f"fam_invite_runner_private.prepare_alumni_invite_batch('{batch_id}'::uuid)"
+    if scheduled:
+        return BULK_LOCK + f"select coalesce(case when {BULK_MODE} then {call} end::text,'null');\ncommit;"
+    return f"select coalesce({call}::text,'null');"
+
+
+def allowed_event(ref, event, action):
+    return ref == "refs/heads/main" and (
+        (event == "workflow_dispatch" and action in ("preflight", "dispatch"))
+        or (event == "schedule" and action == "dispatch")
+    )
 
 
 class StopDispatch(RuntimeError):
@@ -99,18 +126,17 @@ rollback;"""
         raise StopDispatch()
 
 
-def dispatch(env, sql=query, send=invoke):
+def dispatch(env, sql=query, send=invoke, *, scheduled=False):
     """One new batch only; no old queue is replayed. Returns aggregate count."""
     try:
         preflight(env, sql)
-        batch_id = sql(CLAIM, env)
+        batch_id = sql(BULK_CLAIM if scheduled else CLAIM, env)
         if not batch_id:
             return 0
         if not UUID.fullmatch(batch_id):
             raise StopDispatch()
         # UUID is strictly validated before interpolation; values never logged.
-        prepared = json.loads(sql(
-            f"select coalesce(fam_invite_runner_private.prepare_alumni_invite_batch('{batch_id}'::uuid)::text,'null');", env))
+        prepared = json.loads(sql(prepare_sql(batch_id, scheduled), env))
         if not isinstance(prepared, dict) or set(prepared) != {"count", "invite_token", "gateway_jwt"}:
             raise StopDispatch()
         expected = prepared["count"]
@@ -140,7 +166,8 @@ def main():
     parser.add_argument("action", choices=("preflight", "dispatch"))
     args = parser.parse_args()
     try:
-        if os.environ.get("GITHUB_REF") != "refs/heads/main" or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        event = os.environ.get("GITHUB_EVENT_NAME")
+        if not allowed_event(os.environ.get("GITHUB_REF"), event, args.action):
             raise StopDispatch()
         with TemporaryDirectory() as tmp:
             env = database_environment(os.environ["FAM_PRODUCTION_DATABASE_URL"], postgres_root_bundle(Path(tmp)), project=PROJECT)
@@ -148,7 +175,7 @@ def main():
                 preflight(env)
                 print("Read-only invitation runner preflight passed. No dispatch.")
             else:
-                count = dispatch(env)
+                count = dispatch(env, scheduled=event == "schedule")
                 print(f"Invitation batch completed: {count} accepted by Auth. Check provider delivery separately.")
     except BaseException:
         print("Invitation runner stopped. Check controller and aggregate ledger; do not blindly retry.", file=sys.stderr)

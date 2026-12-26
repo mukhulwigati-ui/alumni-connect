@@ -31,3 +31,24 @@ jobs:
           for file in ops/tests/alumni_invite_runner_bootstrap.sql ops/production-migrations/20261227034500_fam_alumni_invite_runner.sql ops/tests/alumni_invite_runner_verify.sql; do
             docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres < "$file"
           done
+          # Exercise the exact scheduled-claim SQL and mode gate in isolation.
+          docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+          truncate public.fam_alumni_import_20261222;
+          insert into public.fam_alumni_import_20261222(source_row,email,state) values (11,'schedule@example.invalid','ready');
+          update fam_private.alumni_invite_control set mode='pilot',pilot_source_row=11,enabled_at=now();
+          SQL
+          claim=$(PYTHONPATH=tool python3 -c 'from fam_alumni_invite_runner import BULK_CLAIM; print(BULK_CLAIM)' | docker exec -i "$container" psql -XAtq -v ON_ERROR_STOP=1 -U postgres)
+          test -z "$claim"
+          docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+          do $$ begin if (select invite_attempt_count from public.fam_alumni_import_20261222 where source_row=11)<>0 then raise exception 'scheduled pilot claimed'; end if; end $$;
+          update fam_private.alumni_invite_control set mode='disabled';
+          SQL
+          claim=$(PYTHONPATH=tool python3 -c 'from fam_alumni_invite_runner import BULK_CLAIM; print(BULK_CLAIM)' | docker exec -i "$container" psql -XAtq -v ON_ERROR_STOP=1 -U postgres)
+          test -z "$claim"
+          docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -c "update fam_private.alumni_invite_control set mode='bulk',pilot_source_row=null,enabled_at=now()"
+          claim=$(PYTHONPATH=tool python3 -c 'from fam_alumni_invite_runner import BULK_CLAIM; print(BULK_CLAIM)' | docker exec -i "$container" psql -XAtq -v ON_ERROR_STOP=1 -U postgres)
+          test -n "$claim"
+          # Change mode after claim; credential preparation must yield null.
+          docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -c "update fam_private.alumni_invite_control set mode='pilot',pilot_source_row=11"
+          prepared=$(PYTHONPATH=tool python3 -c 'import sys; from fam_alumni_invite_runner import prepare_sql; print(prepare_sql(sys.argv[1], True))' "$claim" | docker exec -i "$container" psql -XAtq -v ON_ERROR_STOP=1 -U postgres)
+          test "$prepared" = null
