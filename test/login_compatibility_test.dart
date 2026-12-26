@@ -437,6 +437,17 @@ void main() {
     final inlineInput = find.byKey(const ValueKey('reply-inline-input'));
     final sendInline = find.byKey(const ValueKey('reply-inline-submit'));
     final initialCount = comments.length;
+    final panel = find.byKey(const ValueKey('profile-comment-panel-$postId'));
+    final composerCard = find.byKey(const ValueKey('comment-composer-card'));
+    final parentBubble = find.byKey(const ValueKey('comment-bubble-$commentId'));
+    expect(panel, findsOneWidget);
+    expect(find.text('POSTINGAN'), findsOneWidget);
+    expect(find.descendant(of: panel, matching: find.text('POSTINGAN')), findsNothing);
+    expect(find.descendant(of: panel, matching: find.text('Komentar ($initialCount)')), findsOneWidget);
+    expect(find.descendant(of: composerCard, matching: find.text('Komentar baru pada postingan')), findsOneWidget);
+    expect(tester.widget<TextField>(inlineInput).decoration?.hintText, 'Tulis komentar…');
+    expect(find.descendant(of: sendInline, matching: find.text('Kirim komentar')), findsOneWidget);
+    expect(parentBubble, findsOneWidget);
     addTearDown(() {
       comments.removeWhere((c) => {'Komentar langsung dari profil', 'Balasan dari profil'}.contains(c['body']));
       rejectComment = false;
@@ -449,14 +460,14 @@ void main() {
     await tester.ensureVisible(sendInline);
     await tester.tap(sendInline);
     await tester.pumpAndSettle();
-    expect(find.text('Balasan gagal dikirim. Coba lagi.'), findsOneWidget);
+    expect(find.text('Komentar gagal dikirim. Coba lagi.'), findsOneWidget);
     expect(comments.length, initialCount);
     rejectComment = false;
     await tester.tap(sendInline);
     await tester.pumpAndSettle();
     expect(comments.any((c) => c['parent_id'] == null && c['body'] == 'Komentar langsung dari profil'), isTrue);
     expect(find.text('Komentar langsung dari profil', findRichText: true), findsOneWidget);
-    expect(find.text('· ${initialCount + 1} komentar'), findsOneWidget);
+    expect(find.text('Komentar (${initialCount + 1})'), findsOneWidget);
 
     final reply = find.descendant(of: find.byKey(const ValueKey('comment-$commentId')),
       matching: find.byTooltip('Balas komentar'));
@@ -465,8 +476,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(reply);
     await tester.pumpAndSettle();
-    expect(find.text('Membalas Alumni penulis uji'), findsOneWidget);
+    expect(find.descendant(of: composerCard, matching: find.text('Membalas Alumni penulis uji')), findsOneWidget);
+    expect(find.byKey(const ValueKey('comment-composer-target')), findsOneWidget);
+    expect(find.descendant(of: parentBubble, matching: find.text('Sedang dibalas')), findsOneWidget);
+    expect(tester.widget<TextField>(inlineInput).decoration?.hintText, 'Tulis balasan…');
+    expect(find.descendant(of: sendInline, matching: find.text('Kirim balasan')), findsOneWidget);
     expect(find.byKey(const ValueKey('reply-composer-input')), findsNothing);
+    final cancelTarget = find.byTooltip('Batal membalas komentar');
+    await tester.ensureVisible(cancelTarget);
+    await tester.pumpAndSettle();
+    await tester.tap(cancelTarget);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: composerCard, matching: find.text('Komentar baru pada postingan')), findsOneWidget);
+    expect(tester.widget<TextField>(inlineInput).decoration?.hintText, 'Tulis komentar…');
+    expect(find.descendant(of: sendInline, matching: find.text('Kirim komentar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('comment-composer-target')), findsNothing);
+    await tester.ensureVisible(reply);
+    await tester.pumpAndSettle();
+    await tester.tap(reply);
+    await tester.pumpAndSettle();
     await tester.enterText(inlineInput, 'Balasan dari profil');
     await tester.pump();
     expect(tester.widget<FilledButton>(sendInline).onPressed, isNotNull);
@@ -475,7 +503,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil'), isTrue);
     expect(find.text('Balasan dari profil', findRichText: true), findsOneWidget);
-    expect(find.text('· ${initialCount + 2} komentar'), findsOneWidget);
+    expect(find.text('Komentar (${initialCount + 2})'), findsOneWidget);
+    final nested = comments.singleWhere((c) => c['body'] == 'Balasan dari profil');
+    final nestedBubble = find.byKey(ValueKey('comment-bubble-${nested['id']}'));
+    expect(nestedBubble, findsOneWidget);
+    expect(find.descendant(of: nestedBubble, matching: find.text('Membalas Alumni penulis uji')), findsOneWidget);
+    expect(tester.getTopLeft(nestedBubble).dx, greaterThan(tester.getTopLeft(parentBubble).dx));
+    expect(find.descendant(of: composerCard, matching: find.text('Komentar baru pada postingan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('comment-composer-target')), findsNothing);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
     expect(find.text('Profil alumni'), findsOneWidget);
 
@@ -577,6 +612,9 @@ void main() {
     );
     expect(comment, findsOneWidget);
     expect(find.text('Sembunyikan komentar'), findsNothing);
+    expect(find.descendant(of: detail, matching: find.text('POSTINGAN')), findsOneWidget);
+    expect(find.descendant(of: detail, matching: find.text('Komentar (${comments.length})')), findsOneWidget);
+    expect(find.byKey(const ValueKey('comment-bubble-$commentId')), findsOneWidget);
 
     final replyAction = find.descendant(of: detail, matching: find.byTooltip('Balas komentar'));
     expect(replyAction, findsOneWidget);
@@ -584,6 +622,8 @@ void main() {
     await tester.tap(replyAction);
     await tester.pumpAndSettle();
     final editor = find.byKey(const ValueKey('reply-composer-input'));
+    expect(find.text('KOMENTAR YANG DIBALAS'), findsOneWidget);
+    expect(tester.widget<TextField>(editor).decoration?.hintText, 'Tulis balasan…');
     await tester.enterText(editor, 'Balasan uji');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('reply-composer-submit')));
@@ -632,7 +672,7 @@ void main() {
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(comments.length, initialCount);
-    expect(find.text('Balasan gagal dikirim. Coba lagi.'), findsOneWidget);
+    expect(find.text('Komentar gagal dikirim. Coba lagi.'), findsOneWidget);
     expect(tester.widget<TextField>(composer).controller?.text, 'Balasan dari timeline');
     rejectComment = false;
     await tester.tap(send);
@@ -1548,6 +1588,14 @@ void main() {
         'parent_id': null,
       });
     }
+    const detachedId = '40000000-0000-4000-9000-000000002000';
+    const oldestId = '40000000-0000-4000-9000-000000001000';
+    comments.add({
+      'id': detachedId, 'author_id': authorId, 'post_id': postId,
+      'body': 'Komentar paginasi balasan terpisah',
+      'created_at': DateTime.utc(2025, 1, 1).toIso8601String(),
+      'parent_id': oldestId,
+    });
     addTearDown(() {
       visibility.updateInterval = interval;
       modern = false; termsAccepted = true; paginateProfileDiscussion = false;
@@ -1559,7 +1607,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
-    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpWidget(MaterialApp(theme: famTheme(brightness: Brightness.dark), home: const OnlineHome()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Alumni').first);
     await tester.pumpAndSettle();
@@ -1577,7 +1625,19 @@ void main() {
     await tester.tap(discussion);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(find.byKey(const ValueKey('profile-comment-panel-$postId')), findsOneWidget);
+    final visibleBubble = find.byKey(const ValueKey('comment-bubble-$commentId'));
+    final bubbleColor = (tester.widget<Container>(visibleBubble).decoration as BoxDecoration).color!;
+    final foreground = Theme.of(tester.element(visibleBubble)).colorScheme.onSurface;
+    final luminances = [bubbleColor.computeLuminance(), foreground.computeLuminance()]..sort();
+    final contrast = (luminances.last + .05) / (luminances.first + .05);
+    expect(contrast, greaterThanOrEqualTo(4.5));
     expect(find.text('Komentar paginasi 00', findRichText: true), findsNothing);
+    final detachedBubble = find.byKey(const ValueKey('comment-bubble-$detachedId'));
+    expect(detachedBubble, findsOneWidget);
+    expect(find.descendant(of: detachedBubble, matching: find.text('Balasan · komentar induk belum dimuat')), findsOneWidget);
+    expect((tester.widget<Padding>(find.byKey(const ValueKey('comment-indent-$detachedId'))).padding as EdgeInsets).left,
+      greaterThan(0));
     final more = find.text('Muat komentar berikutnya');
     await tester.ensureVisible(more);
     await tester.pumpAndSettle();
@@ -1585,6 +1645,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Komentar paginasi 00', findRichText: true), findsOneWidget);
     expect(more, findsNothing);
+    final parent = find.byKey(const ValueKey('comment-$oldestId'));
+    final revealReply = find.descendant(of: parent, matching: find.text('Lihat 1 balasan'));
+    await tester.ensureVisible(revealReply);
+    await tester.pumpAndSettle();
+    await tester.tap(revealReply);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: detachedBubble, matching: find.text('Membalas Alumni penulis uji')), findsOneWidget);
+    expect(find.descendant(of: detachedBubble, matching: find.text('Balasan · komentar induk belum dimuat')), findsNothing);
+    expect(tester.getTopLeft(detachedBubble).dx,
+      greaterThan(tester.getTopLeft(find.byKey(const ValueKey('comment-bubble-$oldestId'))).dx));
     expect(requests.any((uri) => uri.path == '/rest/v1/post_comments' &&
         uri.queryParameters['post_id'] == 'eq.$postId' &&
         uri.queryParameters.containsKey('created_at')), isTrue);
@@ -1608,6 +1678,46 @@ void main() {
       row['post_id'] == postId && row['parent_id'] == null), isTrue);
     expect(find.text('Profil alumni'), findsOneWidget);
     expect(find.byKey(const ValueKey('post-detail-heading')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+
+  testWidgets('enlarged FAMEDIA home mark preserves header actions at 320px in light and dark', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    addTearDown(() { modern = false; visibility.updateInterval = interval; });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320,900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      await tester.pumpWidget(MaterialApp(theme: famTheme(brightness: brightness),
+        home: OnlineHome(onToggleTheme: () {})));
+      await tester.pumpAndSettle();
+      final logo = find.byKey(const ValueKey('mobile-fam-logo'));
+      expect(tester.getSize(logo), const Size(52,52));
+      final image = find.descendant(of: logo, matching: find.byType(Image));
+      expect(tester.widget<Image>(image).fit, BoxFit.contain);
+      expect(tester.widget<Image>(image).semanticLabel, 'Logo FAMEDIA');
+      final search = find.byTooltip('Cari alumni atau postingan');
+      final menu = find.byTooltip('Menu FAM');
+      expect(search.hitTestable(), findsOneWidget);
+      expect(menu.hitTestable(), findsOneWidget);
+      expect(tester.getRect(logo).overlaps(tester.getRect(search)), isFalse);
+      expect(tester.getRect(logo).overlaps(tester.getRect(menu)), isFalse);
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.physicalSize = const Size(1280,900);
+    await tester.pumpAndSettle();
+    final desktopLogo = find.byKey(const ValueKey('desktop-fam-logo'));
+    expect(tester.getSize(desktopLogo), const Size(48,48));
+    expect(tester.widget<Image>(find.descendant(of: desktopLogo, matching: find.byType(Image))).fit, BoxFit.contain);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
