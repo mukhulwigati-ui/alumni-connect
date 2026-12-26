@@ -348,8 +348,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(reply);
     await tester.pumpAndSettle();
+    addTearDown(() => comments.removeWhere((c) => c['body'] == 'Balasan dari profil'));
     await tester.enterText(find.byKey(const ValueKey('reply-composer-input')), 'Balasan dari profil');
-    await tester.tap(find.byKey(const ValueKey('reply-composer-submit')));
+    await tester.pump();
+    final send = find.byKey(const ValueKey('reply-composer-submit'));
+    expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
+    await tester.tap(send);
     await tester.pumpAndSettle();
     expect(comments.any((c) => c['parent_id'] == commentId && c['body'] == 'Balasan dari profil'), isTrue);
     expect(find.text('Balasan dari profil', findRichText: true), findsOneWidget);
