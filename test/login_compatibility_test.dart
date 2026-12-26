@@ -1330,7 +1330,8 @@ void main() {
     expect(dmSends.single, {'sid': schoolId, 'peer': authorId, 'message_text': 'Assalamualaikum alumni'});
     expect(find.text('Assalamualaikum alumni'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Laporkan pesan'));
+    expect(find.byIcon(Icons.outlined_flag), findsNothing);
+    await tester.longPress(find.text('Pesan pribadi sintetis'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Alasan laporan'), 'Alasan sintetis');
     await tester.pumpAndSettle();
