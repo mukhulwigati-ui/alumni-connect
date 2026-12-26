@@ -27,3 +27,4 @@ docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/regis
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/dashboard_details.sql
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/default_handles_and_testers.sql
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/profile_pinned_posts.sql
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/social_safety.sql

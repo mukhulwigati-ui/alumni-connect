@@ -383,12 +383,14 @@ class AlumniProfilePage extends StatefulWidget {
     required this.avatarBuilder,
     this.activity,
     this.banner,
+    this.onReport,
   });
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
   final Widget Function(Map<String, dynamic> profile)? activity;
   final Widget? banner;
+  final Future<void> Function(Map<String, dynamic> profile)? onReport;
 
   @override
   State<AlumniProfilePage> createState() => _AlumniProfilePageState();
@@ -437,6 +439,18 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                             banner: widget.banner,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
                           ),
+                          if (widget.onReport != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  onPressed: () => widget.onReport!(row),
+                                  icon: const Icon(Icons.outlined_flag, size: 18),
+                                  label: const Text('Laporkan profil'),
+                                ),
+                              ),
+                            ),
                           if (widget.activity != null) widget.activity!(row),
                         ],
                       );

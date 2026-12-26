@@ -34,6 +34,8 @@ void main() {
   final comments = <Map<String, dynamic>>[];
   var liked = false;
   var rejectComment = false;
+  var termsAccepted = true;
+  final profileReportWrites = <Map<String,dynamic>>[];
   var loseCommentResponse = false;
   var modern = false;
   var pinFixture = false;
@@ -109,6 +111,19 @@ void main() {
             if (filter?.startsWith('in.') == true) return json([author]);
             if (modern && filter == null) return json([member, author]);
             return json([if (pinFixture) {...member, 'pinned_post_id': fixturePinId} else member]);
+          case '/rest/v1/rpc/fam_terms_receipt':
+            final values = jsonDecode(request.body) as Map<String,dynamic>;
+            expect(values['sid'], schoolId);
+            expect(values['version_id'], '2026-12-22');
+            if (values['accept_now'] == true) termsAccepted = true;
+            return json(termsAccepted);
+          case '/rest/v1/rpc/fam_profile_activity_counts':
+            return json([{'posts': 1, 'replies': 1, 'reposts': 0}]);
+          case '/rest/v1/rpc/fam_report_profile':
+            profileReportWrites.add(jsonDecode(request.body) as Map<String,dynamic>);
+            return http.Response('', 204, request: request);
+          case '/rest/v1/rpc/fam_pending_profile_reports':
+            return json([]);
           case '/rest/v1/rpc/fam_set_pinned_post':
             fixturePinId = jsonDecode(request.body)['pid'] as String?;
             pinWrites.add(fixturePinId);
@@ -1170,4 +1185,61 @@ class _FlyerFile extends XFile {
 
   @override
   Future<Uint8List> readAsBytes() async => bytes;
+  testWidgets('first contribution requires current explicit terms receipt and visitor can report a profile', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    termsAccepted = false;
+    newPhotoPosts.clear();
+    profileReportWrites.clear();
+    addTearDown(() { visibility.updateInterval = interval; modern = false; termsAccepted = true; profileReportWrites.clear(); newPhotoPosts.clear(); });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    final editor = find.widgetWithText(TextField, 'Apa yang sedang terjadi?');
+    await tester.enterText(editor, 'Kontribusi persetujuan uji');
+    await tester.pumpAndSettle();
+    final send = find.widgetWithText(FilledButton, 'Posting').first;
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Ketentuan & pedoman komunitas'), findsOneWidget);
+    expect(newPhotoPosts, isEmpty);
+    await tester.tap(find.text('Nanti'));
+    await tester.pumpAndSettle();
+    expect(termsAccepted, isFalse);
+    expect(newPhotoPosts, isEmpty);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saya setuju'));
+    await tester.pumpAndSettle();
+    expect(termsAccepted, isTrue);
+    expect(newPhotoPosts.single['body'], 'Kontribusi persetujuan uji');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    final visitor = find.text('Alumni penulis uji').first;
+    await tester.ensureVisible(visitor);
+    await tester.tap(visitor);
+    await tester.pumpAndSettle();
+    final report = find.text('Laporkan profil');
+    await tester.ensureVisible(report);
+    await tester.tap(report);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Alasan laporan'), 'Alasan laporan sintetis');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Kirim'));
+    await tester.pumpAndSettle();
+    expect(profileReportWrites.single, {'sid': schoolId, 'target': authorId, 'why': 'Alasan laporan sintetis'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
 }
