@@ -181,6 +181,7 @@ class AlumniProfileHeader extends StatelessWidget {
     required this.avatar,
     this.onEdit,
     this.onAvatarEdit,
+    this.loadAvatarPhoto,
     this.banner,
     this.onBannerEdit,
     this.onPreferences,
@@ -193,6 +194,7 @@ class AlumniProfileHeader extends StatelessWidget {
   final Widget avatar;
   final VoidCallback? onEdit;
   final VoidCallback? onAvatarEdit;
+  final Future<Uint8List?> Function()? loadAvatarPhoto;
   final Widget? banner;
   final VoidCallback? onBannerEdit;
   final VoidCallback? onPreferences;
@@ -208,19 +210,19 @@ class AlumniProfileHeader extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       child: LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth >= 500;
-        final coverHeight = (constraints.maxWidth / 4).clamp(104.0, 176.0).toDouble();
+        final coverHeight = (constraints.maxWidth / 3).clamp(144.0, 264.0).toDouble();
         final colors = Theme.of(context).colorScheme;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: coverHeight + 56,
+              height: coverHeight + 64,
               child: Stack(
                 children: [
                   Positioned(
-                    top: 8, left: 12, right: 12, height: coverHeight - 8,
+                    top: 4, left: 4, right: 4, height: coverHeight - 4,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(7),
                       child: Stack(fit: StackFit.expand, children: [
                         ColoredBox(
                           color: const Color(0xFF124C39),
@@ -236,8 +238,8 @@ class AlumniProfileHeader extends StatelessWidget {
                     ),
                   ),
                   if (editable) Positioned(
-                    top: 10,
-                    right: 12,
+                    top: 8,
+                    right: 8,
                     child: Tooltip(
                       message: 'Ganti banner',
                       child: OutlinedButton.icon(
@@ -246,13 +248,13 @@ class AlumniProfileHeader extends StatelessWidget {
                           foregroundColor: Theme.of(context).colorScheme.primary,
                           disabledBackgroundColor: Theme.of(context).colorScheme.secondaryContainer,
                           disabledForegroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-                          minimumSize: const Size(0, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
                           shape: FamUi.controlShape,
                         ),
                         onPressed: onBannerEdit,
-                        icon: Icon(Icons.photo_camera_outlined, size: 19, color: Theme.of(context).colorScheme.primary),
-                        label: const Text('Edit banner', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        icon: Icon(Icons.photo_camera_outlined, size: 15, color: colors.primary),
+                        label: const Text('Edit banner', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                       ),
                     ),
                   ),
@@ -264,20 +266,38 @@ class AlumniProfileHeader extends StatelessWidget {
                         boxShadow: [BoxShadow(color: colors.shadow.withValues(alpha: .18), blurRadius: 10, offset: const Offset(0, 3))]),
                       child: Padding(
                         padding: const EdgeInsets.all(4),
-                        child: editable
-                            ? Tooltip(
-                                message: 'Ganti foto profil',
-                                child: InkWell(
-                                  onTap: onAvatarEdit,
-                                  customBorder: const CircleBorder(),
-                                  child: Stack(alignment: Alignment.bottomRight, children: [
-                                    avatar,
-                                    const CircleAvatar(radius: 13, backgroundColor: Color(0xFF164D30),
-                                      foregroundColor: Colors.white, child: Icon(Icons.photo_camera_outlined, size: 14)),
-                                  ]),
+                        child: Stack(alignment: Alignment.bottomRight, children: [
+                          if (loadAvatarPhoto == null)
+                            avatar
+                          else
+                            Tooltip(
+                              message: 'Lihat foto profil',
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => _AlumniAvatarViewer(load: loadAvatarPhoto!),
                                 ),
-                              )
-                            : avatar,
+                                child: avatar,
+                              ),
+                            ),
+                          if (editable)
+                            Positioned(
+                              bottom: 0,
+                              right: 0,
+                              child: IconButton(
+                                tooltip: 'Ganti foto profil',
+                                onPressed: onAvatarEdit,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                                icon: const CircleAvatar(
+                                  radius: 13, backgroundColor: Color(0xFF164D30),
+                                  foregroundColor: Colors.white,
+                                  child: Icon(Icons.photo_camera_outlined, size: 14),
+                                ),
+                              ),
+                            ),
+                        ]),
                       ),
                     ),
                   ),
@@ -306,8 +326,9 @@ class AlumniProfileHeader extends StatelessWidget {
                               foregroundColor: colors.primary,
                               side: BorderSide(color: colors.primary),
                               backgroundColor: colors.primaryContainer.withValues(alpha: .25),
-                              minimumSize: const Size(0, 40),
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              minimumSize: const Size(0, 32),
+                               padding: const EdgeInsets.symmetric(horizontal: 9),
+                              textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                             ),
                             child: const Text('Edit profil', maxLines: 1, overflow: TextOverflow.ellipsis),
                           ),
@@ -376,11 +397,74 @@ class AlumniProfileHeader extends StatelessWidget {
   }
 }
 
+class _AlumniAvatarViewer extends StatefulWidget {
+  const _AlumniAvatarViewer({required this.load});
+  final Future<Uint8List?> Function() load;
+
+  @override
+  State<_AlumniAvatarViewer> createState() => _AlumniAvatarViewerState();
+}
+
+class _AlumniAvatarViewerState extends State<_AlumniAvatarViewer> {
+  late final Future<Uint8List?> photo = Future.sync(widget.load);
+
+  @override
+  Widget build(BuildContext context) => Dialog.fullscreen(
+    backgroundColor: Colors.black,
+    child: SafeArea(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Tutup foto profil',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+              const Expanded(child: Text('Foto profil',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+            ],
+          ),
+          Expanded(
+            child: FutureBuilder<Uint8List?>(
+              future: photo,
+              builder: (_, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator(color: Colors.white));
+                }
+                final bytes = snapshot.data;
+                if (snapshot.hasError || bytes == null || bytes.isEmpty) {
+                  return const Center(child: Text('Foto profil tidak tersedia.',
+                    style: TextStyle(color: Colors.white)));
+                }
+                return InteractiveViewer(
+                  minScale: 1, maxScale: 4,
+                  child: Center(
+                    child: SizedBox.expand(
+                      child: Image.memory(bytes, fit: BoxFit.contain,
+                        semanticLabel: 'Foto profil ukuran penuh',
+                        errorBuilder: (_, error, stack) => const Center(
+                          child: Text('Foto profil tidak dapat ditampilkan.',
+                            style: TextStyle(color: Colors.white))),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class AlumniProfilePage extends StatefulWidget {
   const AlumniProfilePage({
     super.key,
     required this.readProfile,
     required this.avatarBuilder,
+    this.loadAvatarPhoto,
     this.activity,
     this.banner,
     this.onReport,
@@ -389,6 +473,7 @@ class AlumniProfilePage extends StatefulWidget {
 
   final Future<Map<String, dynamic>?> Function() readProfile;
   final Widget Function(String label) avatarBuilder;
+  final Future<Uint8List?> Function()? loadAvatarPhoto;
   final Widget Function(Map<String, dynamic> profile)? activity;
   final Widget? banner;
   final Future<void> Function(Map<String, dynamic> profile)? onReport;
@@ -440,6 +525,7 @@ class _AlumniProfilePageState extends State<AlumniProfilePage> {
                             profile: row,
                             banner: widget.banner,
                             avatar: widget.avatarBuilder(row['display_name'] as String),
+                             loadAvatarPhoto: widget.loadAvatarPhoto,
                           ),
                           if (widget.onReport != null || widget.onMessage != null)
                             Padding(
