@@ -3915,6 +3915,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     final stored = fromFeed ? post.text : promote ? '' : await localDrafts.read(draftKey);
     if (!mounted || db.auth.currentUser?.id != uid || school != sid) { composerOpen = false; return; }
     final draft = TextEditingController(text: stored.length <= 2000 ? stored : '');
+    final draftFocus = FocusNode(debugLabel: 'post-composer');
     final product = TextEditingController();
     final price = TextEditingController();
     final whatsapp = TextEditingController();
@@ -4021,6 +4022,13 @@ update(() { sending = true; error = null; });
                             
           }
           final compact = MediaQuery.sizeOf(ctx).width < desktopBreakpoint;
+          Future<void> changeAudience(bool value) async {
+            if (!editing || value == publish) return;
+            if (value && !await confirmPublicSharing(promotion: promotion)) return;
+            if (ctx.mounted && db.auth.currentUser?.id == uid && school == sid) {
+              update(() { publish = value; if (promotion) consent = false; });
+            }
+          }
           final header = ValueListenableBuilder<TextEditingValue>(
             valueListenable: draft,
             builder: (context, value, _) => Padding(
@@ -4054,21 +4062,52 @@ update(() { sending = true; error = null; });
                 avatar(label, uid: uid),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (sharingAvailable && !legacyBackend)
-                    visibilityPicker(publish, !editing ? null : (value) async {
-                      if (value && !await confirmPublicSharing(promotion: promotion)) return;
-                      if (ctx.mounted) update(() { publish = value; if (promotion) consent = false; });
-                    })
+                  if (sharingAvailable && !legacyBackend && compact)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: PopupMenuButton<bool>(
+                        key: const ValueKey('post-composer-audience'),
+                        tooltip: 'Pilih privasi postingan',
+                        enabled: editing,
+                        initialValue: publish,
+                        onSelected: changeAudience,
+                        itemBuilder: (_) => [
+                          CheckedPopupMenuItem(value: false, checked: !publish,
+                            key: const ValueKey('post-visibility-false'),
+                            child: const Text('Khusus FAM')),
+                          CheckedPopupMenuItem(value: true, checked: publish,
+                            key: const ValueKey('post-visibility-true'),
+                            child: const Text('Publik')),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: colors.outlineVariant),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(publish ? Icons.public : Icons.groups_outlined,
+                              color: colors.primary, size: 18),
+                            const SizedBox(width: 5),
+                            Text(publish ? 'Publik' : 'Khusus FAM',
+                              style: TextStyle(color: colors.primary, fontSize: 13, fontWeight: FontWeight.w700)),
+                            Icon(Icons.expand_more, color: colors.primary, size: 18),
+                          ]),
+                        ),
+                      ),
+                    )
+                  else if (sharingAvailable && !legacyBackend)
+                    visibilityPicker(publish, editing ? changeAudience : null)
                   else
                     Padding(padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text('Khusus FAM', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600))),
                   TextField(
                     key: const ValueKey('post-composer-input'),
-                    controller: draft, autofocus: !pickPhoto, enabled: editing,
+                    controller: draft, focusNode: draftFocus, autofocus: !pickPhoto, enabled: editing,
                     minLines: compact ? 5 : 3, maxLines: 10, maxLength: 2000,
                     keyboardType: TextInputType.multiline,
                     textInputAction: TextInputAction.newline,
-                    style: const TextStyle(fontSize: 17, height: 1.4),
+                    style: TextStyle(fontSize: compact ? 20 : 17, height: 1.42),
                     decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
                       border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                       disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 2),
@@ -4077,7 +4116,14 @@ update(() { sending = true; error = null; });
                 ])),
               ]),
                     FamYoutubeDraftPreview(controller: draft, manual: dataSaver),
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
+                    if (!compact)
+                      SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
+                    if (compact && promotion)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Jualan / Promosi usaha', style: TextStyle(
+                          color: colors.primary, fontWeight: FontWeight.w700)),
+                      ),
                     if (promotion) ...[
                       TextField(controller: product, enabled: editing, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama produk / jasa')),
                       TextField(controller: price, enabled: editing, maxLength: 40, decoration: const InputDecoration(labelText: 'Harga (contoh Rp75.000)')),
@@ -4132,22 +4178,32 @@ update(() { sending = true; error = null; });
             mainAxisSize: MainAxisSize.min,
             children: [
               Divider(height: 1, color: colors.outlineVariant),
-              if (compact && !promotion)
+              if (compact)
                 Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 12, top: 6),
-                  child: Align(alignment: Alignment.centerLeft,
-                    child: Text(publish ? 'Postingan publik · Draf hanya menyimpan teks' : 'Khusus anggota FAM · Draf hanya menyimpan teks',
-                      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11))),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                  child: Row(children: [
+                    Icon(publish ? Icons.public : Icons.lock_outline,
+                      color: colors.primary, size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(publish ? 'Postingan publik' : 'Khusus anggota FAM',
+                      style: TextStyle(color: colors.primary, fontSize: 12, fontWeight: FontWeight.w600))),
+                    if (!promotion) Flexible(child: Text('Draf hanya teks',
+                      textAlign: TextAlign.end, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11))),
+                  ]),
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: draft,
-                  builder: (context, value, child) => Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  builder: (context, value, child) => Row(
+                    key: const ValueKey('post-composer-toolbar'),
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                          Row(mainAxisSize: MainAxisSize.min, children: [
+                      Expanded(child: IconButtonTheme(
+                        data: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: colors.primary)),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
                             if (canAttachPostPhoto)
                               IconButton(
                                 tooltip: photo == null ? 'Tambahkan foto' : 'Ganti foto',
@@ -4175,11 +4231,43 @@ update(() { sending = true; error = null; });
                                 );
                                 if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; draft.text = result.$3; });
                               }),
-                          ]),
+                            FamEmojiButton(
+                              controller: draft, focusNode: draftFocus, maxLength: 2000,
+                              enabled: editing, limitCodeUnits: true,
+                              canInsert: () => ctx.mounted && db.auth.currentUser?.id == uid && school == sid,
+                              onChanged: () {},
+                            ),
+                            if (compact)
+                              IconButton(
+                                tooltip: 'Jualan / Promosi usaha',
+                                isSelected: promotion,
+                                icon: const Icon(Icons.storefront_outlined),
+                                selectedIcon: const Icon(Icons.storefront),
+                                onPressed: editing ? () => update(() {
+                                  promotion = !promotion;
+                                  if (promotion) { options = null; publish = false; }
+                                }) : null,
+                              ),
+                          ],
+                        ),
+                      )),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('${value.text.length}/2000',
-                          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+                        padding: const EdgeInsets.only(right: 5),
+                        child: Semantics(
+                          label: '${value.text.length} dari 2000 karakter',
+                          child: ExcludeSemantics(child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(width: 24, height: 24, child: CircularProgressIndicator(
+                                value: (value.text.length / 2000).clamp(0.0, 1.0).toDouble(),
+                                strokeWidth: 2.5, backgroundColor: colors.outlineVariant,
+                                color: value.text.length >= 2000 ? colors.error : colors.primary,
+                              )),
+                              Text('${2000 - value.text.length}',
+                                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 10)),
+                            ],
+                          )),
+                        ),
                       ),
                     ],
                   ),
@@ -4235,6 +4323,7 @@ update(() { sending = true; error = null; });
     } finally {
       draft.removeListener(saveTextDraft);
       draft.dispose();
+      draftFocus.dispose();
       product.dispose();
       price.dispose();
       whatsapp.dispose();

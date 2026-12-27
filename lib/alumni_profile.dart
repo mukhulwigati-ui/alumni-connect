@@ -210,7 +210,7 @@ class AlumniProfileHeader extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       child: LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth >= 500;
-        final coverHeight = (constraints.maxWidth / 3).clamp(144.0, 264.0).toDouble();
+        final coverHeight = (constraints.maxWidth / 2.5).clamp(144.0, 300.0).toDouble();
         final colors = Theme.of(context).colorScheme;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -220,21 +220,12 @@ class AlumniProfileHeader extends StatelessWidget {
               child: Stack(
                 children: [
                   Positioned(
-                    top: 4, left: 4, right: 4, height: coverHeight - 4,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(7),
-                      child: Stack(fit: StackFit.expand, children: [
-                        ColoredBox(
-                          color: const Color(0xFF124C39),
-                          child: banner ?? const _DefaultProfileBanner(),
-                        ),
-                        const IgnorePointer(child: DecoratedBox(
-                          decoration: BoxDecoration(gradient: LinearGradient(
-                            begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Color(0x33000000)],
-                          )),
-                        )),
-                      ]),
+                    top: 0, left: 0, right: 0, height: coverHeight,
+                    child: ClipRect(
+                      child: ColoredBox(
+                        color: const Color(0xFF124C39),
+                        child: banner ?? const _DefaultProfileBanner(),
+                      ),
                     ),
                   ),
                   if (editable) Positioned(
