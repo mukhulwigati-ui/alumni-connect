@@ -1208,9 +1208,14 @@ void main() {
     expect(find.byTooltip('Opsi sematkan postingan'), findsNothing);
     expect(action, findsOneWidget);
     await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
     await tester.tap(action);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('post-detail-heading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fam-promotion-card')), findsOneWidget);
+    expect(find.text('Kopi uji'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fam-promotion-price')), findsOneWidget);
+    expect(find.textContaining('https://wa.me/628111111111'), findsNothing);
     expect(find.text('Hubungi via WhatsApp'), findsOneWidget);
     expect(requests.any((u) => u.path == '/rest/v1/posts' && u.queryParameters['id'] == 'eq.$postId' && u.queryParameters['school_id'] == 'eq.$schoolId'), isTrue);
     expect(pinWrites, isEmpty);
