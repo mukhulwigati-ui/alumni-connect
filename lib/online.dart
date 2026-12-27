@@ -4065,33 +4065,90 @@ update(() { sending = true; error = null; });
                   if (sharingAvailable && !legacyBackend && compact)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: PopupMenuButton<bool>(
-                        key: const ValueKey('post-composer-audience'),
-                        tooltip: 'Pilih privasi postingan',
-                        enabled: editing,
-                        initialValue: publish,
-                        onSelected: changeAudience,
-                        itemBuilder: (_) => [
-                          CheckedPopupMenuItem(value: false, checked: !publish,
-                            key: const ValueKey('post-visibility-false'),
-                            child: const Text('Khusus FAM')),
-                          CheckedPopupMenuItem(value: true, checked: publish,
-                            key: const ValueKey('post-visibility-true'),
-                            child: const Text('Publik')),
-                        ],
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: colors.outlineVariant),
-                            borderRadius: BorderRadius.circular(24),
+                      child: Tooltip(
+                        message: 'Pilih audiens',
+                        child: OutlinedButton(
+                          key: const ValueKey('post-composer-audience'),
+                          onPressed: editing ? () async {
+                            draftFocus.unfocus();
+                            final selected = await showModalBottomSheet<bool>(
+                              context: ctx,
+                              useRootNavigator: true,
+                              useSafeArea: true,
+                              isScrollControlled: true,
+                              showDragHandle: true,
+                              backgroundColor: colors.surface,
+                              builder: (sheetContext) => SafeArea(
+                                top: false,
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                                  child: Column(
+                                    key: const ValueKey('post-audience-sheet'),
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(children: [
+                                        const Expanded(child: Text('Pilih audiens',
+                                          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
+                                        IconButton(
+                                          tooltip: 'Tutup pilihan audiens',
+                                          onPressed: () => Navigator.pop(sheetContext),
+                                          icon: const Icon(Icons.close),
+                                        ),
+                                      ]),
+                                      Text('Siapa yang dapat melihat postingan ini?',
+                                        style: TextStyle(color: colors.onSurfaceVariant,
+                                          fontSize: 14, height: 1.4)),
+                                      const SizedBox(height: 12),
+                                      for (final value in [false, true])
+                                        Semantics(
+                                          selected: value == publish,
+                                          child: ListTile(
+                                            key: ValueKey('post-visibility-$value'),
+                                            contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                                            leading: CircleAvatar(
+                                              radius: 23,
+                                              backgroundColor: value == publish
+                                                ? colors.primary : colors.surfaceContainerHighest,
+                                              foregroundColor: value == publish
+                                                ? colors.onPrimary : colors.onSurfaceVariant,
+                                              child: Icon(value ? Icons.public : Icons.groups_outlined),
+                                            ),
+                                            title: Text(value ? 'Publik' : 'Khusus FAM',
+                                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                                            subtitle: Text(value
+                                              ? 'Siapa saja, termasuk bukan anggota FAM.'
+                                              : 'Hanya anggota FAM yang dapat melihat.',
+                                              style: TextStyle(color: colors.onSurfaceVariant,
+                                                fontSize: 13, height: 1.35)),
+                                            trailing: Icon(value == publish
+                                              ? Icons.check_circle : Icons.radio_button_unchecked,
+                                              color: value == publish ? colors.primary : colors.outline),
+                                            onTap: () => Navigator.pop(sheetContext, value),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                            if (selected != null && ctx.mounted) {
+                              await changeAudience(selected);
+                            }
+                          } : null,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.primary,
+                            side: BorderSide(color: colors.outlineVariant),
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                           ),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(publish ? Icons.public : Icons.groups_outlined,
-                              color: colors.primary, size: 18),
+                            Icon(publish ? Icons.public : Icons.groups_outlined, size: 18),
                             const SizedBox(width: 5),
-                            Text(publish ? 'Publik' : 'Khusus FAM',
-                              style: TextStyle(color: colors.primary, fontSize: 13, fontWeight: FontWeight.w700)),
-                            Icon(Icons.expand_more, color: colors.primary, size: 18),
+                            Text(publish ? 'Publik' : 'Khusus FAM'),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.expand_more, size: 18),
                           ]),
                         ),
                       ),
