@@ -3,6 +3,7 @@ import { mediaQuotaMode } from './media.mjs';
 const appSite = 'https://famedia.web.id';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const brand = 'FAMEDIA';
+const aboutPage = appSite + '/tentang/';
 const logo = appSite + '/images/fam_social_card_v4.jpg';
 const logoDimensions = {'og:image:width': '1200', 'og:image:height': '630'};
 const logoAlt = 'Logo FAM FALUJA';
@@ -151,7 +152,7 @@ function canonicalPost(post, id) {
 
 async function sitemapResponse(request, rows) {
   // Recheck public visibility even for conditional requests. Never cache at the edge.
-  const urls = new Set([appSite + '/']);
+  const urls = new Set([appSite + '/', aboutPage]);
   for (const row of rows) {
     const link = row && numericUrl(row);
     if (link) urls.add(link);
@@ -288,6 +289,7 @@ ${post.photo_attached ? `<img src="${image}" alt="Foto postingan" decoding="asyn
 ${video ? `<iframe src="https://www.youtube-nocookie.com/embed/${video.key}" title="Video YouTube" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
 <a href="https://www.youtube.com/watch?v=${video.key}" rel="noreferrer noopener">Tonton di YouTube</a>` : ''}
 ${publicActions(post, canonical)}
+<p><a href="${aboutPage}">Tentang FAMEDIA</a></p>
 </article>${callToAction(numericUrl(post) ? null : id, post.status_id)}`), 'text/html; charset=utf-8', 'index, follow');
 }
 

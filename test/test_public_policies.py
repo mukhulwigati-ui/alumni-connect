@@ -38,6 +38,8 @@ class PublicPoliciesTest(unittest.TestCase):
                 self.assertIn(f"<title>{title} | FAM FALUJA</title>", source)
                 self.assertIn(EMAIL, source)
                 self.assertIn("/kebijakan.css", html.links)
+                self.assertIn("/tentang/", html.links)
+                self.assertIn(f"https://famedia.web.id/{path}/", html.links)
                 for target in PAGES:
                     self.assertIn(f"/{target}/", html.links)
                 self.assertFalse(set(html.tags) & {"script", "form", "iframe", "input"})
@@ -74,6 +76,8 @@ class PublicPoliciesTest(unittest.TestCase):
             self.assertIn(f"openPolicyPage('/{target}/')", app)
             self.assertIn(f"web_policy/{target}", workflow)
         self.assertIn("verify_public_policies.py", workflow)
+        self.assertIn("if (kIsWeb) TextButton(onPressed: () => openPolicyPage('/tentang/')", app)
+        self.assertIn("allow_pending_about_sitemap", workflow)
 
 
 if __name__ == "__main__":

@@ -15,9 +15,9 @@ from tool.install_web_branding import (
     install, SOCIAL_PATH, PREVIOUS_SOCIAL_PATH, SOCIAL_WIDTH, SOCIAL_HEIGHT, SOCIAL_MAX_BYTES,
     FALLBACK_TITLE, FALLBACK_DESCRIPTION,
 )
-from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, DESCRIPTION
+from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, DESCRIPTION, ABOUT_PATH
 from tool.verify_public_seo import (
-    CRAWLERS, require_light_card, require_social_metadata, verify_social_card,
+    CRAWLERS, require_about, require_light_card, require_social_metadata, verify_social_card,
 )
 
 LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
@@ -94,10 +94,27 @@ class BrandingTest(unittest.TestCase):
                         return response.status, response.headers.get_content_type(), response.read()
 
                 verify_social_card(fetch)
+                # A Googlebot smartphone request and an ordinary mobile UA
+                # receive the same genuine, script-free public information page.
+                mobile_agents = ('Googlebot/2.1 (+http://www.google.com/bot.html)', 'Mozilla/5.0 Mobile')
+                pages = []
+                for agent in mobile_agents:
+                    status, mime, raw = fetch(ABOUT_PATH, agent)
+                    self.assertEqual((status, mime), (200, 'text/html'))
+                    require_about(raw.decode('utf-8'))
+                    pages.append(raw)
+                    status, mime, raw = fetch(ABOUT_PATH + 'tentang.css', agent)
+                    self.assertEqual((status, mime), (200, 'text/css'))
+                    self.assertIn(b'@media(max-width:36rem)', raw)
+                self.assertEqual(pages[0], pages[1])
                 self.assertEqual(observed, [
                     (path, agent)
                     for agent in CRAWLERS
                     for path in ('/', '/' + SOCIAL_PATH)
+                ] + [
+                    (path, agent)
+                    for agent in mobile_agents
+                    for path in ('/' + ABOUT_PATH, '/' + ABOUT_PATH + 'tentang.css')
                 ])
             finally:
                 server.shutdown()

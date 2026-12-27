@@ -1,0 +1,92 @@
+"""Exercise the public information page through a real mobile/desktop browser."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import shutil
+import tempfile
+from threading import Thread
+import unittest
+
+from playwright.sync_api import sync_playwright
+
+from tool.install_web_branding import install
+from tool.public_home_seo import prepare
+
+LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
+
+
+class PublicAboutBrowserTest(unittest.TestCase):
+    def test_responsive_information_and_existing_app_navigation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            (web / 'index.html').write_text(
+                '<!doctype html><html><head><title>Scaffold</title></head>'
+                '<body>App entry fixture</body></html>', encoding='utf-8')
+            (web / 'manifest.json').write_text('{"name":"scaffold"}', encoding='utf-8')
+            install(web, LOGO)
+            prepare(web)
+
+            class Handler(SimpleHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=tmp))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            origin = f'http://127.0.0.1:{server.server_port}'
+            try:
+                with sync_playwright() as playwright:
+                    chrome = shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+                    options = {'executable_path': chrome} if chrome else {}
+                    browser = playwright.chromium.launch(headless=True, **options)
+                    try:
+                        for width in (320, 390, 768, 1440):
+                            with self.subTest(width=width):
+                                page = browser.new_page(viewport={'width': width, 'height': 850})
+                                try:
+                                    response = page.goto(origin + '/tentang/', wait_until='networkidle')
+                                    self.assertEqual(response.status, 200)
+                                    self.assertTrue(page.get_by_role('heading', level=1).is_visible())
+                                    call = page.get_by_role('link', name='Masuk atau daftar di FAMEDIA')
+                                    self.assertTrue(call.is_visible())
+                                    metrics = page.evaluate("""() => ({
+                                        width:document.documentElement.clientWidth,
+                                        scrollWidth:document.documentElement.scrollWidth,
+                                        logoLoaded:document.querySelector('.hero-logo').naturalWidth === 1200,
+                                        featureCount:document.querySelectorAll('.features article').length,
+                                    })""")
+                                    self.assertEqual(metrics, {
+                                        'width': width, 'scrollWidth': width,
+                                        'logoLoaded': True, 'featureCount': 6,
+                                    })
+                                    # Verify the real anchor leads back to the original app
+                                    # URL; this is a public route fixture, not a login attempt.
+                                    call.click()
+                                    self.assertEqual(page.url, origin + '/?app=web')
+                                finally:
+                                    page.close()
+
+                        # Browsers without JavaScript still get actual readable
+                        # public content and working links, not a blank shell.
+                        page = browser.new_page(viewport={'width': 390, 'height': 850},
+                                                java_script_enabled=False)
+                        try:
+                            page.goto(origin + '/tentang/')
+                            self.assertTrue(page.get_by_role('heading', level=1).is_visible())
+                            self.assertTrue(page.get_by_role('heading', name='Cara bergabung').is_visible())
+                            page.goto(origin + '/')
+                            self.assertTrue(page.get_by_role('link', name='Tentang FAMEDIA').is_visible())
+                            page.get_by_role('link', name='Tentang FAMEDIA').click()
+                            self.assertEqual(page.url, origin + '/tentang/')
+                        finally:
+                            page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
+if __name__ == '__main__':
+    unittest.main()
