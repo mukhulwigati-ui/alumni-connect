@@ -285,15 +285,21 @@ class AlumniProfileHeader extends StatelessWidget {
                             Positioned(
                               bottom: 0,
                               right: 0,
-                              child: IconButton(
-                                tooltip: 'Ganti foto profil',
-                                onPressed: onAvatarEdit,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                                icon: const CircleAvatar(
-                                  radius: 13, backgroundColor: Color(0xFF164D30),
-                                  foregroundColor: Colors.white,
-                                  child: Icon(Icons.photo_camera_outlined, size: 14),
+                              child: SizedBox.square(
+                                dimension: 44,
+                                child: IconButton(
+                                  tooltip: 'Ganti foto profil',
+                                  onPressed: onAvatarEdit,
+                                  padding: EdgeInsets.zero,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    minimumSize: const Size(44, 44),
+                                  ),
+                                  icon: const CircleAvatar(
+                                    radius: 13, backgroundColor: Color(0xFF164D30),
+                                    foregroundColor: Colors.white,
+                                    child: Icon(Icons.photo_camera_outlined, size: 14),
+                                  ),
                                 ),
                               ),
                             ),
