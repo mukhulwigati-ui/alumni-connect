@@ -4372,7 +4372,7 @@ update(() { sending = true; error = null; });
   }
 
   Future<void> openPolicyPage(String path) async {
-    const allowed = ['/privasi/', '/ketentuan/', '/hapus-akun/'];
+    const allowed = ['/tentang/', '/privasi/', '/ketentuan/', '/hapus-akun/'];
     if (!allowed.contains(path)) return;
     final uri = Uri.parse('$officialSite$path');
     try {
@@ -4387,6 +4387,7 @@ update(() { sending = true; error = null; });
     alignment: WrapAlignment.center,
     spacing: 4,
     children: [
+      if (kIsWeb) TextButton(onPressed: () => openPolicyPage('/tentang/'), child: const Text('Tentang FAMEDIA')),
       TextButton(onPressed: () => openPolicyPage('/privasi/'), child: const Text('Kebijakan Privasi')),
       TextButton(onPressed: () => openPolicyPage('/ketentuan/'), child: const Text('Ketentuan Layanan')),
       TextButton(onPressed: () => openPolicyPage('/hapus-akun/'), child: const Text('Hapus akun')),

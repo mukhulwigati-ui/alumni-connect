@@ -10,6 +10,10 @@ on:
         description: Activate the tested public Worker routes before publishing web
         type: boolean
         default: false
+      allow_pending_about_sitemap:
+        description: One-time first Pages release before the Worker adds /tentang/ to the sitemap
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -25,7 +29,10 @@ jobs:
         env:
           RELEASE_COMMIT: ${{ inputs.release_commit }}
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
+          SMART_SHARING: ${{ inputs.smart_sharing }}
+          PENDING_ABOUT_SITEMAP: ${{ inputs.allow_pending_about_sitemap }}
         run: |
+          if [ "$PENDING_ABOUT_SITEMAP" = "true" ]; then test "$SMART_SHARING" != "true"; fi
           test "$GITHUB_REF" = "refs/heads/main"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
           test "$MEDIA_API_URL" = "https://fam-media-api.mukhulwigati.workers.dev"
@@ -150,8 +157,16 @@ jobs:
         run: python3 tool/verify_web_release.py "$GITHUB_SHA"
 
       - name: Verify public SEO, private fallback and social card
+        env:
+          SMART_SHARING: ${{ inputs.smart_sharing }}
+          PENDING_ABOUT_SITEMAP: ${{ inputs.allow_pending_about_sitemap }}
         run: |
           python3 -m pip install Pillow
-          python3 tool/verify_public_seo.py
+          if [ "$PENDING_ABOUT_SITEMAP" = "true" ]; then
+            test "$SMART_SHARING" != "true"
+            python3 tool/verify_public_seo.py --allow-pending-about-sitemap
+          else
+            python3 tool/verify_public_seo.py
+          fi
       - name: Verify public policy pages
         run: python3 tool/verify_public_policies.py

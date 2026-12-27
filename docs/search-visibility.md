@@ -1,0 +1,44 @@
+# Visibilitas pencarian FAMEDIA
+
+Target halaman publik: `https://famedia.web.id/` (aplikasi) dan
+`https://famedia.web.id/tentang/` (informasi komunitas, fitur, dan cara bergabung).
+Halaman informasi merupakan HTML asli yang sama untuk pengunjung dan crawler,
+dapat dibaca tanpa JavaScript, dan tidak memuat data anggota.
+
+## Rilis pertama halaman Tentang
+
+Sitemap publik dinamis disajikan Worker media dan hanya memasukkan postingan
+yang masih diizinkan publik. URL tetap yang diizinkan adalah beranda dan
+halaman Tentang. Jangan menambahkan direktori, profil anggota, halaman
+aktivasi, Inbox, atau postingan privat ke sitemap.
+
+1. Gabungkan hanya commit yang telah lulus CI. Jalankan **Publish production web**
+   pada `main` dengan SHA rilis persis, `smart_sharing=false`,
+   `allow_pending_about_sitemap=true`. Verifikasi halaman Tentang 200, canonical,
+   konten, metadata sosial, dan CSS; backend Worker lama boleh belum memuat
+   URL baru di sitemap pada langkah satu ini.
+2. Setelah `/tentang/` benar-benar tersedia, jalankan workflow pada SHA yang sama
+   dengan `smart_sharing=true`, `allow_pending_about_sitemap=false`. Worker
+   mempertahankan pemeriksaan visibilitas, dan verifier kini wajib menemukan
+   halaman Tentang di sitemap. Jangan ulangi pengecualian setelah transisi.
+3. Jalankan pemeriksaan URL di Google Search Console untuk halaman beranda dan
+   Tentang, lalu ajukan pengindeksan dan kirim ulang `sitemap.xml`. Periksa
+   hasil pencarian, tayangan/click/impressions, posisi rata-rata, serta status
+   pengindeksan dari waktu ke waktu. Jangan menganggap permintaan pengindeksan
+   menjamin indeks atau posisi tertentu.
+
+## Prinsip
+
+Gunakan judul/deskripsi yang benar, konten yang membantu alumni, tautan HTML
+yang dapat diikuti dan informasi merek yang konsisten. Jangan membuat halaman
+palsu untuk kota, angkatan, atau nama orang, menyembunyikan kata kunci, atau
+membuka data yang seharusnya khusus anggota. Halaman aplikasi tetap langsung
+menampilkan alur login/aplikasi seperti sebelumnya; informasi HTML di beranda
+hanya menjadi fallback nyata jika JavaScript tidak aktif.
+
+Referensi Google Search Central:
+- [Search Essentials](https://developers.google.com/search/docs/essentials)
+- [JavaScript SEO](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics)
+- [Tautan yang dapat di-crawl](https://developers.google.com/search/docs/crawling-indexing/links-crawlable)
+- [Nama situs](https://developers.google.com/search/docs/appearance/site-names)
+- [Structured data Organization](https://developers.google.com/search/docs/appearance/structured-data/organization)

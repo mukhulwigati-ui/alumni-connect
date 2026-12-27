@@ -7,6 +7,7 @@ const privateId = '30000000-0000-0000-0000-000000000002';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
 const appSite = 'https://famedia.web.id';
 const brandCard = appSite + '/images/fam_social_card_v4.jpg';
+const aboutPage = appSite + '/tentang/';
 function assertGenericCard(html) {
   assert.ok(html.includes(`property="og:image" content="${brandCard}"`));
   assert.ok(html.includes(`property="og:image:secure_url" content="${brandCard}"`));
@@ -83,6 +84,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
     assert.match(html, /1\.500 Tayangan/);
     assert.ok(html.includes('readonly value="' + appSite + '/' + handle + '/status/' + status + '"'));
     assert.ok(html.includes('https://wa.me/?text='));
+    assert.ok(html.includes('<a href="' + aboutPage + '">Tentang FAMEDIA</a>'));
     assert.ok(html.includes('https://t.me/share/url?url='));
     assert.ok(html.includes('"name":"@alumni_test"'));
     assert.ok(html.includes('<p>Jadwal temu alumni</p>'));
@@ -130,7 +132,7 @@ test('public previews expose only the sanitized story, photo and metadata', asyn
   }
   assert.equal((await request('/share-media/' + id)).status, 404);
   assert.equal(photoReads, 1);
-  assert.deepEqual((await (await request('/sitemap.xml')).text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>']);
+  assert.deepEqual((await (await request('/sitemap.xml')).text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>', '<loc>' + aboutPage + '</loc>']);
   assert.equal((await request('/post/' + id, { method: 'PUT' })).status, 405);
   assert.equal((await request('/?post=' + id)).status, 200);
   assert.ok(calls.every((path) => path.startsWith('/rest/v1/rpc/fam_')));
@@ -149,7 +151,7 @@ test('disabled or unavailable backend cannot expose an opted-in story', async (t
 
 
 test('main domain forwards ordinary website requests to Pages without using RPC or FCM', async (t) => {
-  const paths = ['/', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png',
+  const paths = ['/', '/tentang/', '/tentang/tentang.css', '/?post=' + id, '/main.dart.js', '/assets/images/fam_logo.png',
     '/images/fam_social_card_v3.jpg', '/images/fam_social_card_v4.jpg', '/.well-known/assetlinks.json'];
   const seen = [];
   t.mock.method(globalThis, 'fetch', async (request) => {
@@ -203,7 +205,8 @@ test('numeric sitemap revalidates visibility before 304 and drops invalid and du
   const tag = first.headers.get('ETag');
   assert.match(tag, /^"[a-f0-9]{64}"$/);
   const body = await first.text();
-  assert.equal(body.match(/<loc>/g).length, 2);
+  assert.equal(body.match(/<loc>/g).length, 3);
+  assert.ok(body.includes('<loc>' + aboutPage + '</loc>'));
   assert.ok(body.includes('<loc>' + appSite + '/</loc>'));
   assert.ok(body.includes('<loc>' + appSite + '/' + handle + '/status/' + status + '</loc>'));
   const repeat = await get('"old", W/' + tag);
@@ -216,7 +219,7 @@ test('numeric sitemap revalidates visibility before 304 and drops invalid and du
   const revoked = await get(tag);
   assert.equal(revoked.status, 200);
   assert.notEqual(revoked.headers.get('ETag'), tag);
-  assert.deepEqual((await revoked.text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>']);
+  assert.deepEqual((await revoked.text()).match(/<loc>[^<]+<\/loc>/g), ['<loc>' + appSite + '/</loc>', '<loc>' + aboutPage + '</loc>']);
   rows = null;
   const offline = await get(tag);
   assert.equal(offline.status, 503);

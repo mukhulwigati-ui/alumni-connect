@@ -3,11 +3,13 @@ on:
   pull_request:
     paths:
       - 'assets/images/fam_logo.png'
+      - 'web_public/tentang/**'
       - 'tool/install_web_branding.py'
       - 'tool/public_home_seo.py'
       - 'tool/verify_public_seo.py'
       - 'test/test_web_branding.py'
       - 'test/test_public_home_seo.py'
+      - 'test/test_public_about_browser.py'
       - '.github/workflows/web-social-card.yml'
       - '.github/workflows/web-preview.yml'
 permissions:
@@ -20,6 +22,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python3 -m pip install Pillow
+      - run: python3 -m pip install Pillow playwright
+      - name: Use hosted Chrome or install Chromium for the responsive browser test
+        run: |
+          if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null; then python3 -m playwright install chromium; fi
       - run: python3 -m unittest discover -s test -p test_web_branding.py
       - run: python3 -m unittest discover -s test -p test_public_home_seo.py
+      - run: python3 -m unittest discover -s test -p test_public_about_browser.py

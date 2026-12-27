@@ -1,23 +1,46 @@
-"""Publish SEO for the public homepage only; retain the private Flutter fallback."""
+"""Publish public FAMEDIA information without changing the private Flutter shell."""
 from pathlib import Path
 import argparse
 import json
 import re
+from shutil import copyfile
 
 ORIGIN = "https://famedia.web.id/"
 TITLE = "FAMEDIA – Forum Alumni Al Muttaqin Jepara"
-DESCRIPTION = ("Jejaring sosial resmi Forum Alumni Al Muttaqin Jepara. "
-               "Terhubung dengan Alumni Almuttaqin, berbagi cerita, informasi, kegiatan dan peluang usaha.")
+DESCRIPTION = ("FAMEDIA (FAM FALUJA) adalah jejaring sosial Forum Alumni Al Muttaqin Jepara. "
+               "Temukan teman seangkatan, Konsul, agenda, dan jaringan usaha alumni.")
+ABOUT_PATH = "tentang/"
+ABOUT_URL = ORIGIN + ABOUT_PATH
+ABOUT_TITLE = "Tentang FAMEDIA | Forum Alumni Al Muttaqin Jepara"
+ABOUT_DESCRIPTION = ("Kenali FAMEDIA (FAM FALUJA), jejaring sosial Forum Alumni Al Muttaqin Jepara. "
+                     "Temukan manfaat, cara bergabung, dan informasi privasi alumni.")
+ABOUT_SOURCE = Path(__file__).resolve().parents[1] / "web_public" / "tentang"
 PRIVATE = '<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">'
 PUBLIC = '<meta name="robots" content="index, follow">'
 SCHEMA = {"@context": "https://schema.org", "@graph": [
     {"@type": "WebSite", "@id": ORIGIN + "#website", "name": "FAMEDIA",
      "alternateName": "FAM FALUJA", "url": ORIGIN, "inLanguage": "id-ID",
+     "description": DESCRIPTION,
      "publisher": {"@id": ORIGIN + "#organization"}},
     {"@type": "Organization", "@id": ORIGIN + "#organization",
      "name": "Forum Alumni Al Muttaqin", "alternateName": "FAM",
-     "url": ORIGIN, "logo": ORIGIN + "images/fam_logo_social_v2.png"}
+     "url": ORIGIN, "logo": ORIGIN + "images/fam_logo_social_v2.png",
+     "description": "Forum alumni Al Muttaqin, Jepara, untuk silaturahmi dan informasi komunitas."}
 ]}
+def home_language(match):
+    # Only the public root gets an explicit language; leave the private
+    # fallback byte-for-byte as provided by the app build.
+    attrs = re.sub(r"""\s+lang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", match[1], flags=re.I)
+    return '<html lang="id"' + attrs + '>'
+
+
+def install_about(directory: Path) -> None:
+    output = directory / ABOUT_PATH
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("index.html", "tentang.css"):
+        copyfile(ABOUT_SOURCE / name, output / name)
+
+
 def prepare(directory: Path) -> None:
     index = directory / "index.html"
     private = index.read_text(encoding="utf-8")
@@ -26,6 +49,9 @@ def prepare(directory: Path) -> None:
     if re.search(r'<link\b[^>]*rel=["\']canonical["\']', private, re.I):
         raise ValueError("Unexpected canonical in private fallback")
     home = private.replace(PRIVATE, PUBLIC, 1)
+    home, n = re.subn(r"<html\b([^>]*)>", home_language, home, count=1, flags=re.I)
+    if n != 1:
+        raise ValueError("Missing HTML root element")
     home, n = re.subn(r"<title>.*?</title>", f"<title>{TITLE}</title>", home, count=1, flags=re.S)
     if n != 1:
         raise ValueError("Missing HTML title")
@@ -38,6 +64,18 @@ def prepare(directory: Path) -> None:
     markup = ('<link rel="canonical" href="' + ORIGIN + '">\n'
               '<script type="application/ld+json">' + json.dumps(SCHEMA, ensure_ascii=False) + '</script>\n')
     home = home.replace("</head>", markup + "</head>", 1)
+    # This is a genuine fallback for browsers where JavaScript is disabled,
+    # not a startup overlay or content hidden from users. JS-enabled browsers
+    # still enter the normal Flutter login/app immediately.
+    no_script = (
+        '<noscript><main><h1>FAMEDIA — Forum Alumni Al Muttaqin Jepara</h1>'
+        '<p>Aktifkan JavaScript untuk menggunakan aplikasi FAMEDIA (FAM FALUJA). '
+        'Informasi tentang komunitas, manfaat dan cara bergabung dapat dibaca tanpa JavaScript.</p>'
+        '<p><a href="/tentang/">Tentang FAMEDIA</a> · <a href="/privasi/">Kebijakan Privasi</a></p>'
+        '</main></noscript>'
+    )
+    home = home.replace("</body>", no_script + "\n</body>", 1)
+    install_about(directory)
     (directory / "404.html").write_text(private, encoding="utf-8")
     index.write_text(home, encoding="utf-8")
     # A direct HTTPS app link still has a usable browser fallback, even if
