@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
@@ -326,6 +327,85 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     expect(editCount, 2);
+  });
+
+
+  testWidgets('profile banner is larger with modest corners', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const bannerKey = ValueKey('custom-profile-banner');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(children: [
+      AlumniProfileHeader(
+        profile: const {'display_name': 'Alumni'},
+        avatar: const CircleAvatar(radius: 48),
+        banner: const ColoredBox(key: bannerKey, color: Colors.green),
+        editable: true,
+        onEdit: () {},
+        onBannerEdit: () {},
+      ),
+    ]))));
+    expect(tester.getSize(find.byKey(bannerKey)).height, greaterThanOrEqualTo(140));
+    expect(tester.getSize(find.byKey(bannerKey)).width, 312);
+    final clip = tester.widget<ClipRRect>(find.ancestor(of: find.byKey(bannerKey),
+        matching: find.byType(ClipRRect)).first);
+    expect(clip.borderRadius, BorderRadius.circular(7));
+    expect(tester.widget<Text>(find.text('Edit banner')).style?.fontSize, 11);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('own and visitor avatars open full image; camera edits only own profile', (tester) async {
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEklEQVR4nGPUSQlggAEmBiQAABUqAORQuQ0JAAAAAElFTkSuQmCC');
+    var edits = 0;
+    var loads = 0;
+    for (final editable in [true, false]) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(children: [
+        AlumniProfileHeader(
+          profile: const {'display_name': 'Alumni'},
+          avatar: const CircleAvatar(radius: 48),
+          editable: editable,
+          onAvatarEdit: () => edits++,
+          loadAvatarPhoto: () async { loads++; return png; },
+        ),
+      ]))));
+      await tester.tap(find.byTooltip('Lihat foto profil'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      final fullPhoto = tester.widget<Image>(find.descendant(
+        of: find.byType(InteractiveViewer), matching: find.byType(Image)));
+      expect(fullPhoto.fit, BoxFit.contain);
+      expect(edits, 0);
+      await tester.tap(find.byTooltip('Tutup foto profil'));
+      await tester.pumpAndSettle();
+      if (editable) {
+        await tester.tap(find.byTooltip('Ganti foto profil'));
+        await tester.pumpAndSettle();
+        expect(edits, 1);
+        edits = 0;
+      } else {
+        expect(find.byTooltip('Ganti foto profil'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    }
+    expect(loads, 2);
+  });
+
+  testWidgets('photo viewer handles missing image', (tester) async {
+    final pending = Completer<Uint8List?>();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AlumniProfileHeader(
+      profile: const {'display_name': 'Alumni'},
+      avatar: const CircleAvatar(radius: 48),
+      loadAvatarPhoto: () => pending.future,
+    ))));
+    await tester.tap(find.byTooltip('Lihat foto profil'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    pending.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Foto profil tidak tersedia.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup foto profil'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
 }

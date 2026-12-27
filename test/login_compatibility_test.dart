@@ -1155,6 +1155,7 @@ void main() {
       if (row.evaluate().isEmpty) await tester.scrollUntilVisible(find.text(text), 200, scrollable: find.byType(Scrollable).first);
       final menu = find.descendant(of: row, matching: find.byTooltip('Opsi sematkan postingan'));
       await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
       await tester.tap(menu);
       await tester.pumpAndSettle();
       await tester.tap(find.text(action));
@@ -1172,6 +1173,7 @@ void main() {
       uri.queryParameters['id'] == 'neq.$secondId'), isTrue);
     final profileMenu = find.byTooltip('Opsi sematkan postingan').first;
     await tester.ensureVisible(profileMenu);
+    await tester.pumpAndSettle();
     await tester.tap(profileMenu);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lepas sematan'));
@@ -1334,9 +1336,12 @@ void main() {
 
       tester.view.physicalSize = const Size(390, 760);
       await tester.pumpAndSettle();
-      final inlineCaption = find.widgetWithText(TextField, 'Apa yang sedang terjadi?');
+      await tester.tap(find.byKey(const ValueKey('mobile-post-fab')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('mobile-post-composer')), findsOneWidget);
+      final inlineCaption = find.byKey(const ValueKey('post-composer-input'));
       await tester.enterText(inlineCaption, 'Flyer reuni');
-      await tester.tap(find.byTooltip('Posting foto'));
+      await tester.tap(find.byTooltip('Tambahkan foto'));
       await tester.pumpAndSettle();
       expect(find.descendant(of: dialog, matching: find.text('Flyer reuni')), findsOneWidget);
       await tester.ensureVisible(publish);
@@ -1363,6 +1368,46 @@ void main() {
     }));
   }, skip: !PostPhotoClient.enabled);
 
+  testWidgets('mobile floating composer preserves draft and posts only on explicit submit', (tester) async {
+    final visibility = VisibilityDetectorController.instance;
+    final interval = visibility.updateInterval;
+    visibility.updateInterval = Duration.zero;
+    modern = true;
+    addTearDown(() { visibility.updateInterval = interval; modern = false; });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
+    await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
+    await tester.pumpAndSettle();
+    final fab = find.byKey(const ValueKey('mobile-post-fab'));
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const ValueKey('post-composer-input'));
+    final submit = find.byKey(const ValueKey('post-composer-submit'));
+    expect(find.byKey(const ValueKey('mobile-post-composer')), findsOneWidget);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.enterText(editor, 'Draf layar penuh');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    expect(tester.getTopLeft(submit).dy, lessThan(tester.getTopLeft(editor).dy));
+    await tester.tap(find.text('Draf'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-resume-post-draft')), findsOneWidget);
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).controller?.text, 'Draf layar penuh');
+    await tester.enterText(editor, '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Tutup'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-post-composer')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('first contribution requires current explicit terms receipt and visitor can report a profile', (tester) async {
     final visibility = VisibilityDetectorController.instance;
     final interval = visibility.updateInterval;
@@ -1379,7 +1424,9 @@ void main() {
     await db.auth.signInWithPassword(email: 'alumni@example.invalid', password: 'password fixture');
     await tester.pumpWidget(MaterialApp(theme: famTheme(), home: const OnlineHome()));
     await tester.pumpAndSettle();
-    final editor = find.widgetWithText(TextField, 'Apa yang sedang terjadi?');
+    await tester.tap(find.byKey(const ValueKey('mobile-post-fab')));
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const ValueKey('post-composer-input'));
     await tester.enterText(editor, 'Kontribusi persetujuan uji');
     await tester.pumpAndSettle();
     final send = find.widgetWithText(FilledButton, 'Posting').first;
