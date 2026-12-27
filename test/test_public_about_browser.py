@@ -11,6 +11,8 @@ from playwright.sync_api import sync_playwright
 
 from tool.install_web_branding import install
 from tool.public_home_seo import prepare
+from tool.verify_public_seo import require_about
+from test_public_home_seo import BEACON_JS, BEACON_SRC, BEACON_TAG
 
 LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
 
@@ -80,6 +82,43 @@ class PublicAboutBrowserTest(unittest.TestCase):
                             self.assertEqual(page.url, origin + '/tentang/')
                         finally:
                             page.close()
+
+                        # Simulate Cloudflare's exact provider tag with a
+                        # synthetic token and matching SRI. No real analytics
+                        # request is sent, even if CSP were to regress.
+                        about_path = web / 'tentang' / 'index.html'
+                        original = about_path.read_text(encoding='utf-8')
+                        injected = original.replace('</body>', BEACON_TAG + '</body>')
+                        require_about(injected)
+                        about_path.write_text(injected, encoding='utf-8')
+                        attempts = []
+                        console = []
+                        page = browser.new_page(viewport={'width': 390, 'height': 850})
+                        try:
+                            def intercept_beacon(route):
+                                attempts.append('beacon')
+                                route.fulfill(status=200, content_type='application/javascript',
+                                              headers={'Access-Control-Allow-Origin': '*'},
+                                              body=BEACON_JS)
+
+                            def intercept_rum(route):
+                                attempts.append('rum')
+                                route.fulfill(status=204)
+
+                            page.route('https://static.cloudflareinsights.com/**', intercept_beacon)
+                            page.route('**/cdn-cgi/rum*', intercept_rum)
+                            page.on('console', lambda message: console.append(message.text))
+                            response = page.goto(origin + '/tentang/', wait_until='networkidle')
+                            self.assertEqual(response.status, 200)
+                            self.assertTrue(page.get_by_role('heading', level=1).is_visible())
+                            self.assertEqual(attempts, [], 'CSP must block beacon before any network fetch')
+                            self.assertEqual(page.evaluate("typeof window.__fam_beacon_executed"), 'undefined')
+                            self.assertTrue(any(BEACON_SRC in message and 'Content Security Policy' in message
+                                                and "script-src 'none'" in message for message in console),
+                                            'Expected an explicit CSP block for the provider module')
+                        finally:
+                            page.close()
+                            about_path.write_text(original, encoding='utf-8')
                     finally:
                         browser.close()
             finally:
