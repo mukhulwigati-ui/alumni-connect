@@ -133,6 +133,143 @@ String? famPromotionMetadata(String body, String label, List<String> allowed) {
   return allowed.contains(value) ? value : null;
 }
 
+/// Display-only parsing: never rewrite stored posts. Unrecognized legacy
+/// formats fall back to the original post text instead of losing information.
+class FamPromotionInfo {
+  const FamPromotionInfo({required this.name, required this.price,
+    required this.description, this.category, this.status, this.contactUri});
+  final String name;
+  final String price;
+  final String description;
+  final String? category;
+  final String? status;
+  final Uri? contactUri;
+
+  static FamPromotionInfo? parse(String body) {
+    final lines = body.replaceAll('\r\n', '\n').trimRight().split('\n');
+    if (lines.length < 3 || lines.first != '[UMKM FAM]' ||
+        lines[1].trim().isEmpty || !lines[2].startsWith('Harga: ') ||
+        lines[2].substring(7).trim().isEmpty) return null;
+    final name = lines[1].trim();
+    final price = lines[2].substring(7).trim();
+    final category = famPromotionMetadata(lines.join('\n'), 'Kategori', famUmkmCategories);
+    final status = famPromotionMetadata(lines.join('\n'), 'Status', famUmkmStatuses);
+    final hasMetadata = category != null && status != null;
+    final start = hasMetadata ? 5 : 3;
+    var end = lines.length;
+    Uri? contact;
+    // Only the final, exact, validated wa.me line is the dedicated contact.
+    final match = RegExp(r'^WhatsApp: (https://wa[.]me/[1-9][0-9]{7,14})$').firstMatch(lines.last);
+    if (match != null && end > start) {
+      contact = Uri.parse(match[1]!);
+      end--;
+    }
+    return FamPromotionInfo(name: name, price: price,
+      category: hasMetadata ? category : null, status: hasMetadata ? status : null,
+      description: lines.sublist(start, end).join('\n').trim(),
+      contactUri: contact);
+  }
+}
+
+class FamPromotionCard extends StatelessWidget {
+  const FamPromotionCard({super.key, required this.info, this.photo,
+    this.contact, this.descriptionBuilder});
+  final FamPromotionInfo info;
+  final Widget? photo;
+  final Widget? contact;
+  final Widget Function(String)? descriptionBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('fam-promotion-card'),
+      margin: const EdgeInsets.only(top: 8, bottom: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          child: Row(children: [
+            Icon(Icons.storefront_outlined, size: 17, color: colors.primary),
+            const SizedBox(width: 7),
+            Expanded(child: Text('UMKM ALUMNI', style: TextStyle(
+              color: colors.primary, fontSize: 11, fontWeight: FontWeight.w800,
+              letterSpacing: .6))),
+          ]),
+        ),
+        if (photo != null) Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: photo!,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(info.name, style: TextStyle(color: colors.onSurface,
+              fontSize: 18, fontWeight: FontWeight.w800, height: 1.25)),
+            const SizedBox(height: 4),
+            Text('Harga', style: TextStyle(color: colors.onSurfaceVariant,
+              fontSize: 11, fontWeight: FontWeight.w600)),
+            Text(info.price, key: const ValueKey('fam-promotion-price'),
+              style: TextStyle(color: colors.primary, fontSize: 22,
+                fontWeight: FontWeight.w800, height: 1.15)),
+            if (info.category != null || info.status != null) ...[
+              const SizedBox(height: 10),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (info.category != null) _PromotionPill(
+                  title: info.category!, icon: Icons.category_outlined,
+                  background: colors.surfaceContainerLow, foreground: colors.onSurfaceVariant),
+                if (info.status != null) _PromotionPill(
+                  title: info.status!, icon: info.status == 'Habis' ? Icons.inventory_2_outlined : Icons.check_circle_outline,
+                  background: info.status == 'Habis' ? colors.surfaceContainerHighest : colors.secondaryContainer,
+                  foreground: info.status == 'Habis' ? colors.onSurfaceVariant : colors.onSecondaryContainer),
+              ]),
+            ],
+            if (info.description.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Divider(height: 1, color: colors.outlineVariant),
+              const SizedBox(height: 10),
+              Text('Deskripsi penjual', style: TextStyle(color: colors.onSurfaceVariant,
+                fontSize: 11, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              descriptionBuilder?.call(info.description) ?? Text(info.description,
+                style: const TextStyle(fontSize: 14, height: 1.45)),
+            ],
+            if (contact != null) ...[
+              const SizedBox(height: 4),
+              contact!,
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _PromotionPill extends StatelessWidget {
+  const _PromotionPill({required this.title, required this.icon,
+    required this.background, required this.foreground});
+  final String title;
+  final IconData icon;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(7)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, color: foreground, size: 15),
+      const SizedBox(width: 5),
+      Flexible(child: Text(title, style: TextStyle(color: foreground,
+        fontSize: 12, fontWeight: FontWeight.w600))),
+    ]),
+  );
+}
+
 class FamPromotionBadges extends StatelessWidget {
   const FamPromotionBadges({super.key, required this.body});
   final String body;

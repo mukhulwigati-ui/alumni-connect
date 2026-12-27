@@ -750,11 +750,12 @@ class ProfileDiscussionAction extends StatelessWidget {
 /// Profile activity is a paged column, so its children may be built below
 /// the viewport. Only start automatic photo requests when the tile is visible.
 class ProfilePostPhoto extends StatefulWidget {
-  const ProfilePostPhoto({super.key, required this.id, required this.readToken, required this.manual});
+  const ProfilePostPhoto({super.key, required this.id, required this.readToken, required this.manual, this.catalog = false});
 
   final String id;
   final String? Function() readToken;
   final bool manual;
+  final bool catalog;
 
   @override
   State<ProfilePostPhoto> createState() => _ProfilePostPhotoState();
@@ -786,6 +787,7 @@ class _ProfilePostPhotoState extends State<ProfilePostPhoto> {
       id: widget.id,
       readToken: widget.readToken,
       manual: widget.manual || !activated,
+      catalog: widget.catalog,
     ),
   );
 }

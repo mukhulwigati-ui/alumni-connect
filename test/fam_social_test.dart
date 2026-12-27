@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:alumni_connect/fam_social.dart';
+import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,6 +43,73 @@ void main() {
     expect(famPromotionMetadata(modern,'Status',famUmkmStatuses),'Tersedia');
     expect(famPromotionMetadata(legacy,'Kategori',famUmkmCategories), isNull);
     expect(famPromotionMetadata(legacy,'Status',famUmkmStatuses), isNull);
+  });
+
+  test('promotion card parses structured metadata, legacy and only final safe contact', () {
+    const body = '[UMKM FAM]\nKopi alumni\nHarga: Rp25.000\nKategori: Kuliner\nStatus: Tersedia\nKopi segar\nWhatsApp: https://wa.me/628111111111';
+    final info = FamPromotionInfo.parse(body)!;
+    expect(info.name, 'Kopi alumni');
+    expect(info.price, 'Rp25.000');
+    expect(info.category, 'Kuliner');
+    expect(info.status, 'Tersedia');
+    expect(info.description, 'Kopi segar');
+    expect(info.contactUri.toString(), 'https://wa.me/628111111111');
+    final legacy = FamPromotionInfo.parse('[UMKM FAM]\nJasa\nHarga: Negosiasi\nStatus: Habis\nWhatsApp: https://example.invalid')!;
+    expect(legacy.price, 'Negosiasi');
+    expect(legacy.category, isNull);
+    expect(legacy.status, isNull);
+    expect(legacy.contactUri, isNull);
+    expect(legacy.description, contains('Status: Habis'));
+    expect(FamPromotionInfo.parse('[UMKM FAM] catatan lama'), isNull);
+    expect(FamPromotionInfo.parse('Postingan biasa'), isNull);
+    final spoof = FamPromotionInfo.parse('[UMKM FAM]\nBuku\nHarga: 20000\nWhatsApp: https://wa.me/628000000000\nDeskripsi\nWhatsApp: https://wa.me/628111111111')!;
+    expect(spoof.contactUri.toString(), 'https://wa.me/628111111111');
+    expect(spoof.description, contains('Deskripsi'));
+  });
+
+  testWidgets('promotion card has compact independent product, price, badges and contact in both themes', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final info = FamPromotionInfo.parse('[UMKM FAM]\nKopi alumni\nHarga: Rp25.000\nKategori: Kuliner\nStatus: Habis\nDeskripsi produk\nWhatsApp: https://wa.me/628111111111')!;
+    var contacts = 0;
+    for (final theme in [ThemeData.light(), ThemeData.dark()]) {
+      await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: Center(
+        child: SizedBox(width: 215, child: ListView(children: [
+          FamPromotionCard(info: info,
+            photo: const SizedBox(height: 120, child: ColoredBox(color: Colors.green)),
+            contact: OutlinedButton(onPressed: () => contacts++, child: const Text('Hubungi via WhatsApp'))),
+        ])),
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('UMKM ALUMNI'), findsOneWidget);
+      expect(find.text('Kopi alumni'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fam-promotion-price')), findsOneWidget);
+      expect(find.text('Rp25.000'), findsOneWidget);
+      expect(find.text('Kuliner'), findsOneWidget);
+      expect(find.text('Habis'), findsOneWidget);
+      expect(find.text('Deskripsi produk'), findsOneWidget);
+      expect(find.textContaining('wa.me'), findsNothing);
+      await tester.tap(find.text('Hubungi via WhatsApp'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(contacts, 2);
+  });
+
+  testWidgets('portrait product photo preserves full image and opens existing viewer', (tester) async {
+    final bytes = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAAECAIAAAArjXluAAAAFElEQVR4nGNUj/JhYGBgYmBgwKAAFTkA1c9aBmoAAAAASUVORK5CYII=');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width: 240, child: PostPhotoPreview(bytes: bytes, catalog: true)),
+    ))));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+    expect(find.byType(AspectRatio), findsNothing);
+    await tester.tap(find.byType(Image));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup foto'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('terms is opt-in and link does not imply agreement', (tester) async {
