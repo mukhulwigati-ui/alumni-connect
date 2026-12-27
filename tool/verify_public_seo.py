@@ -3,6 +3,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 import argparse
+import base64
+import binascii
 import json
 import re
 from html.parser import HTMLParser
@@ -116,27 +118,43 @@ def verify_social_card(fetch=get_card_response):
 
 
 
+ABOUT_CSP = ("default-src 'none'; script-src 'none'; connect-src 'none'; "
+             "style-src 'self'; img-src 'self'; base-uri 'none'; "
+             "form-action 'none'; object-src 'none'")
+
+
 class PublicAboutHTML(HTMLParser):
     """Inspect the actual visible HTML, not an artificial crawler response."""
 
     def __init__(self):
         super().__init__()
         self.lang = None
+        self.in_head = False
         self.in_body = False
         self.in_h1 = False
+        self.in_script = False
         self.ignored = 0
         self.h1_count = 0
         self.heading = []
         self.words = []
         self.links = []
         self.canonical = []
+        self.csp = []
         self.scripts = []
+        self.script_text = []
         self.forms = []
+        self.unsafe_attributes = False
 
     def handle_starttag(self, tag, attrs):
+        # Reject duplicate attributes (the first wins in HTML, not the last)
+        # and inline event handlers, independently of CSP's enforcement.
+        if len(attrs) != len(dict(attrs)) or any(key.startswith('on') for key, _ in attrs):
+            self.unsafe_attributes = True
         attrs = dict(attrs)
         if tag == 'html':
             self.lang = attrs.get('lang')
+        if tag == 'head':
+            self.in_head = True
         if tag == 'body':
             self.in_body = True
         if tag == 'h1' and self.in_body:
@@ -144,28 +162,64 @@ class PublicAboutHTML(HTMLParser):
             self.h1_count += 1
         if tag == 'link' and attrs.get('rel') == 'canonical':
             self.canonical.append(attrs.get('href'))
+        if tag == 'meta' and attrs.get('http-equiv', '').lower() == 'content-security-policy':
+            self.csp.append((self.in_head, len(self.scripts), attrs.get('content')))
         if tag == 'a' and self.in_body:
             self.links.append(attrs.get('href'))
         if tag in ('script', 'style'):
             self.ignored += 1
         if tag == 'script':
-            self.scripts.append(attrs)
-        if tag in ('form', 'input', 'iframe'):
+            self.in_script = True
+            self.scripts.append((self.in_head, self.in_body, attrs))
+            self.script_text.append('')
+        if tag in ('form', 'input', 'iframe', 'object', 'embed'):
             self.forms.append(tag)
 
     def handle_endtag(self, tag):
         if tag in ('script', 'style'):
             self.ignored = max(0, self.ignored - 1)
+        if tag == 'script':
+            self.in_script = False
         if tag == 'h1':
             self.in_h1 = False
+        if tag == 'head':
+            self.in_head = False
         if tag == 'body':
             self.in_body = False
 
     def handle_data(self, data):
+        if self.in_script:
+            self.script_text[-1] += data
         if self.in_body and not self.ignored:
             self.words.extend(data.split())
             if self.in_h1:
                 self.heading.append(data)
+
+
+def blocked_cloudflare_beacon(attrs, script_text):
+    # Cloudflare may inject one versioned Web Analytics module at the edge.
+    # Recognize only the observed official tag shape, never permit its script
+    # or any connection in CSP. Do not print the provider's beacon token.
+    if set(attrs) != {'type', 'src', 'integrity', 'crossorigin', 'data-cf-beacon'}:
+        return False
+    if attrs['type'] != 'module' or attrs['crossorigin'] != 'anonymous' or script_text.strip():
+        return False
+    if not re.fullmatch(r'https://static\.cloudflareinsights\.com/beacon\.min\.js/v[0-9a-fA-F]{32,64}', attrs['src'] or ''):
+        return False
+    integrity = attrs['integrity'] or ''
+    if not integrity.startswith('sha512-'):
+        return False
+    try:
+        if len(base64.b64decode(integrity[7:], validate=True)) != 64:
+            return False
+        config = json.loads(attrs['data-cf-beacon'])
+    except (ValueError, TypeError, binascii.Error):
+        return False
+    return (isinstance(config, dict) and set(config) == {'version', 'token', 'r', 'spa'}
+            and isinstance(config['version'], str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', config['version'])
+            and isinstance(config['token'], str) and re.fullmatch(r'[0-9a-fA-F]{32}', config['token'])
+            and type(config['r']) is int and config['r'] == 1
+            and type(config['spa']) is int and config['spa'] == 2)
 
 
 def require_about(markup):
@@ -178,8 +232,13 @@ def require_about(markup):
     assert parsed.h1_count == 1 and 'FAMEDIA' in ''.join(parsed.heading) and 'Al Muttaqin Jepara' in ''.join(parsed.heading)
     assert len(parsed.words) >= 150, 'About page must contain real public information'
     assert set(('/', '/?app=web', '/privasi/', '/ketentuan/', '/hapus-akun/')).issubset(parsed.links), 'Public links missing'
-    assert parsed.scripts == [{'type': 'application/ld+json'}] and not parsed.forms, 'About page must not load app or collect data'
-    schema = json.loads(re.search(r'<script type="application/ld\+json">\s*(.*?)\s*</script>', markup, re.S)[1])
+    assert parsed.csp == [(True, 0, ABOUT_CSP)], 'About page must explicitly block all scripts and connections before loading content'
+    assert not parsed.forms and not parsed.unsafe_attributes, 'About page must not load app or collect data'
+    assert 1 <= len(parsed.scripts) <= 2 and parsed.scripts[0] == (True, False, {'type': 'application/ld+json'}), 'Unexpected script in about page'
+    if len(parsed.scripts) == 2:
+        in_head, in_body, attrs = parsed.scripts[1]
+        assert not in_head and in_body and blocked_cloudflare_beacon(attrs, parsed.script_text[1]), 'Unexpected script beyond CSP-blocked Cloudflare beacon'
+    schema = json.loads(parsed.script_text[0])
     assert schema['@type'] == 'AboutPage' and schema['url'] == ABOUT_URL
     assert schema['isPartOf'] == {'@id': ORIGIN + '#website'}
     assert schema['about'] == {'@id': ORIGIN + '#organization'}

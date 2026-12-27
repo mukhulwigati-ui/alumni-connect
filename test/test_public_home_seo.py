@@ -1,15 +1,26 @@
+import base64
+from hashlib import sha512
+from html import escape
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, ORIGIN, ABOUT_SOURCE, ABOUT_URL
-from tool.verify_public_seo import require_about, require_sitemap
+from tool.verify_public_seo import ABOUT_CSP, require_about, require_sitemap
 
 SHELL = ('<!doctype html><html><head><title>FAM FALUJA</title>'
          '<meta name="description" content="old">' + PRIVATE +
          '<meta name="fam-release" content="sample">'
          '<meta property="og:title" content="old"></head><body>'
          '<script src="flutter_bootstrap.hash.js" async></script></body></html>')
+
+
+BEACON_JS = "window.__fam_beacon_executed = true; fetch('/cdn-cgi/rum', {method:'POST', body:'synthetic'});"
+BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js/v' + 'a' * 45
+BEACON_INTEGRITY = 'sha512-' + base64.b64encode(sha512(BEACON_JS.encode()).digest()).decode()
+BEACON_CONFIG = escape(json.dumps({'version': '2024.11.0', 'token': '0' * 32, 'r': 1, 'spa': 2}), quote=True)
+BEACON_TAG = (f'<script type="module" src="{BEACON_SRC}" integrity="{BEACON_INTEGRITY}" '
+              f'data-cf-beacon="{BEACON_CONFIG}" crossorigin="anonymous"></script>')
 
 
 class SEOTest(unittest.TestCase):
@@ -86,6 +97,44 @@ class SEOTest(unittest.TestCase):
                 require_sitemap(sitemap(ORIGIN, ABOUT_URL, private), require_about_sitemap=False)
         with self.assertRaises(AssertionError):
             require_sitemap(sitemap(ORIGIN, ABOUT_URL, ABOUT_URL))
+
+    def test_only_csp_blocked_provider_beacon_is_recognized(self):
+        page = (ABOUT_SOURCE / 'index.html').read_text(encoding='utf-8')
+        require_about(page)
+        injected = page.replace('</body>', BEACON_TAG + '</body>')
+        require_about(injected)
+
+        bad_tags = [
+            '<script src="/flutter_bootstrap.js"></script>',
+            '<script src="https://evil.example/beacon.min.js"></script>',
+            BEACON_TAG.replace('static.cloudflareinsights.com', 'static.cloudflareinsights.com.evil.example'),
+            BEACON_TAG.replace(BEACON_SRC, BEACON_SRC + '?extra=1'),
+            BEACON_TAG.replace('integrity="' + BEACON_INTEGRITY + '" ', ''),
+            BEACON_TAG.replace('crossorigin="anonymous"', 'crossorigin="use-credentials"'),
+            BEACON_TAG.replace('type="module"', 'type="module" onclick="unexpected()"'),
+            BEACON_TAG.replace('src="' + BEACON_SRC + '"', 'src="/other.js" src="' + BEACON_SRC + '"'),
+            BEACON_TAG.replace('</script>', 'unexpected()</script>'),
+            BEACON_TAG + BEACON_TAG,
+            '<form action="/"><input name="email"></form>',
+            '<iframe src="/"></iframe>',
+        ]
+        for i, tag in enumerate(bad_tags):
+            with self.subTest(invalid_tag=i), self.assertRaises(AssertionError):
+                require_about(page.replace('</body>', tag + '</body>'))
+
+        csp_tag = f'<meta http-equiv="Content-Security-Policy" content="{ABOUT_CSP}">'
+        policies = [
+            injected.replace(csp_tag, ''),
+            injected.replace("script-src 'none'", "script-src https://static.cloudflareinsights.com"),
+            injected.replace("connect-src 'none'", "connect-src 'self'"),
+            injected.replace(csp_tag, csp_tag + csp_tag),
+            injected.replace(csp_tag, '').replace('</head>', csp_tag + '</head>'),
+        ]
+        for i, content in enumerate(policies):
+            with self.subTest(invalid_policy=i), self.assertRaises(AssertionError):
+                require_about(content)
+        with self.assertRaises(AssertionError):
+            require_about(page.replace('</head>', BEACON_TAG + '</head>'))
 
 
 if __name__ == '__main__':
