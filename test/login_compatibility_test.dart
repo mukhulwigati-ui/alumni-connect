@@ -1155,6 +1155,7 @@ void main() {
       if (row.evaluate().isEmpty) await tester.scrollUntilVisible(find.text(text), 200, scrollable: find.byType(Scrollable).first);
       final menu = find.descendant(of: row, matching: find.byTooltip('Opsi sematkan postingan'));
       await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
       await tester.tap(menu);
       await tester.pumpAndSettle();
       await tester.tap(find.text(action));
@@ -1172,6 +1173,7 @@ void main() {
       uri.queryParameters['id'] == 'neq.$secondId'), isTrue);
     final profileMenu = find.byTooltip('Opsi sematkan postingan').first;
     await tester.ensureVisible(profileMenu);
+    await tester.pumpAndSettle();
     await tester.tap(profileMenu);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lepas sematan'));
