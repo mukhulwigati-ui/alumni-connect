@@ -457,6 +457,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         return mounted && db.auth.currentUser?.id == viewer && school == sid ? verifiedProfile : null;
       },
       avatarBuilder: (label) => avatar(label, radius: 48, uid: target),
+       loadAvatarPhoto: () => loadFullProfileAvatar(target, viewer, sid),
       banner: profileBanner(target, viewer),
       onReport: legacyBackend ? null : (profile) => reportProfile(target, profile['display_name'].toString()),
       onMessage: legacyBackend ? null : (profile) => openInbox(initialPeer: FamInboxPeer(target, profile['display_name']?.toString() ?? 'Alumni')),
@@ -3732,6 +3733,21 @@ class _OnlineHomeState extends State<OnlineHome> {
     });
   }
 
+  Future<Uint8List?> loadFullProfileAvatar(String owner, String viewer, String sid) async {
+    bool current() => mounted && db.auth.currentUser?.id == viewer && school == sid &&
+        members.any((member) => member['school_id'] == sid &&
+            member['user_id'] == viewer && member['status'] == 'approved');
+    if (!current()) return null;
+    // Reuse the same private storage path and viewer authorization as the avatar.
+    // No public URL, additional stored copy, or new cache.
+    try {
+      final bytes = await db.storage.from('fam-avatars').download('$owner/avatar');
+      return current() ? bytes : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget avatar(String label, {double radius = 22, String? uid}) {
     final url = avatarUrls[uid];
     final fallback = Text(label.trim().isEmpty ? 'A' : label.trim().substring(0,1).toUpperCase(),
@@ -4986,6 +5002,10 @@ update(() { sending = true; error = null; });
                     'verified_management_role': managementRoleBadge,
                   },
                   avatar: avatar(membership['display_name']?.toString() ?? 'Alumni', radius: 48, uid: user.id),
+                   loadAvatarPhoto: () async {
+                     final sid = school;
+                     return sid == null ? null : loadFullProfileAvatar(user.id, user.id, sid);
+                   },
                   email: user.email,
                   editable: true,
                   showPreferences: !legacyBackend,
