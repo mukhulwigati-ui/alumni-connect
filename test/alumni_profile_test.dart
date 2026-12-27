@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:alumni_connect/alumni_profile.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
