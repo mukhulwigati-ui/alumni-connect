@@ -3243,7 +3243,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         ]),
       );
     }
-    final header = Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid)])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(
+    final header = Row(children:[Expanded(child: Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [profileLink(uid, label, Text(label, maxLines:1, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w700,fontSize:15))), if (feedRoleBadges.containsKey(uid)) feedRoleBadge(uid), if (!showThread) if (feedHandles[uid] case final String handle) profileLink(uid, label, Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)))])), if (!showThread) ...[const SizedBox(width:6), Text('· ${relativeTime(p['created_at'])}',style:TextStyle(color:colors.onSurfaceVariant,fontSize:12))], PopupMenuButton<String>(
         enabled: !busy, tooltip: 'Opsi postingan', iconSize: 19, elevation: 5,
         menuPadding: const EdgeInsets.symmetric(vertical: 4),
         constraints: const BoxConstraints(minWidth: 156, maxWidth: 210),
@@ -3377,9 +3377,6 @@ class _OnlineHomeState extends State<OnlineHome> {
               authorAvatar, const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 header,
-                if (feedHandles[uid] case final String handle)
-                  profileLink(uid, label, Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant))),
                 ...content,
               ])),
             ]),
@@ -3850,7 +3847,10 @@ class _OnlineHomeState extends State<OnlineHome> {
       }).select('id').single();
       if (draftKey != null && await localDrafts.read(draftKey) == draftText) {
         if (mounted && db.auth.currentUser?.id == uid && school == sid &&
-            draftKey == inlineDraftScope && post.text == draftText) post.clear();
+            draftKey == inlineDraftScope && post.text == draftText) {
+          post.clear();
+          setState(() { pollOptions = null; feedPublic = false; });
+        }
         await localDrafts.write(draftKey, '');
       }
       if (!mounted || db.auth.currentUser?.id != uid || school != sid) return;
@@ -3866,7 +3866,7 @@ class _OnlineHomeState extends State<OnlineHome> {
 
   bool composerOpen = false;
 
-  Future<void> openPostComposer(String uid, String label, {bool fromFeed = false, bool promote = false}) async {
+  Future<void> openPostComposer(String uid, String label, {bool fromFeed = false, bool promote = false, bool pickPhoto = false}) async {
     final sid = school;
     if (quotaMode >= 3) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Posting dibatasi sementara untuk menghemat kuota.'))); return; }
     if (sid == null || db.auth.currentUser?.id != uid || composerOpen) return;
@@ -3890,7 +3890,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     draft.addListener(saveTextDraft);
     var category = famUmkmCategories.first;
     var availability = famUmkmStatuses.first;
-    var publish = !promote && fromFeed && feedPublic;
+    var publish = !promote && fromFeed && pickPhoto && feedPublic;
     var consent = false;
     List<String>? options = fromFeed ? pollOptions : null;
     var hours = fromFeed ? pollHours : 24;
@@ -3904,7 +3904,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     var queuedHours = 24;
 
     try {
-      if (fromFeed) {
+      if (fromFeed && pickPhoto) {
         try {
           photo = await PostPhotoDraft.pick();
           if (photo == null) return;
@@ -3980,41 +3980,64 @@ update(() { sending = true; error = null; });
                               }
                             
           }
-          return PopScope(
-            canPop: !sending,
-            child: Dialog(
-              alignment: Alignment.topCenter,
-              backgroundColor: colors.surface,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Row(children: [
-                      IconButton(tooltip: 'Tutup', onPressed: sending ? null : () => Navigator.pop(ctx, false),
-                        icon: const Icon(Icons.close)),
-                      const SizedBox(width: 8),
-                      const Text('Buat postingan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    ]),
-                    const SizedBox(height: 12),
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      avatar(label, uid: uid),
-                      const SizedBox(width: 12),
-                      Expanded(child: CallbackShortcuts(bindings: {const SingleActivator(LogicalKeyboardKey.enter): () { unawaited(submitDraft()); }}, child: TextField(controller: draft, autofocus: !fromFeed, enabled: editing,
-                        minLines: 3, maxLines: 8, maxLength: 2000,
-                        textInputAction: TextInputAction.send, onSubmitted: (_) => unawaited(submitDraft()),
-                        decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
-                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 4), filled: false)))),
-                    ]),
+          final compact = MediaQuery.sizeOf(ctx).width < desktopBreakpoint;
+          final header = ValueListenableBuilder<TextEditingValue>(
+            valueListenable: draft,
+            builder: (context, value, _) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(children: [
+                IconButton(tooltip: 'Tutup', onPressed: sending || picking ? null : () => Navigator.pop(ctx, false),
+                  icon: const Icon(Icons.close)),
+                const Spacer(),
+                if (!promotion && !promote && !saved)
+                  TextButton(
+                    onPressed: editing && value.text.trim().isNotEmpty ? () {
+                      saveTextDraft();
+                      Navigator.pop(ctx, false);
+                    } : null,
+                    child: const Text('Draf'),
+                  ),
+                const SizedBox(width: 5),
+                FilledButton(
+                  key: const ValueKey('post-composer-submit'),
+                  onPressed: sending || picking || (!promotion && photo == null && value.text.trim().isEmpty) || value.text.length > 2000 ? null : submitDraft,
+                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
+                ),
+              ]),
+            ),
+          );
+          final form = SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                avatar(label, uid: uid),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (sharingAvailable && !legacyBackend)
+                    visibilityPicker(publish, !editing ? null : (value) async {
+                      if (value && !await confirmPublicSharing(promotion: promotion)) return;
+                      if (ctx.mounted) update(() { publish = value; if (promotion) consent = false; });
+                    })
+                  else
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text('Khusus FAM', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600))),
+                  TextField(
+                    key: const ValueKey('post-composer-input'),
+                    controller: draft, autofocus: !pickPhoto, enabled: editing,
+                    minLines: compact ? 5 : 3, maxLines: 10, maxLength: 2000,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    style: const TextStyle(fontSize: 17, height: 1.4),
+                    decoration: const InputDecoration(hintText: 'Apa yang sedang terjadi?',
+                      border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                      filled: false, counterText: ''),
+                  ),
+                ])),
+              ]),
                     FamYoutubeDraftPreview(controller: draft, manual: dataSaver),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Jualan / Promosi usaha'), value: promotion, onChanged: editing ? (v) => update(() { promotion = v; if (v) { options = null; publish = false; } }) : null),
-                    if (sharingAvailable && !legacyBackend)
-                      visibilityPicker(publish, !editing ? null : (value) async {
-                        if (value && !await confirmPublicSharing(promotion: promotion)) return;
-                        if (ctx.mounted) update(() { publish = value; if (promotion) consent = false; });
-                      }),
                     if (promotion) ...[
                       TextField(controller: product, enabled: editing, maxLength: 100, decoration: const InputDecoration(labelText: 'Nama produk / jasa')),
                       TextField(controller: price, enabled: editing, maxLength: 40, decoration: const InputDecoration(labelText: 'Harga (contoh Rp75.000)')),
@@ -4063,16 +4086,27 @@ update(() { sending = true; error = null; });
                       child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
                     ),
                     if (sending) const LinearProgressIndicator(),
-                    const SizedBox(height: 10),
-                    const Divider(height: 1, thickness: 0.7, color: Color(0xFFEFF1F0)),
-                    const SizedBox(height: 10),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: draft,
-                      builder: (context, value, child) => Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        runSpacing: 8,
-                        children: [
+            ]),
+          );
+          final toolbar = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Divider(height: 1, color: colors.outlineVariant),
+              if (compact && !promotion)
+                Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 12, top: 6),
+                  child: Align(alignment: Alignment.centerLeft,
+                    child: Text(publish ? 'Postingan publik · Draf hanya menyimpan teks' : 'Khusus anggota FAM · Draf hanya menyimpan teks',
+                      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11))),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: draft,
+                  builder: (context, value, child) => Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
                           Row(mainAxisSize: MainAxisSize.min, children: [
                             if (canAttachPostPhoto)
                               IconButton(
@@ -4102,18 +4136,43 @@ update(() { sending = true; error = null; });
                                 if (ctx.mounted && result != null) update(() { options = result.$1; hours = result.$2; draft.text = result.$3; });
                               }),
                           ]),
-                          FilledButton(
-                            onPressed: sending || picking || (!promotion && photo == null && value.text.trim().isEmpty) || value.text.length > 2000 ? null : submitDraft,
-                             style: FilledButton.styleFrom(shape: FamUi.controlShape),
-                            child: Text(sending ? 'Mengirim…' : saved ? 'Coba unggah lagi' : 'Posting'),
-                          ),
-                        ],
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text('${value.text.length}/2000',
+                          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
+          );
+          return PopScope(
+            canPop: !sending && !picking,
+            child: compact
+              ? Dialog.fullscreen(
+                  key: const ValueKey('mobile-post-composer'),
+                  backgroundColor: colors.surface,
+                  child: SafeArea(child: Column(children: [
+                    header,
+                    Divider(height: 1, color: colors.outlineVariant),
+                    Expanded(child: form),
+                    toolbar,
+                  ])),
+                )
+              : Dialog(
+                  alignment: Alignment.topCenter,
+                  backgroundColor: colors.surface,
+                  insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600, maxHeight: 720),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      header,
+                      Flexible(child: form),
+                      toolbar,
+                    ]),
+                  ),
+                ),
           );
         }),
       );
@@ -4636,6 +4695,18 @@ update(() { sending = true; error = null; });
       final desktop = approved && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
       return Scaffold(
         backgroundColor: colors.surface,
+        floatingActionButton: approved && !desktop && tab == 0 && loadedUser == user.id && quotaMode < 3
+            ? FloatingActionButton(
+                key: const ValueKey('mobile-post-fab'),
+                tooltip: 'Buat postingan',
+                onPressed: busy || feedSubmitting || pendingPostText.isNotEmpty ? null : () => openPostComposer(
+                    user.id, membership?['display_name']?.toString() ?? 'Alumni', fromFeed: true),
+                shape: const CircleBorder(),
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
+                child: const Icon(Icons.add_rounded, size: 32),
+              )
+            : null,
         bottomNavigationBar: approved && !desktop ? DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(border: Border(top: BorderSide(color: colors.outlineVariant, width: .8))),
@@ -4762,7 +4833,7 @@ update(() { sending = true; error = null; });
                   ),
                   Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
                 ],
-                Container(color: colors.surface, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (desktop) Container(color: colors.surface, child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   avatar(membership?['display_name']?.toString() ?? 'Alumni', uid: user.id),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -4788,7 +4859,7 @@ update(() { sending = true; error = null; });
                       if (canAttachPostPhoto) IconButton(
                         tooltip: 'Posting foto', icon: const Icon(Icons.image_outlined),
                         onPressed: busy ? null : () => openPostComposer(
-                          user.id, membership?['display_name']?.toString() ?? 'Alumni', fromFeed: true,
+                          user.id, membership?['display_name']?.toString() ?? 'Alumni', fromFeed: true, pickPhoto: true,
                         ),
                       ),
                       if (!legacyBackend) IconButton(tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email),
@@ -4803,6 +4874,19 @@ update(() { sending = true; error = null; });
                     ])),
                   ])),
                 ]))),
+                if (!desktop) ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: post,
+                  builder: (_, value, _) => value.text.trim().isEmpty
+                      ? const SizedBox.shrink()
+                      : ListTile(
+                          key: const ValueKey('mobile-resume-post-draft'),
+                          leading: const Icon(Icons.edit_note),
+                          title: const Text('Lanjutkan draf'),
+                          subtitle: Text(value.text, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: busy || feedSubmitting || pendingPostText.isNotEmpty ? null : () => openPostComposer(
+                            user.id, membership?['display_name']?.toString() ?? 'Alumni', fromFeed: true),
+                        ),
+                ),
                 if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Belum ada cerita. Mulai berbagi!'))),
                 Divider(height: 1, thickness: 0.6, color: colors.outlineVariant),
 
@@ -5051,7 +5135,7 @@ update(() { sending = true; error = null; });
               WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadMoreFeed(); });
             }
             return false;
-          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? displayedPosts.length + 1 : 0), itemBuilder: (context, index) {
+          }, child: ListView.builder(primary: desktop, key: PageStorageKey('page-$tab'), physics: const AlwaysScrollableScrollPhysics(), padding: desktop || tab == 2 ? EdgeInsets.zero : tab == 0 ? const EdgeInsets.only(bottom: 88) : const EdgeInsets.all(12), itemCount: items.length + (showFeed ? displayedPosts.length + 1 : 0), itemBuilder: (context, index) {
             if (index < items.length) return items[index];
             final i = index - items.length;
             if (i < displayedPosts.length) return feedCard(displayedPosts[i]);
