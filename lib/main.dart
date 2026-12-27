@@ -45,6 +45,8 @@ class AlumniConnectApp extends StatefulWidget {
 
 class _AlumniConnectAppState extends State<AlumniConnectApp> {
   static const themePreference = 'fam.darkMode';
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _updateRoutes = FamUpdateRouteObserver();
   late bool dark = widget.prefs.getBool(themePreference) ?? false;
 
   void toggleTheme() {
@@ -64,7 +66,13 @@ class _AlumniConnectAppState extends State<AlumniConnectApp> {
       theme: famTheme().copyWith(pageTransitionsTheme: transitions),
       darkTheme: famTheme(brightness: Brightness.dark).copyWith(pageTransitionsTheme: transitions),
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-      builder: (context, child) => FamUpdateNotice(child: child ?? const SizedBox.shrink()),
+      navigatorKey: _navigatorKey,
+      navigatorObservers: [_updateRoutes],
+      builder: (context, child) => FamUpdateNotice(
+        child: child ?? const SizedBox.shrink(),
+        navigatorKey: _navigatorKey,
+        routeObserver: _updateRoutes,
+      ),
       home: OnlineHome(onToggleTheme: toggleTheme),
     );
   }

@@ -4,11 +4,37 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Optional Play-confirmed update notice. Never consult a public version file,
-/// other testing tracks, or a website; Android checks the installed Play account.
+/// Tracks the root route so an optional update never stacks on an existing
+/// authentication, composer, menu or other modal.
+class FamUpdateRouteObserver extends NavigatorObserver {
+  Route<dynamic>? topRoute;
+  final Set<VoidCallback> _listeners = {};
+
+  void addListener(VoidCallback listener) => _listeners.add(listener);
+  void removeListener(VoidCallback listener) => _listeners.remove(listener);
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    super.didChangeTop(topRoute, previousTopRoute);
+    this.topRoute = topRoute;
+    for (final listener in List<VoidCallback>.of(_listeners)) {
+      listener();
+    }
+  }
+}
+
+/// Optional Play-confirmed update pop-up. Never consult a public version file,
+/// another testing track, or a website.
 class FamUpdateNotice extends StatefulWidget {
-  const FamUpdateNotice({super.key, required this.child});
+  const FamUpdateNotice({
+    super.key,
+    required this.child,
+    required this.navigatorKey,
+    required this.routeObserver,
+  });
   final Widget child;
+  final GlobalKey<NavigatorState> navigatorKey;
+  final FamUpdateRouteObserver routeObserver;
 
   @override
   State<FamUpdateNotice> createState() => _FamUpdateNoticeState();
@@ -20,12 +46,14 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
   static const _minimumInterval = Duration(minutes: 1);
   static const _foregroundInterval = Duration(minutes: 10);
   static const _timeout = Duration(seconds: 8);
+  final Set<int> _shownVersions = {};
   bool _active = true;
   bool _checking = false;
   bool _opening = false;
+  bool _pendingOffer = false;
   int _generation = 0;
-  int? _available;
-  int? _dismissed;
+  int? _dialogVersion;
+  DialogRoute<bool>? _dialogRoute;
   DateTime? _lastCheck;
   Timer? _timer;
   VoidCallback? _cancelOperation;
@@ -37,11 +65,22 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     super.initState();
     if (!_android) return;
     WidgetsBinding.instance.addObserver(this);
+    widget.routeObserver.addListener(_routeChanged);
+    FocusManager.instance.addListener(_routeChanged);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scheduleCheck();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FamUpdateNotice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_android && oldWidget.routeObserver != widget.routeObserver) {
+      oldWidget.routeObserver.removeListener(_routeChanged);
+      widget.routeObserver.addListener(_routeChanged);
+    }
   }
 
   @override
@@ -52,13 +91,45 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     _active = resumed;
     if (!resumed) {
       _generation++;
+      _pendingOffer = false;
       _timer?.cancel();
-      // Do not carry a stale positive decision across Play account changes,
-      // app updates, or a release being withdrawn while in the background.
-      if (_available != null && mounted) setState(() => _available = null);
+      // Never leave a stale update decision on screen after leaving the app.
+      _closeDialog();
     } else {
       _scheduleCheck();
     }
+  }
+
+  bool get _editing {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    final textFocused = focusContext != null && focusContext.mounted &&
+        (focusContext.widget is EditableText ||
+            focusContext.findAncestorWidgetOfExactType<EditableText>() != null);
+    final navigatorContext = widget.navigatorKey.currentContext;
+    final keyboardVisible = navigatorContext != null && navigatorContext.mounted &&
+        (MediaQuery.maybeOf(navigatorContext)?.viewInsets.bottom ?? 0) > 0;
+    return textFocused || keyboardVisible;
+  }
+
+  @override
+  void didChangeMetrics() => _routeChanged();
+
+  void _routeChanged() {
+    // Navigator observers run inside route mutation. Only act after that frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = _dialogRoute;
+      final top = widget.routeObserver.topRoute;
+      if (current != null && current.isActive && top != current) {
+        // A deep link or other programmatic navigation should win; remove
+        // only our own route, never pop the newer page or another dialog.
+        _closeDialog();
+      }
+      if (_active && _pendingOffer && !_checking && !_opening &&
+          _dialogRoute == null && top is PageRoute<dynamic> && !_editing) {
+        _scheduleCheck(); // A fresh Play check, never a cached positive.
+      }
+    });
   }
 
   void _scheduleCheck() {
@@ -105,13 +176,12 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
     _checking = true;
     _lastCheck = DateTime.now();
     final generation = _generation;
-    if (_available != null) setState(() => _available = null);
     int? version;
     try {
       version = await _boundedCall<int>('availableVersion');
     } catch (_) {
-      // Missing Play services, no Play-installed app, offline, or a platform
-      // error are ordinary situations. Do not show a speculative update.
+      // Missing Play services, offline or platform errors are ordinary
+      // situations. Do not show a speculative update.
     } finally {
       _checking = false;
     }
@@ -120,128 +190,112 @@ class _FamUpdateNoticeState extends State<FamUpdateNotice>
       _scheduleCheck();
       return;
     }
-    if (version != null && version > 0 && version != _dismissed) {
-      setState(() => _available = version);
+    _pendingOffer = false;
+    if (_dialogVersion != null && _dialogVersion != version) {
+      _closeDialog();
+    }
+    if (version != null && version > 0 && !_shownVersions.contains(version)) {
+      unawaited(_offer(version));
     }
     _timer?.cancel();
     _timer = Timer(_foregroundInterval, _check);
   }
 
-  Future<void> _openPlay() async {
-    final version = _available;
-    if (version == null || _opening || !_active) return;
+  Future<void> _offer(int version) async {
+    if (!mounted || !_active || _opening || _shownVersions.contains(version)) return;
+    final navigator = widget.navigatorKey.currentState;
+    if (navigator == null || !navigator.mounted ||
+        widget.routeObserver.topRoute is! PageRoute<dynamic> ||
+        _dialogRoute != null || _editing) {
+      // If another dialog is open or the user is typing, wait and recheck
+      // instead of interrupting that task with a second modal.
+      _pendingOffer = true;
+      return;
+    }
+    _pendingOffer = false;
+    final route = DialogRoute<bool>(
+      context: navigator.context,
+      settings: const RouteSettings(name: 'fam-play-update'),
+      barrierDismissible: true,
+      barrierLabel: 'Tutup informasi pembaruan',
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        icon: Icon(Icons.system_update, color: Theme.of(dialogContext).colorScheme.primary),
+        title: const Text('Pembaruan tersedia'),
+        content: const Text(
+          'Versi terbaru FAMEDIA tersedia di Google Play. '
+          'Perbarui untuk menggunakan fitur dan perbaikan terbaru. '
+          'Anda juga bisa melanjutkan nanti.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Nanti saja'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Perbarui di Google Play'),
+          ),
+        ],
+      ),
+    );
+    _dialogRoute = route;
+    _dialogVersion = version;
+    _shownVersions.add(version); // Also covers Back, outside tap and resume.
+    final accepted = await navigator.push<bool>(route);
+    if (identical(_dialogRoute, route)) {
+      _dialogRoute = null;
+      _dialogVersion = null;
+    }
+    if (!mounted || !_active) return;
+    if (accepted == true) {
+      await _openPlay(version);
+    } else if (_pendingOffer) {
+      _scheduleCheck();
+    }
+  }
+
+  void _closeDialog() {
+    final route = _dialogRoute;
+    _dialogRoute = null;
+    _dialogVersion = null;
+    final navigator = route?.navigator;
+    if (route != null && route.isActive && navigator != null && navigator.mounted) {
+      navigator.removeRoute(route);
+    }
+  }
+
+  Future<void> _openPlay(int version) async {
+    if (_opening || !_active) return;
     _timer?.cancel();
-    setState(() => _opening = true);
+    _opening = true;
     var opened = false;
     try {
-      // Native code checks the same version with Play again before opening
-      // only the official Play Store listing. No browser or APK fallback.
+      // The native bridge rechecks this exact version and only opens the
+      // official Play Store listing. No browser or APK fallback.
       opened = await _boundedCall<bool>('openUpdate', version) ?? false;
     } catch (_) {
-      // A changed/unavailable Play account or service must never block the app.
+      // Do not block the app or repeat a declined/failed offer this session.
     }
     if (!mounted) return;
-    setState(() {
-      _opening = false;
-      _available = null;
-    });
-    // If Play opened, refresh immediately on the next resume. Otherwise
-    // wait for the ordinary throttle, rather than encouraging repeated taps.
+    _opening = false;
     _lastCheck = opened ? null : DateTime.now();
     if (_active) {
       _timer = Timer(_minimumInterval, _check);
     }
   }
 
-  void _dismiss() {
-    setState(() {
-      _dismissed = _available;
-      _available = null;
-    });
-  }
-
   @override
   void dispose() {
     _timer?.cancel();
     _cancelOperation?.call();
+    widget.routeObserver.removeListener(_routeChanged);
+    FocusManager.instance.removeListener(_routeChanged);
     WidgetsBinding.instance.removeObserver(this);
+    // Navigator is the child and owns disposal of its routes.
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!_android) return widget.child;
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        if (_available != null)
-          Material(
-          key: const ValueKey('fam-play-update-notice'),
-          color: colors.secondaryContainer,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Icon(Icons.system_update, color: colors.onSecondaryContainer),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Pembaruan tersedia',
-                                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                  color: colors.onSecondaryContainer,
-                                  fontWeight: FontWeight.w700,
-                                )),
-                            Text('Versi terbaru FAMEDIA tersedia di Google Play.',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: colors.onSecondaryContainer,
-                                )),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: Wrap(
-                      spacing: 8,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        TextButton(
-                          onPressed: _opening ? null : _dismiss,
-                          child: Text('Nanti saja', style: TextStyle(color: colors.onSecondaryContainer)),
-                        ),
-                        FilledButton.tonal(
-                          onPressed: _opening ? null : _openPlay,
-                          child: const Text('Perbarui di Google Play'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          key: const ValueKey('fam-play-update-content'),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: _available != null,
-            child: widget.child,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => widget.child;
 }

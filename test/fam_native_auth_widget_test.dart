@@ -63,16 +63,23 @@ void main() {
   testWidgets('real app entry point shows Play-confirmed optional update on login page', (tester) async {
     const updateChannel = MethodChannel('fam/play-update');
     final messenger = tester.binding.defaultBinaryMessenger;
+    int? available;
     messenger.setMockMethodCallHandler(updateChannel, (call) async =>
-        call.method == 'availableVersion' ? 5015 : false);
+        call.method == 'availableVersion' ? available : false);
     addTearDown(() => messenger.setMockMethodCallHandler(updateChannel, null));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(AlumniConnectApp(prefs: prefs));
     await tester.pumpAndSettle();
-    expect(find.text('Pembaruan tersedia'), findsOneWidget);
     final email = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Email');
     await tester.enterText(email, 'still-here@example.invalid');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    available = 5015;
+    await tester.pump(const Duration(minutes: 10, seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Pembaruan tersedia'), findsOneWidget);
     await tester.tap(find.text('Nanti saja'));
     await tester.pumpAndSettle();
     expect(find.text('Pembaruan tersedia'), findsNothing);
