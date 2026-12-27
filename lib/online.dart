@@ -484,11 +484,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       final originalPhotoId = original?['photo_attached'] == true && original?['id'] is String
           ? original!['id'] as String : null;
       final body = repost ? (originalBody ?? 'Postingan asli tidak tersedia') : row['body'].toString();
+      final promotion = !reply && !repost ? FamPromotionInfo.parse(body) : null;
       final muted = TextStyle(color: colors.onSurfaceVariant, fontSize: 12);
-      Widget photo(String photoId) => Padding(
+      Widget photo(String photoId, {bool catalog = false}) => Padding(
         padding: const EdgeInsets.only(top: 8),
         child: ProfilePostPhoto(
-          key: ValueKey(photoId), id: photoId, manual: manualPostPhotos,
+          key: ValueKey(photoId), id: photoId, manual: manualPostPhotos, catalog: catalog,
           readToken: () => mounted && school == sid && db.auth.currentUser?.id == viewer
               ? db.auth.currentSession?.accessToken : null,
         ),
@@ -528,9 +529,13 @@ class _OnlineHomeState extends State<OnlineHome> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        if (body.isNotEmpty) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15, height: 1.4)),
-                        if (hasPhoto) photo(id),
+                        if (promotion != null)
+                          promotionCard(promotion, photo: hasPhoto ? photo(id, catalog: true) : null)
+                        else ...[
+                          if (body.isNotEmpty) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 15, height: 1.4)),
+                          if (hasPhoto) photo(id),
+                        ],
                         if (repost && PostPhotoClient.enabled && originalPhotoId != null)
                           photo(originalPhotoId),
                         if (!repost && row['original_post_id'] != null)
@@ -3045,10 +3050,32 @@ class _OnlineHomeState extends State<OnlineHome> {
   Widget promotionContact(String body) {
     final match = RegExp(r'^WhatsApp: (https://wa[.]me/[1-9][0-9]{7,14})$', multiLine: true).firstMatch(body);
     if (match == null) return const SizedBox.shrink();
-    final uri = Uri.parse(match[1]!).replace(queryParameters: {'text': 'Assalamualaikum, saya anggota FAM. Saya tertarik dengan produk Anda di ALUMNI CONNECT.'});
-    return Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity,
-      child: FilledButton.icon(onPressed: () => openFamLink(context, uri), icon: const Icon(Icons.chat_outlined), label: const Text('Hubungi via WhatsApp'))));
+    return promotionContactLink(Uri.parse(match[1]!));
   }
+
+  Widget promotionContactLink(Uri contact) {
+    final uri = contact.replace(queryParameters: {'text': 'Assalamualaikum, saya anggota FAM. Saya tertarik dengan produk Anda di ALUMNI CONNECT.'});
+    return Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(width: double.infinity,
+      child: FilledButton(
+        onPressed: () => openFamLink(context, uri),
+        style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+        child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.chat_outlined, size: 19),
+          SizedBox(width: 7),
+          Flexible(child: Text('Hubungi via WhatsApp', textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+        ]),
+      )));
+  }
+
+  Widget promotionCard(FamPromotionInfo info, {Widget? photo}) => FamPromotionCard(
+    info: info,
+    photo: photo,
+    descriptionBuilder: (description) => mentionText(description,
+      style: const TextStyle(fontSize: 14, height: 1.45)),
+    contact: info.contactUri == null ? null : promotionContactLink(info.contactUri!),
+  );
 
   Future<void> sharePost(Map<String, dynamic> p) async {
     final sid = school;
@@ -3291,6 +3318,7 @@ class _OnlineHomeState extends State<OnlineHome> {
             menuAction('delete', Icons.delete_outline, 'Hapus postingan'),
         ])]);
       // Detail content is laid out independently of the author avatar.
+      final promotion = p['is_repost'] != true ? FamPromotionInfo.parse(p['body'].toString()) : null;
       final content = <Widget>[
       if (showThread) const Padding(
         padding: EdgeInsets.only(bottom: 5),
@@ -3303,16 +3331,28 @@ class _OnlineHomeState extends State<OnlineHome> {
       ]),
       const SizedBox(height:4),
       if (p['is_repost'] == true) Text('Memposting ulang', style: TextStyle(color: colors.onSurfaceVariant)),
-      if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty) SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()), style: TextStyle(fontSize: showThread ? 17 : 15, height: 1.4))),
-      if (p['is_repost'] != true)
+      if (promotion != null)
+        promotionCard(promotion, photo: PostPhotoClient.enabled && p['photo_attached'] == true
+            ? PostPhoto(key: ValueKey(id), id: id, manual: manualPostPhotos, catalog: true,
+                readToken: () => db.auth.currentSession?.accessToken)
+            : null)
+      else ...[
+        if (p['is_repost'] != true && youtubeCaption(p['body'].toString()).isNotEmpty)
+          SizedBox(width: double.infinity, child: mentionText(youtubeCaption(p['body'].toString()),
+            style: TextStyle(fontSize: showThread ? 17 : 15, height: 1.4))),
+        if (p['is_repost'] != true)
+          if (youtubeVideoId(p['body'].toString()) case final String videoId)
+            FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: dataSaver),
+        if (PostPhotoClient.enabled && p['photo_attached'] == true)
+          PostPhoto(key: ValueKey(id), id: id, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
+        if (p['body'].toString().startsWith(promotionPrefix)) ...[
+          FamPromotionBadges(body: p['body'].toString()),
+          promotionContact(p['body'].toString()),
+        ],
+      ],
+      if (promotion != null)
         if (youtubeVideoId(p['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: dataSaver),
-      if (PostPhotoClient.enabled && p['photo_attached'] == true)
-        PostPhoto(key: ValueKey(id), id: id, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
-      if (p['body'].toString().startsWith(promotionPrefix)) ...[
-        FamPromotionBadges(body: p['body'].toString()),
-        promotionContact(p['body'].toString()),
-      ],
       if (p['poll_options'] != null) pollCard(p),
       if (p['original_post_id'] != null || p['is_repost'] == true)
         originalPost(p['original'] as Map<String, dynamic>?),
@@ -4892,8 +4932,28 @@ update(() { sending = true; error = null; });
 
               ],
               if (approved && tab == 6) ...[
-                heading('UMKM Alumni', 'BELANJA SESAMA ALUMNI'),
-                FilledButton.icon(onPressed: () => openPostComposer(user.id, membership?['display_name']?.toString() ?? 'Alumni', promote: true), icon: const Icon(Icons.storefront_outlined), label: const Text('Promosikan usaha')),
+                Container(
+                  margin: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: colors.secondaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('BELANJA SESAMA ALUMNI', style: TextStyle(color: colors.primary,
+                      fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7)),
+                    const SizedBox(height: 4),
+                    Text('UMKM Alumni', style: TextStyle(color: colors.onSecondaryContainer,
+                      fontSize: 25, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 5),
+                    Text('Temukan produk dan jasa dari sesama alumni.', style: TextStyle(color: colors.onSecondaryContainer)),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(onPressed: busy ? null : () => openPostComposer(user.id,
+                      membership?['display_name']?.toString() ?? 'Alumni', promote: true),
+                      icon: const Icon(Icons.add_business_outlined), label: const Text('Promosikan usaha')),
+                  ]),
+                ),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Wrap(spacing: 6, runSpacing: 4, children: [
                     for (final category in <String?>[null, ...famUmkmCategories])
