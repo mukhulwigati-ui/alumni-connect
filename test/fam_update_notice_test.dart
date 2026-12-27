@@ -39,24 +39,25 @@ void main() {
   testWidgets('positive Play version offers optional official update and keeps user input', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     final calls = <MethodCall>[];
-    final availability = Completer<Object?>();
+    int? available;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
-      return call.method == 'availableVersion' ? availability.future : true;
+      return call.method == 'availableVersion' ? available : true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await mount(tester);
     await tester.enterText(find.byType(TextField), 'Jangan hilang');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    availability.complete(5015);
+    available = 5015;
+    await tester.pump(const Duration(minutes: 10, seconds: 1));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
     expect(find.text('Perbarui di Google Play'), findsOneWidget);
     await tester.tap(find.text('Perbarui di Google Play'));
     await tester.pumpAndSettle();
-    expect(calls.map((c) => c.method).toList(), ['availableVersion', 'openUpdate']);
+    expect(calls.map((c) => c.method).toList(), ['availableVersion', 'availableVersion', 'openUpdate']);
     expect(calls.last.arguments, 5015);
     expect(find.text('Pembaruan tersedia'), findsNothing);
     expect(find.text('Jangan hilang'), findsOneWidget);
@@ -132,6 +133,24 @@ void main() {
     await dispose(tester);
   }, skip: kIsWeb);
 
+  testWidgets('Play confirms a delayed positive before the deadline', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return 5015;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await mount(tester);
+    expect(find.text('Pembaruan tersedia'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Pembaruan tersedia'), findsOneWidget);
+    await tester.tap(find.text('Nanti saja'));
+    await tester.pumpAndSettle();
+    await dispose(tester);
+  }, skip: kIsWeb);
+
   testWidgets('unsupported platforms never call Play or show an update', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
@@ -168,11 +187,11 @@ void main() {
   }, skip: kIsWeb);
   testWidgets('existing modal is not covered; a fresh Play check after close shows one dialog', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
-    final availability = Completer<Object?>();
+    int? available;
     var checks = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
       checks++;
-      return checks == 1 ? availability.future : 5015;
+      return available;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final key = await mount(tester);
@@ -181,7 +200,8 @@ void main() {
       builder: (_) => const AlertDialog(title: Text('Dialog lain')),
     )));
     await tester.pumpAndSettle();
-    availability.complete(5015);
+    available = 5015;
+    await tester.pump(const Duration(minutes: 10, seconds: 1));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Dialog lain'), findsOneWidget);
@@ -190,7 +210,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(minutes: 1, seconds: 1));
     await tester.pumpAndSettle();
-    expect(checks, 2);
+    expect(checks, 3);
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
     await dispose(tester);
@@ -198,16 +218,17 @@ void main() {
 
   testWidgets('typing defers pop-up until focus clears and availability is refreshed', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
-    final availability = Completer<Object?>();
+    int? available;
     var checks = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
       checks++;
-      return checks == 1 ? availability.future : 5015;
+      return available;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await mount(tester);
     await tester.enterText(find.byType(TextField), 'Sedang mengetik');
-    availability.complete(5015);
+    available = 5015;
+    await tester.pump(const Duration(minutes: 10, seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Pembaruan tersedia'), findsNothing);
     expect(find.text('Sedang mengetik'), findsOneWidget);
@@ -215,7 +236,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(minutes: 1, seconds: 1));
     await tester.pumpAndSettle();
-    expect(checks, 2);
+    expect(checks, 3);
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
     await tester.tap(find.text('Nanti saja'));
     await tester.pumpAndSettle();

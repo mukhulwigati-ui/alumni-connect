@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:async';
 import 'package:alumni_connect/fam_auth_links.dart';
 import 'package:alumni_connect/main.dart';
 import 'package:alumni_connect/online.dart';
@@ -64,9 +63,9 @@ void main() {
   testWidgets('real app entry point shows Play-confirmed optional update on login page', (tester) async {
     const updateChannel = MethodChannel('fam/play-update');
     final messenger = tester.binding.defaultBinaryMessenger;
-    final availability = Completer<Object?>();
+    int? available;
     messenger.setMockMethodCallHandler(updateChannel, (call) async =>
-        call.method == 'availableVersion' ? availability.future : false);
+        call.method == 'availableVersion' ? available : false);
     addTearDown(() => messenger.setMockMethodCallHandler(updateChannel, null));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final prefs = await SharedPreferences.getInstance();
@@ -76,7 +75,8 @@ void main() {
     await tester.enterText(email, 'still-here@example.invalid');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    availability.complete(5015);
+    available = 5015;
+    await tester.pump(const Duration(minutes: 10, seconds: 1));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Pembaruan tersedia'), findsOneWidget);
