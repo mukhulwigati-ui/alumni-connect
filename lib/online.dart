@@ -4876,7 +4876,7 @@ update(() { sending = true; error = null; });
                 ]))),
                 if (!desktop) ValueListenableBuilder<TextEditingValue>(
                   valueListenable: post,
-                  builder: (_, value, _) => value.text.trim().isEmpty
+                  builder: (context, value, child) => value.text.trim().isEmpty
                       ? const SizedBox.shrink()
                       : ListTile(
                           key: const ValueKey('mobile-resume-post-draft'),
