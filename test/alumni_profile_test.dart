@@ -330,7 +330,7 @@ void main() {
   });
 
 
-  testWidgets('profile banner is larger with modest corners', (tester) async {
+  testWidgets('profile banner fills the width without rounded corners', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     const bannerKey = ValueKey('custom-profile-banner');
@@ -345,10 +345,12 @@ void main() {
       ),
     ]))));
     expect(tester.getSize(find.byKey(bannerKey)).height, greaterThanOrEqualTo(140));
-    expect(tester.getSize(find.byKey(bannerKey)).width, 312);
-    final clip = tester.widget<ClipRRect>(find.ancestor(of: find.byKey(bannerKey),
-        matching: find.byType(ClipRRect)).first);
-    expect(clip.borderRadius, BorderRadius.circular(7));
+    expect(tester.getSize(find.byKey(bannerKey)).width, 320);
+    expect(tester.getTopLeft(find.byKey(bannerKey)).dx, 0);
+    expect(find.ancestor(of: find.byKey(bannerKey),
+        matching: find.byType(ClipRRect)), findsNothing);
+    expect(find.ancestor(of: find.byKey(bannerKey),
+        matching: find.byType(ClipRect)), findsWidgets);
     expect(tester.widget<Text>(find.text('Edit banner')).style?.fontSize, 11);
     expect(tester.takeException(), isNull);
   });
