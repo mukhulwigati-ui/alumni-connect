@@ -211,10 +211,11 @@ class PostPhotoDraft {
 }
 
 class PostPhoto extends StatefulWidget {
-  const PostPhoto({super.key, required this.id, required this.readToken, this.manual = false});
+  const PostPhoto({super.key, required this.id, required this.readToken, this.manual = false, this.catalog = false});
   final String id;
   final String? Function() readToken;
   final bool manual;
+  final bool catalog;
 
   @override
   State<PostPhoto> createState() => _PostPhotoState();
@@ -261,19 +262,20 @@ class _PostPhotoState extends State<PostPhoto> {
         );
       }
       if (!snapshot.hasData) {
-        return AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerLow));
+        return AspectRatio(aspectRatio: widget.catalog ? 1 : 16 / 9, child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerLow));
       }
       return Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: PostPhotoPreview(bytes: snapshot.data!),
+        child: PostPhotoPreview(bytes: snapshot.data!, catalog: widget.catalog),
       );
     },
   );
 }
 
 class PostPhotoPreview extends StatelessWidget {
-  const PostPhotoPreview({super.key, required this.bytes});
+  const PostPhotoPreview({super.key, required this.bytes, this.catalog = false});
   final Uint8List bytes;
+  final bool catalog;
 
   Future<void> openPhoto(BuildContext context) => showDialog<void>(
     context: context,
@@ -300,7 +302,22 @@ class PostPhotoPreview extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  Widget build(BuildContext context) => catalog ? ClipRRect(
+    borderRadius: BorderRadius.circular(9),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: InkWell(
+        onTap: () => openPhoto(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 380),
+          child: Image.memory(bytes, width: double.infinity, fit: BoxFit.contain,
+            semanticLabel: 'Foto produk. Ketuk untuk melihat utuh.',
+            errorBuilder: (_, error, stack) => const Padding(
+              padding: EdgeInsets.all(20), child: Text('Foto tidak dapat ditampilkan.'))),
+        ),
+      ),
+    ),
+  ) : ClipRRect(
     borderRadius: BorderRadius.circular(10),
     child: AspectRatio(
       aspectRatio: 16 / 9,
