@@ -1474,6 +1474,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(dmSends.single, {'sid': schoolId, 'peer': authorId, 'message_text': 'Assalamualaikum 😊'});
     expect(find.text('Assalamualaikum 😊'), findsOneWidget);
+    final mixedText = tester.widget<Text>(find.text('Assalamualaikum 😊'));
+    expect(mixedText.style!.fontSize, 14);
+    await tester.enterText(editor, '');
+    await pickComposerEmoji(tester, '👍');
+    await tester.tap(find.byTooltip('Kirim pesan'));
+    await tester.pumpAndSettle();
+    expect(dmSends.last, {'sid': schoolId, 'peer': authorId, 'message_text': '👍'});
+    final emojiMark = find.text('👍');
+    expect(emojiMark, findsOneWidget);
+    expect(tester.widget<Text>(emojiMark).style!.fontSize, 44);
+    final emojiBubble = find.ancestor(of: emojiMark, matching: find.byWidgetPredicate(
+      (w) => w is Container && w.key is ValueKey && (w.key as ValueKey).value.toString().startsWith('inbox-bubble-')));
+    expect(tester.widget<Container>(emojiBubble).decoration, isNull);
 
     expect(find.byIcon(Icons.outlined_flag), findsNothing);
     await tester.longPress(find.text('Pesan pribadi sintetis'));

@@ -3,6 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('emoji-only messages count complete Unicode graphemes, not ordinary symbols', () {
+    for (final value in ['👍', '👍🏽', '❤️', '👩🏾‍💻', '👨‍👩‍👧‍👦', '🇮🇩', '1️⃣', '#️⃣', '*️⃣', '2⃣', '✈️', '☕', '🏳️‍🌈', '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}']) {
+      expect(famEmojiOnlyCount(value), 1, reason: value);
+    }
+    expect(famEmojiOnlyCount(' 👍🏽  🇮🇩 ❤️ '), 3);
+    expect(famEmojiOnlyCount('👍👍👍👍👍👍👍👍👍👍'), 10);
+    for (final value in ['', ' ', '123', '#', '*', '©', '™', '♥', '✈︎', '→', '+', '你好',
+      'halo 😊', '👍 1', '1️', '🇮', '🏽', '👍\u200D', 'a️', '👍\u200Da']) {
+      expect(famEmojiOnlyCount(value), 0, reason: value);
+    }
+    expect(famEmojiMessageFontSize(0), 14);
+    expect(famEmojiMessageFontSize(1), 44);
+    expect(famEmojiMessageFontSize(3), 32);
+    expect(famEmojiMessageFontSize(100), 18);
+  });
+
   test('emoji insertion preserves cursor, selection and complete graphemes', () {
     const text = 'Halo alumni';
     final value = insertFamEmoji(

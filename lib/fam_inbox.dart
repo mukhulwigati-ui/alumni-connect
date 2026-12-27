@@ -357,7 +357,10 @@ class _FamInboxPageState extends State<FamInboxPage> {
     final time = localTime(row['created_at']), olderTime = localTime(older?['created_at']);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final textColor = mine ? Colors.white : colors.onSurface;
+    final body = row['body']?.toString() ?? '';
+    final emojiCount = famEmojiOnlyCount(body);
+    final emojiOnly = emojiCount > 0;
+    final textColor = mine && !emojiOnly ? Colors.white : colors.onSurface;
     final bubbleColor = mine ? const Color(0xFF087A66) :
       (theme.brightness == Brightness.light ? const Color(0xFFE8EDF0) : const Color(0xFF30373C));
     final partTop = Radius.circular(previousGroup ? 5 : 18);
@@ -370,8 +373,9 @@ class _FamInboxPageState extends State<FamInboxPage> {
         onSecondaryTap: canReport ? () => reportMessage(row) : null,
         child: Container(
           key: ValueKey('inbox-bubble-${row['id']}'),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          decoration: BoxDecoration(
+          padding: emojiOnly ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3) :
+            const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: emojiOnly ? null : BoxDecoration(
             color: bubbleColor,
             borderRadius: BorderRadius.only(
               topLeft: mine ? const Radius.circular(18) : partTop,
@@ -381,7 +385,8 @@ class _FamInboxPageState extends State<FamInboxPage> {
             ),
           ),
           // Plain text only; no linkification, attachment, or read-status claims.
-          child: Text(row['body']?.toString() ?? '', style: TextStyle(color: textColor, fontSize: 14, height: 1.35)),
+          child: Text(body, style: TextStyle(color: textColor,
+            fontSize: famEmojiMessageFontSize(emojiCount), height: emojiOnly ? 1.2 : 1.35)),
         ),
       ),
     );
