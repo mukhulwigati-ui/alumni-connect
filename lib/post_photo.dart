@@ -309,7 +309,7 @@ class PostPhotoPreview extends StatelessWidget {
       child: InkWell(
         onTap: () => openPhoto(context),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 380),
+          constraints: const BoxConstraints(minHeight: 180, maxHeight: 380),
           child: Image.memory(bytes, width: double.infinity, fit: BoxFit.contain,
             semanticLabel: 'Foto produk. Ketuk untuk melihat utuh.',
             errorBuilder: (_, error, stack) => const Padding(
