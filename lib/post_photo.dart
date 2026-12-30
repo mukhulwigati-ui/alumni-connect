@@ -19,7 +19,9 @@ class PostPhotoClient {
             (uri.scheme == 'http' && ['localhost', '127.0.0.1', '10.0.2.2'].contains(uri.host)));
   }
 
-  static Uri _photoUri(String id) => base!.resolve('/media/photos/$id');
+  static Uri _photoUri(String id) => id.startsWith('comment:')
+      ? base!.resolve('/media/comment-photos/${id.substring(8)}')
+      : base!.resolve('/media/photos/$id');
 
   static String? mime(Uint8List bytes) {
     if (bytes.length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) return 'image/jpeg';
@@ -52,7 +54,8 @@ class PostPhotoClient {
   @visibleForTesting
   static bool diskCacheEnabled = true;
   static Future<Uint8List?> _diskCall(String method, [Map<String, Object>? args]) async {
-    if (!diskCacheEnabled || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    if (!diskCacheEnabled || kIsWeb || defaultTargetPlatform != TargetPlatform.android ||
+        (args?['id'] as String?)?.startsWith('comment:') == true) return null;
     try { return await _disk.invokeMethod<Uint8List>(method, args); }
     on MissingPluginException { return null; }
     on PlatformException { return null; }

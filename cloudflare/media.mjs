@@ -1,5 +1,6 @@
 const maxBytes = 2 * 1024 * 1024;
 const photoPath = /^\/media\/photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const commentPhotoPath = /^\/media\/comment-photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const contentTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function error(status, code) {
@@ -125,7 +126,7 @@ async function reservePhotoQuota(env, db, headers, userId, bytes) {
   return response.ok && await response.json() === true;
 }
 
-async function servePhoto(request, env, db, postId) {
+async function servePhoto(request, env, db, postId, comment = false) {
   const upload = request.method === 'PUT';
   const authorization = request.headers.get('Authorization');
   if (!authorization || !/^Bearer \S+$/i.test(authorization)) return error(401, 'sign_in_required');
@@ -141,15 +142,16 @@ async function servePhoto(request, env, db, postId) {
   const user = await userResponse.json();
 
   // Use the caller's JWT and the public client key so PostgREST enforces posts RLS.
-  const lookup = new URL('/rest/v1/posts', db);
+  const table = comment ? 'post_comments' : 'posts';
+  const lookup = new URL('/rest/v1/' + table, db);
   lookup.search = new URLSearchParams({
-    select: 'id,author_id,is_repost,photo_attached', id: `eq.${postId}`, limit: '1',
+    select: comment ? 'id,author_id,photo_attached,photo_key,body' : 'id,author_id,is_repost,photo_attached', id: `eq.${postId}`, limit: '1',
   });
   const postResponse = await fetch(lookup, { headers });
   if (!postResponse.ok) return error(503, 'post_lookup_unavailable');
   const [post] = await postResponse.json();
-  if (!post) return error(404, 'photo_unavailable');
-  const key = `posts/${post.id}/photo`;
+  if (!post || (comment && (post.body === '[Komentar dihapus oleh pengelola]' || !cleanupId.test(post.photo_key)))) return error(404, 'photo_unavailable');
+  const key = comment ? `comment-photos/${post.photo_key}/photo` : `posts/${post.id}/photo`;
 
   if (!upload) {
     if (!post.photo_attached) return error(404, 'photo_unavailable');
@@ -190,8 +192,8 @@ async function servePhoto(request, env, db, postId) {
     }
   }
   // Attach the existing object after retrying a request whose response or DB update was interrupted.
-  const update = new URL('/rest/v1/posts', db);
-  update.search = new URLSearchParams({ id: `eq.${post.id}`, select: 'id' });
+  const update = new URL('/rest/v1/' + table, db);
+  update.search = new URLSearchParams({ id: `eq.${post.id}`, select: 'id', ...(comment && { photo_key: `eq.${post.photo_key}` }) });
   const response = await fetch(update, {
     method: 'PATCH',
     headers: { ...headers, 'Content-Type': 'application/json', Prefer: 'return=representation' },
@@ -251,24 +253,25 @@ async function cleanupPhotos(request, env) {
     encoder.encode(`fam-r2-cleanup-v2\n${timestamp}\n${payload}`));
   if (!valid) return error(401, 'cleanup_unauthorized');
 
-  let batch, action, ids;
-  try { ({ batch, action, ids } = JSON.parse(payload)); } catch { return error(400, 'invalid_cleanup'); }
+  let batch, action, ids, kind;
+  try { ({ batch, action, ids, kind = 'post' } = JSON.parse(payload)); } catch { return error(400, 'invalid_cleanup'); }
   if (typeof batch !== 'string' || !cleanupId.test(batch) || !['preview', 'delete'].includes(action) ||
+      !['post','comment'].includes(kind) || (kind === 'comment' && action !== 'delete') ||
       !Array.isArray(ids) || ids.length < 1 || ids.length > 100 || new Set(ids).size !== ids.length ||
       ids.some(id => typeof id !== 'string' || !cleanupId.test(id))) return error(400, 'invalid_cleanup');
   if (action === 'delete' && env.MEDIA_CLEANUP_DELETE !== 'true') return error(503, 'cleanup_dry_run');
 
-  const signedClaim = await crypto.subtle.sign('HMAC', key, encoder.encode(`fam-r2-claim-v2\n${batch}`));
+  const signedClaim = await crypto.subtle.sign('HMAC', key, encoder.encode(kind === 'comment' ? `fam-r2-comment-claim-v1\n${batch}` : `fam-r2-claim-v2\n${batch}`));
   const proof = Array.from(new Uint8Array(signedClaim), byte => byte.toString(16).padStart(2, '0')).join('');
-  const claim = await fetch(new URL('/rest/v1/rpc/fam_claim_r2_cleanup', db), {
+  const claim = await fetch(new URL(kind === 'comment' ? '/rest/v1/rpc/fam_claim_comment_photo_cleanup' : '/rest/v1/rpc/fam_claim_r2_cleanup', db), {
     method: 'POST',
     headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ batch_id: batch, proof }),
   });
   if (!claim.ok) return error(503, 'cleanup_claim_unavailable');
   if (await claim.json() !== true) return error(409, 'cleanup_claim_denied');
-  if (action === 'delete') await env.MEDIA_BUCKET.delete(ids.map(id => `posts/${id}/photo`));
-  return Response.json({ batch, action, count: ids.length });
+  if (action === 'delete') await env.MEDIA_BUCKET.delete(ids.map(id => kind === 'comment' ? `comment-photos/${id}/photo` : `posts/${id}/photo`));
+  return Response.json({ batch, action, count: ids.length, ...(kind === 'comment' && { kind }) });
 }
 
 export async function handleMedia(request, env) {
@@ -277,7 +280,7 @@ export async function handleMedia(request, env) {
     try { const response = await cleanupPhotos(request, env); response.headers.set('Cache-Control','no-store'); return response; }
     catch { return error(503,'cleanup_failed'); }
   }
-  if (path !== '/media/health' && !path.startsWith('/media/photos/')) return null;
+  if (path !== '/media/health' && !path.startsWith('/media/photos/') && !path.startsWith('/media/comment-photos/')) return null;
   const origin = request.headers.get('Origin');
   const origins = new Set(['https://famedia.web.id', ...(env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean)]);
   if (origin && !origins.has(origin)) return error(403, 'origin_denied');
@@ -293,11 +296,12 @@ export async function handleMedia(request, env) {
       headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
       response = new Response(null, { status: 204 });
     } else {
-      const match = photoPath.exec(path);
+      const commentMatch = commentPhotoPath.exec(path);
+      const match = commentMatch ?? photoPath.exec(path);
       if (!match) response = error(404, 'photo_unavailable');
       else if (!['GET', 'PUT'].includes(request.method)) response = error(405, 'method_not_allowed');
       else if (!db) response = error(503, 'media_unavailable');
-      else response = await servePhoto(request, env, db, match[1]);
+      else response = await servePhoto(request, env, db, match[1], commentMatch !== null);
     }
   } catch {
     response = error(503, 'media_unavailable');
