@@ -1993,10 +1993,31 @@ void main() {
     tester.view.physicalSize = const Size(360, 640);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final font = File(Platform.environment['FAM_LISTING_FONT']!);
-    final loader = FontLoader('Roboto')
-      ..addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
-    await tester.runAsync(() async { await loader.load(); });
+    await tester.runAsync(() async {
+      // Load the same bundled Material icons and theme fonts used by the real
+      // application. Plain widget tests otherwise display box-shaped test glyphs.
+      final manifest = jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+      for (final item in manifest) {
+        final loader = FontLoader(item['family'] as String);
+        for (final asset in item['fonts'] as List) {
+          loader.addFont(rootBundle.load(asset['asset'] as String));
+        }
+        await loader.load();
+      }
+      final fontDir = Directory(Platform.environment['FAM_MATERIAL_FONTS']!);
+      final robotoFiles = fontDir.listSync().whereType<File>().where(
+        (f) => f.path.split('/').last.startsWith('Roboto') && f.path.endsWith('.ttf'),
+      ).toList();
+      final fallback = File(Platform.environment['FAM_LISTING_FONT']!);
+      final fontFiles = robotoFiles.isEmpty ? [fallback] : robotoFiles;
+      for (final family in ['Roboto', 'Ahem']) {
+        final loader = FontLoader(family);
+        for (final f in fontFiles) {
+          loader.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+        }
+        await loader.load();
+      }
+    });
     final rootKey = GlobalKey();
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(RepaintBoundary(

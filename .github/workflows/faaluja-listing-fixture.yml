@@ -23,6 +23,8 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 2 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf' -o "$RUNNER_TEMP/Roboto.ttf"
           echo "FAM_LISTING_FONT=$RUNNER_TEMP/Roboto.ttf" >> "$GITHUB_ENV"
+          flutter_sdk="$(dirname "$(dirname "$(readlink -f "$(command -v flutter)")")")"
+          echo "FAM_MATERIAL_FONTS=$flutter_sdk/bin/cache/artifacts/material_fonts" >> "$GITHUB_ENV"
       - name: Render synthetic fixture screenshots
         run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid test/faaluja_listing_fixture_test.dart --plain-name 'FAALUJA listing screenshot fixtures'
       - name: Upload PNG screenshots
