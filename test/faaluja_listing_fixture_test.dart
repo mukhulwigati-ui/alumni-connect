@@ -2056,10 +2056,21 @@ void main() {
     }
     await navigate('Alumni');
     await capture('03-alumni');
-    await navigate('Profil');
-    await capture('04-profil');
+    final visitor = find.text('Sahabat Alumni Demo').first;
+    await tester.ensureVisible(visitor);
+    await tester.pumpAndSettle();
+    await tester.tap(visitor);
+    await tester.pumpAndSettle();
+    expect(find.text('Profil alumni'), findsOneWidget);
+    await capture('04-profil-alumni');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await navigate('Inbox');
     await capture('05-inbox');
+    await tester.tap(find.text('Sahabat Alumni Demo').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Assalamualaikum, semoga silaturahmi tetap terjaga.'), findsOneWidget);
+    await capture('06-obrolan');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
