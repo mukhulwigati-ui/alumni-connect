@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/material.dart';
@@ -8,22 +9,50 @@ void main() {
   final portrait = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAIAAABLKsIUAAAAE0lEQVR4nGOQLo7ChRhG5Qa9HAAU/oKBoh+LrQAAAABJRU5ErkJggg==');
   final landscape = base64Decode('iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAE0lEQVR4nGOQLo4iCTGMahgUGgBMGYKBjaQB8AAAAABJRU5ErkJggg==');
 
-  testWidgets('portrait preview preserves the entire image inside a 16:9 frame', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
-      child: SizedBox(width: 320, child: PostPhotoPreview(bytes: portrait)),
+  final square = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAFklEQVR4nGMUTvRlIASYCKoYVTQAigBjmwDZTqpZFgAAAABJRU5ErkJggg==');
+  final tall = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAABACAIAAACyWkFTAAAAGUlEQVR4nGMUTvRlgAEmBiQwyhnljHIIcQBE8QFBvvfKtgAAAABJRU5ErkJggg==');
+
+  Future<void> showPreview(WidgetTester tester, Uint8List bytes) async {
+    // The real image decoder completes asynchronously on both native and
+    // Chrome. Prime the same MemoryImage cache before measuring the frame.
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: SizedBox(key: ValueKey('precache')),
+    )));
+    await tester.runAsync(() async {
+      await precacheImage(MemoryImage(bytes), tester.element(find.byKey(const ValueKey('precache'))));
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
+      child: Center(child: SizedBox(width: 320, child: PostPhotoPreview(bytes: bytes))),
     ))));
-    final frame = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(AspectRatio));
-    expect(tester.getSize(frame), const Size(320, 180));
-    final preview = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(Image));
-    final image = tester.widget<Image>(preview);
+    await tester.pumpAndSettle();
+  }
+
+  Finder photoFrame() => find.descendant(
+    of: find.byType(PostPhotoPreview), matching: find.byType(ClipRRect),
+  );
+
+  Finder photoImage() => find.descendant(
+    of: find.byType(PostPhotoPreview), matching: find.byType(Image),
+  );
+
+  void expectNaturalFrame(WidgetTester tester, Size intrinsic, Size displayed) {
+    final frame = tester.getSize(photoFrame());
+    expect(frame.width, closeTo(displayed.width, 0.01));
+    expect(frame.height, closeTo(displayed.height, 0.01));
+    final image = tester.widget<Image>(photoImage());
     expect(image.fit, BoxFit.contain);
     expect(image.alignment, Alignment.center);
-    final background = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(Material));
-    expect(tester.widget<Material>(background).color, Colors.black);
-    final fitted = applyBoxFit(image.fit!, const Size(9, 16), const Size(320, 180));
-    expect(fitted.source, const Size(9, 16));
-    expect(fitted.destination, const Size(101.25, 180));
-    await tester.tap(find.byType(PostPhotoPreview));
+    final fitted = applyBoxFit(image.fit!, intrinsic, frame);
+    expect(fitted.source, intrinsic);
+    expect(fitted.destination.width, closeTo(frame.width, 0.01));
+    expect(fitted.destination.height, closeTo(frame.height, 0.01));
+    expect(tester.takeException(), isNull);
+  }
+
+  testWidgets('portrait photo keeps its own tall frame, no horizontal letterbox', (tester) async {
+    await showPreview(tester, portrait);
+    expectNaturalFrame(tester, const Size(9, 16), const Size(320, 320 * 16 / 9));
+    await tester.tap(photoFrame());
     await tester.pumpAndSettle();
     final viewer = find.byType(InteractiveViewer);
     expect(viewer, findsOneWidget);
@@ -34,14 +63,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(viewer, findsNothing);
   });
-  testWidgets('landscape photo fills the 16:9 frame without cropping', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
-      child: SizedBox(width: 320, child: PostPhotoPreview(bytes: landscape)),
-    ))));
-    final preview = find.descendant(of: find.byType(PostPhotoPreview), matching: find.byType(Image));
-    final fitted = applyBoxFit(tester.widget<Image>(preview).fit!, const Size(16, 9), const Size(320, 180));
-    expect(fitted.source, const Size(16, 9));
-    expect(fitted.destination, const Size(320, 180));
+
+  testWidgets('square post photo stays square', (tester) async {
+    await showPreview(tester, square);
+    expectNaturalFrame(tester, const Size(12, 12), const Size(320, 320));
+  });
+
+  testWidgets('landscape photo stays landscape', (tester) async {
+    await showPreview(tester, landscape);
+    expectNaturalFrame(tester, const Size(16, 9), const Size(320, 180));
+  });
+
+  testWidgets('very tall photo scales its entire frame down without crop', (tester) async {
+    await showPreview(tester, tall);
+    expectNaturalFrame(tester, const Size(4, 64), const Size(42.5, 680));
   });
 
   testWidgets('photo retries automatically after quota mode recovers', (tester) async {
