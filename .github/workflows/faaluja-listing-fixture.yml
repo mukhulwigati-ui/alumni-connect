@@ -1,0 +1,35 @@
+name: FAALUJA listing screenshot fixtures
+on:
+  push:
+    branches: [qa/faaluja-listing-screens-20261230]
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.35.7'
+          cache: false
+      - run: flutter create . --platforms web --org id.alumniconnect --project-name alumni_connect --no-pub
+      - run: flutter pub get --enforce-lockfile
+      - name: Load Roboto for actual widget text
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf' -o "$RUNNER_TEMP/Roboto.ttf"
+          echo "FAM_LISTING_FONT=$RUNNER_TEMP/Roboto.ttf" >> "$GITHUB_ENV"
+      - name: Render synthetic fixture screenshots
+        run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid test/faaluja_listing_fixture_test.dart --plain-name 'FAALUJA listing screenshot fixtures'
+      - name: Upload PNG screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faaluja-listing-fixtures
+          path: listing-screens/*.png
+          if-no-files-found: error
+          retention-days: 3
