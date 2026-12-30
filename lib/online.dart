@@ -532,7 +532,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                         if (promotion != null)
                           promotionCard(promotion, photo: hasPhoto ? photo(id, catalog: true) : null)
                         else ...[
-                          if (body.isNotEmpty && !(reply && hasPhoto && body == '📷')) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
+                          if (body.isNotEmpty && !(reply && hasPhoto && body == _photoOnlyReplyBody)) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 15, height: 1.4)),
                           if (hasPhoto) photo(reply ? 'comment:$id' : id),
                         ],
@@ -2643,7 +2643,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                               fontWeight: FontWeight.w700, color: colors.onSecondaryContainer)),
                           ),
                           const SizedBox(height: 4),
-                          if (c['body'] != '📷' || c['photo_attached'] != true)
+                          if (c['body'] != _photoOnlyReplyBody || c['photo_attached'] != true)
                             mentionText(c['body'].toString(), style: TextStyle(fontSize: 14, height: 1.4, color: colors.onSurface)),
                           if (c['photo_attached'] == true && c['body'] != '[Komentar dihapus oleh pengelola]' && PostPhotoClient.enabled)
                             Padding(padding: const EdgeInsets.only(top: 8), child: PostPhoto(
@@ -6805,6 +6805,8 @@ class _PostReplyEditor extends StatefulWidget {
   State<_PostReplyEditor> createState() => _PostReplyEditorState();
 }
 
+const _photoOnlyReplyBody = '📷 Foto belum tersedia';
+
 class _PostReplyEditorState extends State<_PostReplyEditor> {
   final editor = TextEditingController();
   final focus = FocusNode();
@@ -6814,6 +6816,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
   String? attemptedBody;
   PostPhotoDraft? attachment;
   bool picking = false;
+  bool confirmingClose = false;
   bool get hasContent => editor.text.trim().isNotEmpty || attachment != null;
   bool get lockedPhotoRetry => failed && attachment != null && submissionId != null;
   Future<void> pickPhoto() async {
@@ -6856,9 +6859,27 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         '${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
+  Future<void> requestClose() async {
+    if (sending || picking || confirmingClose) return;
+    if (lockedPhotoRetry) {
+      confirmingClose = true;
+      final leave = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Gambar belum terkirim'),
+        content: const Text('Komentar mungkin sudah tersimpan tanpa gambar. Jika Anda menutup balasan, gambar tidak akan dikirim. Kembali untuk mencoba lagi.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Kembali')),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Tutup tanpa gambar')),
+        ],
+      ));
+      confirmingClose = false;
+      if (leave != true || !mounted) return;
+    }
+    widget.onClose?.call();
+  }
+
   Future<void> submit() async {
     final typed = editor.text.trim();
-    final value = typed.isEmpty && attachment != null ? '📷' : typed;
+    final value = typed.isEmpty && attachment != null ? _photoOnlyReplyBody : typed;
     if (sending || picking || value.isEmpty || value.length > 4000) return;
     setState(() {
       sending = true;
@@ -6969,11 +6990,16 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         ]);
       });
     }
-    return Column(
+    return PopScope<void>(
+      canPop: !sending && !picking && !lockedPhotoRetry,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && lockedPhotoRetry) unawaited(requestClose());
+      },
+      child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        IconButton(tooltip: 'Tutup', onPressed: sending || picking ? null : widget.onClose,
+        IconButton(tooltip: 'Tutup', onPressed: sending || picking ? null : requestClose,
           icon: const Icon(Icons.close)),
         FilledButton(
           key: const ValueKey('reply-composer-submit'),
@@ -7052,7 +7078,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
 
       ])),
     ],
-  );
+  ));
   }
 }
 
