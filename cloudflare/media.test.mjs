@@ -139,6 +139,41 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   assert.equal((await request(post, { token: outsider })).status, 404);
   assert.equal((await request(post, { token: pending })).status, 404);
 
+  // Real RLS checks for commentary media, separate from posts and Inbox.
+  const commentId = '41000000-0000-0000-0000-000000000001';
+  const createdComment = await fetch(`${postgrest}/post_comments`, {
+    method: 'POST', headers: { authorization: `Bearer ${owner}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify({ id: commentId, post_id: post, body: 'Foto komentar' }),
+  });
+  assert.equal(createdComment.status, 201, await createdComment.clone().text());
+  const [comment] = await createdComment.json();
+  assert.equal(comment.photo_attached, false);
+  const commentRequest = (opts = {}) => worker.dispatchFetch(`http://localhost/media/comment-photos/${commentId}`, {
+    method: opts.method ?? 'GET',
+    headers: { ...(opts.token && { Authorization: `Bearer ${opts.token}` }),
+      ...(opts.body && { 'Content-Type': opts.type ?? 'image/png' }) },
+    body: opts.body,
+  });
+  assert.equal((await commentRequest()).status, 401);
+  assert.equal((await commentRequest({ token: pending, method: 'PUT', body: png })).status, 404);
+  assert.equal((await commentRequest({ token: outsider, method: 'PUT', body: png })).status, 404);
+  for (const token of [member, admin]) {
+    assert.equal((await commentRequest({ token, method: 'PUT', body: png })).status, 403);
+  }
+  assert.equal((await commentRequest({ token: owner, method: 'PUT', body: png, type: 'image/svg+xml' })).status, 415);
+  temporarilyFail = true;
+  assert.equal((await commentRequest({ token: owner, method: 'PUT', body: png })).status, 503);
+  assert.equal((await commentRequest({ token: member })).status, 404);
+  temporarilyFail = false;
+  assert.equal((await commentRequest({ token: owner, method: 'PUT', body: png })).status, 200);
+  const commentImage = await commentRequest({ token: member });
+  assert.equal(commentImage.status, 200);
+  assert.equal(commentImage.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(Buffer.from(await commentImage.arrayBuffer()), png);
+  assert.equal((await commentRequest({ token: owner, method: 'PUT', body: otherPng })).status, 409);
+  assert.equal((await commentRequest({ token: outsider })).status, 404);
+  assert.equal((await commentRequest({ token: pending })).status, 404);
+
   const blocked = await fetch(`${postgrest}/member_preferences`, {
     method: 'POST',
     headers: { authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' },
@@ -148,6 +183,7 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   });
   assert.equal(blocked.status, 201, await blocked.text());
   assert.equal((await request(post, { token: member })).status, 404);
+  assert.equal((await commentRequest({ token: member })).status, 404);
 
   temporarilyFail = true;
   assert.equal((await request(secondPost, { token: owner, method: 'PUT', body: png })).status, 503);

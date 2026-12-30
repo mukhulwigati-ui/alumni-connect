@@ -480,7 +480,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       final original = row['original'] as Map<String, dynamic>?;
       final originalBody = original?['body']?.toString();
       final repost = activity == ProfileActivityTab.reposts;
-      final hasPhoto = !reply && PostPhotoClient.enabled && row['photo_attached'] == true;
+      final hasPhoto = PostPhotoClient.enabled && row['photo_attached'] == true && row['body'] != '[Komentar dihapus oleh pengelola]';
       final originalPhotoId = original?['photo_attached'] == true && original?['id'] is String
           ? original!['id'] as String : null;
       final body = repost ? (originalBody ?? 'Postingan asli tidak tersedia') : row['body'].toString();
@@ -532,9 +532,9 @@ class _OnlineHomeState extends State<OnlineHome> {
                         if (promotion != null)
                           promotionCard(promotion, photo: hasPhoto ? photo(id, catalog: true) : null)
                         else ...[
-                          if (body.isNotEmpty) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
+                          if (body.isNotEmpty && !(reply && hasPhoto && body == _photoOnlyReplyBody)) Text(body, maxLines: 8, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 15, height: 1.4)),
-                          if (hasPhoto) photo(id),
+                          if (hasPhoto) photo(reply ? 'comment:$id' : id),
                         ],
                         if (repost && PostPhotoClient.enabled && originalPhotoId != null)
                           photo(originalPhotoId),
@@ -602,7 +602,7 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (!current()) return Future.value([]);
       final end = offset + AlumniProfileActivity.pageSize - 1;
       if (activity == ProfileActivityTab.replies) {
-        return db.from('post_comments').select('id,body,created_at,post_id,posts!inner(school_id)')
+        return db.from('post_comments').select('*,posts!inner(school_id)')
             .eq('author_id', target).eq('posts.school_id', sid)
             .order('created_at', ascending: false).order('id', ascending: false).range(offset, end);
       }
@@ -2275,7 +2275,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         db.auth.currentUser?.id == uid && school == sid;
     if (!current()) return null;
     final previous = append ? feedComments[id] ?? [] : <Map<String, dynamic>>[];
-    final fields = 'id,author_id,parent_id,body,created_at';
+    const fields = '*'; // Optional photo metadata; text replies remain compatible with old schemas.
     var query = db.from('post_comments').select(fields).eq('post_id', id);
     final cursor = append ? commentCursors[id] : null;
     if (append && cursor == null) return null;
@@ -2359,11 +2359,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       if (mounted && db.auth.currentUser?.id == uid) updatePostDetail(() {});
     }
   }
-  Future<void> writeComment(Map<String, dynamic> post, {String? parent}) async {
+  Future<void> writeComment(Map<String, dynamic> post, {String? parent, Map<String,dynamic>? replyTarget}) async {
     final id = post['id'] as String;
     if (pendingCommentText.containsKey(id)) return;
-    final target = parent == null ? post : (feedComments[id] ?? [])
-        .where((comment) => comment['id'] == parent).firstOrNull ?? post;
+    final target = parent == null ? post : (replyTarget?['id'] == parent ? replyTarget :
+        (feedComments[id] ?? []).where((comment) => comment['id'] == parent).firstOrNull);
+    if (target == null) return; // Never quote the wrong parent.
     final author = target['author_id'] as String;
     final label = feedNames[author] ?? 'Alumni';
     await showDialog<void>(
@@ -2371,50 +2372,54 @@ class _OnlineHomeState extends State<OnlineHome> {
       barrierColor: FamUi.scrim,
       barrierDismissible: false,
       builder: (dialogContext) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        insetPadding: MediaQuery.sizeOf(dialogContext).width < 600
+            ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(
+          MediaQuery.sizeOf(dialogContext).width < 600 ? 0 : 20)),
         backgroundColor: colors.surface,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
           child: SizedBox(
             width: 600,
-            child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+            height: MediaQuery.sizeOf(dialogContext).width < 600 ? double.infinity : 500,
+            child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: _PostReplyEditor(
               composer: true,
               onClose: () => Navigator.of(dialogContext).pop(),
               avatar: replyAvatar(),
               replyingToComment: parent != null,
-              target: Container(
-                margin: const EdgeInsets.only(top: 8, bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  border: Border.all(color: colors.outlineVariant),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _PostKindLabel(label: parent == null ? 'POSTINGAN' : 'KOMENTAR YANG DIBALAS',
-                    icon: parent == null ? Icons.article_outlined : Icons.reply_rounded),
-                  const SizedBox(height: 8),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    avatar(label, uid: author, radius: 16),
-                    const SizedBox(width: 8),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              target: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(width: 42, child: Column(children: [
+                    avatar(label, uid: author, radius: 21),
+                    const SizedBox(height: 5),
+                    Expanded(child: Container(width: 2, color: colors.outlineVariant)),
+                  ])),
+                  const SizedBox(width: 12),
+                  Expanded(child: Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      _PostKindLabel(label: parent == null ? 'POSTINGAN' : 'KOMENTAR YANG DIBALAS',
+                        icon: parent == null ? Icons.article_outlined : Icons.reply_rounded),
+                      const SizedBox(height: 5),
                       Wrap(spacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                        Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        if (feedHandles[author] case final handle?)
+                          Text('@$handle', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
                         Text('· ${relativeTime(target['created_at'])}', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
                       ]),
                       const SizedBox(height: 4),
                       Text(target['body'].toString(), maxLines: 6, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, height: 1.4)),
-                    ])),
-                  ]),
+                        style: const TextStyle(fontSize: 16, height: 1.4)),
+                    ]),
+                  )),
                 ]),
               ),
               replyingTo: feedHandles[author] == null ? label : '@${feedHandles[author]}',
               onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
-              onSubmit: (body, submissionId) => submitComment(post, body, submissionId, parent: parent),
+              allowPhoto: canAttachPostPhoto,
+              onSubmit: (body, submissionId, photo) => submitComment(post, body, submissionId, parent: parent, photo: photo),
             ),
             ),
           ),
@@ -2430,7 +2435,7 @@ class _OnlineHomeState extends State<OnlineHome> {
   }
 
   Future<bool> submitComment(Map<String, dynamic> post, String body, String submissionId, {
-    String? parent, bool Function()? canSubmit, BuildContext? dialogContext,
+    String? parent, bool Function()? canSubmit, BuildContext? dialogContext, PostPhotoDraft? photo,
   }) async {
     final uid = db.auth.currentUser?.id;
     final sid = school;
@@ -2440,7 +2445,7 @@ class _OnlineHomeState extends State<OnlineHome> {
         pendingCommentText.containsKey(id) || canSubmit?.call() == false) return false;
     updatePostDetail(() => pendingCommentText[id] = body);
     try {
-      const fields = 'id,author_id,parent_id,body,created_at';
+      const fields = '*'; // Optional photo metadata; text replies remain compatible with old schemas.
       final values = {'post_id': id, 'parent_id': parent, 'body': body};
       Map<String, dynamic> row;
       try {
@@ -2460,7 +2465,20 @@ class _OnlineHomeState extends State<OnlineHome> {
           rethrow;
         }
       }
-      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return true;
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return photo == null;
+      bool attached = photo == null || row['photo_attached'] == true;
+      if (photo != null && !attached && canSubmit?.call() != false) {
+        final session = db.auth.currentSession;
+        if (session != null && session.user.id == uid) {
+          try {
+            final status = await PostPhotoClient.put('comment:${row['id']}', session.accessToken,
+              photo.bytes, photo.contentType);
+            attached = status == 200 || status == 201;
+            if (attached) row = {...row, 'photo_attached': true};
+          } catch (_) { /* Keep the draft and retry the same comment id. */ }
+        }
+      }
+      if (!mounted || db.auth.currentUser?.id != uid || school != sid) return attached;
       updatePostDetail(() {
         final comments = feedComments[id] ?? [];
         if (!comments.any((comment) => comment['id'] == row['id'])) {
@@ -2469,12 +2487,14 @@ class _OnlineHomeState extends State<OnlineHome> {
           if (metrics != null) {
             feedMetrics[id] = {...metrics, 'comments': ((metrics['comments'] as num?)?.toInt() ?? 0) + 1};
           }
+        } else {
+          feedComments[id] = comments.map((comment) => comment['id'] == row['id'] ? row : comment).toList();
         }
         final member = members.where((item) => item['user_id'] == uid && item['school_id'] == sid).firstOrNull;
         feedNames[uid] = member?['display_name']?.toString() ?? 'Alumni';
         if (parent != null) expandedReplies.add(parent);
       });
-      return true;
+      return attached;
     } catch (_) {
       return false;
     } finally {
@@ -2623,7 +2643,13 @@ class _OnlineHomeState extends State<OnlineHome> {
                               fontWeight: FontWeight.w700, color: colors.onSecondaryContainer)),
                           ),
                           const SizedBox(height: 4),
-                          mentionText(c['body'].toString(), style: TextStyle(fontSize: 14, height: 1.4, color: colors.onSurface)),
+                          if (c['body'] != _photoOnlyReplyBody || c['photo_attached'] != true)
+                            mentionText(c['body'].toString(), style: TextStyle(fontSize: 14, height: 1.4, color: colors.onSurface)),
+                          if (c['photo_attached'] == true && c['body'] != '[Komentar dihapus oleh pengelola]' && PostPhotoClient.enabled)
+                            Padding(padding: const EdgeInsets.only(top: 8), child: PostPhoto(
+                              key: ValueKey('comment-photo-$id'), id: 'comment:$id',
+                              readToken: () => db.auth.currentSession?.accessToken, manual: manualPostPhotos)),
+
                         ]),
                       ),
                       Wrap(spacing: 8, runSpacing: 0, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -2634,7 +2660,7 @@ class _OnlineHomeState extends State<OnlineHome> {
                               if (onInlineReply != null) {
                                 onInlineReply(c);
                               } else {
-                                unawaited(writeComment(p, parent: id));
+                                unawaited(writeComment(p, parent: id, replyTarget: c));
                               }
                             },
                             icon: const Icon(Icons.reply_rounded, size: 17),
@@ -3459,7 +3485,8 @@ class _OnlineHomeState extends State<OnlineHome> {
                   avatar: replyAvatar(radius: 15),
                   replyingTo: feedHandles[uid] == null ? label : '@${feedHandles[uid]}',
                   onMention: legacyBackend ? null : (editor) => insertMention(editor, 4000),
-                  onSubmit: (body, submissionId) => submitComment(p, body, submissionId),
+                  allowPhoto: canAttachPostPhoto,
+                  onSubmit: (body, submissionId, photo) => submitComment(p, body, submissionId, photo: photo),
                 ),
               ),
             if (roots.isEmpty)
@@ -6602,7 +6629,7 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
     });
   }
 
-  Future<bool> submit(String body, String submissionId) async {
+  Future<bool> submit(String body, String submissionId, PostPhotoDraft? photo) async {
     final parent = replyTarget?['id'] as String?;
     final epoch = editorEpoch;
     bool canSubmit() => current && expanded && post != null && !postInvalidated &&
@@ -6618,7 +6645,7 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
         return false;
       }
       return await home.submitComment(visible, body, submissionId, parent: parent,
-          canSubmit: canSubmit, dialogContext: context);
+          canSubmit: canSubmit, dialogContext: context, photo: photo);
     } catch (_) {
       return false;
     }
@@ -6669,6 +6696,7 @@ class _ProfileInlineDiscussionState extends State<_ProfileInlineDiscussion> {
           key: editorKey,
           avatar: home.replyAvatar(radius: 15),
           replyingToComment: selected != null,
+          allowPhoto: home.canAttachPostPhoto,
           onSubmit: submit,
           onClose: selected == null ? null : () {
             if (!current || !expanded || replyTarget?['id'] != selected['id']) return;
@@ -6760,11 +6788,12 @@ class _PostReplyEditor extends StatefulWidget {
     this.target,
     this.replyingTo,
     this.onClose,
-    this.onMention,
+    this.onMention, this.allowPhoto = false,
   });
 
   final Widget avatar;
-  final Future<bool> Function(String body, String submissionId) onSubmit;
+  final Future<bool> Function(String body, String submissionId, PostPhotoDraft? photo) onSubmit;
+  final bool allowPhoto;
   final bool composer;
   final bool replyingToComment;
   final Widget? target;
@@ -6776,6 +6805,8 @@ class _PostReplyEditor extends StatefulWidget {
   State<_PostReplyEditor> createState() => _PostReplyEditorState();
 }
 
+const _photoOnlyReplyBody = '📷 Foto belum tersedia';
+
 class _PostReplyEditorState extends State<_PostReplyEditor> {
   final editor = TextEditingController();
   final focus = FocusNode();
@@ -6783,6 +6814,40 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
   bool failed = false;
   String? submissionId;
   String? attemptedBody;
+  PostPhotoDraft? attachment;
+  bool picking = false;
+  bool confirmingClose = false;
+  bool get hasContent => editor.text.trim().isNotEmpty || attachment != null;
+  bool get lockedPhotoRetry => failed && attachment != null && submissionId != null;
+  Future<void> pickPhoto() async {
+    if (picking || sending || lockedPhotoRetry) return;
+    setState(() => picking = true);
+    try {
+      final photo = await PostPhotoDraft.pick(width: 1200, height: 1200, targetBytes: 160000);
+      if (mounted && photo != null) setState(() { attachment = photo; failed = false; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Foto tidak dapat dipilih. Gunakan JPG, PNG, atau WebP.')));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Widget get photoButton => IconButton(
+    tooltip: 'Tambahkan gambar', icon: const Icon(Icons.image_outlined),
+    onPressed: sending || picking || lockedPhotoRetry ? null : pickPhoto,
+  );
+
+  Widget photoPreview() => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 4, left: 52),
+    child: Stack(alignment: Alignment.topRight, children: [
+      ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(
+        attachment!.bytes, width: double.infinity, height: 180, fit: BoxFit.contain)),
+      IconButton.filledTonal(tooltip: 'Hapus gambar',
+        onPressed: sending || lockedPhotoRetry ? null : () => setState(() => attachment = null),
+        icon: const Icon(Icons.close)),
+    ]),
+  );
 
   String newSubmissionId() {
     final random = Random.secure();
@@ -6794,9 +6859,28 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         '${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
+  Future<void> requestClose() async {
+    if (sending || picking || confirmingClose) return;
+    if (lockedPhotoRetry) {
+      confirmingClose = true;
+      final leave = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Gambar belum terkirim'),
+        content: const Text('Komentar mungkin sudah tersimpan tanpa gambar. Jika Anda menutup balasan, gambar tidak akan dikirim. Kembali untuk mencoba lagi.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Kembali')),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Tutup tanpa gambar')),
+        ],
+      ));
+      confirmingClose = false;
+      if (leave != true || !mounted) return;
+    }
+    widget.onClose?.call();
+  }
+
   Future<void> submit() async {
-    final value = editor.text.trim();
-    if (sending || value.isEmpty || value.length > 4000) return;
+    final typed = editor.text.trim();
+    final value = typed.isEmpty && attachment != null ? _photoOnlyReplyBody : typed;
+    if (sending || picking || value.isEmpty || value.length > 4000) return;
     setState(() {
       sending = true;
       failed = false;
@@ -6805,11 +6889,12 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
       submissionId = newSubmissionId();
       attemptedBody = value;
     }
-    final sent = await widget.onSubmit(value, submissionId!);
+    final sent = await widget.onSubmit(value, submissionId!, attachment);
     if (!mounted) return;
     if (sent) {
       submissionId = null;
       attemptedBody = null;
+      attachment = null;
       editor.clear();
       widget.onClose?.call();
     }
@@ -6831,15 +6916,17 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
     final tint = Theme.of(context).colorScheme;
     final hint = widget.replyingToComment ? 'Tulis balasan…' : 'Tulis komentar…';
     final sendLabel = widget.replyingToComment ? 'Kirim balasan' : 'Kirim komentar';
-    final failure = widget.replyingToComment ? 'Balasan gagal dikirim. Coba lagi.' : 'Komentar gagal dikirim. Coba lagi.';
+    final failure = attachment != null
+      ? 'Gambar belum terkirim. Ketuk kirim lagi; komentar tidak akan digandakan.'
+      : widget.replyingToComment ? 'Balasan gagal dikirim. Coba lagi.' : 'Komentar gagal dikirim. Coba lagi.';
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: tint.outlineVariant),
     );
     final emoji = FamEmojiButton(
       controller: editor, focusNode: focus, maxLength: 4000,
-      limitCodeUnits: true, enabled: !sending,
-      canInsert: () => mounted && !sending,
+      limitCodeUnits: true, enabled: !sending && !lockedPhotoRetry,
+      canInsert: () => mounted && !sending && !lockedPhotoRetry,
       onChanged: () => setState(() => failed = false),
     );
     if (!widget.composer) {
@@ -6847,7 +6934,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         key: const ValueKey('reply-inline-input'),
         controller: editor,
         focusNode: focus,
-        readOnly: sending,
+        readOnly: sending || lockedPhotoRetry,
         minLines: 1,
         maxLines: 6,
         maxLength: 4000,
@@ -6864,14 +6951,14 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
       ));
       final mention = widget.onMention == null ? null : IconButton(
         tooltip: 'Sebut alumni', icon: const Icon(Icons.alternate_email, size: 19),
-        onPressed: sending ? null : () async {
+        onPressed: sending || lockedPhotoRetry ? null : () async {
           await widget.onMention!(editor);
           if (mounted) setState(() => failed = false);
         },
       );
       final send = FilledButton(
         key: const ValueKey('reply-inline-submit'),
-        onPressed: sending || editor.text.trim().isEmpty ? null : submit,
+        onPressed: sending || picking || !hasContent ? null : submit,
         style: FilledButton.styleFrom(shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),
         child: Text(sending ? 'Mengirim…' : sendLabel),
@@ -6884,16 +6971,18 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             const SizedBox(width: 10),
             field,
             if (!compact) ...[
+              if (widget.allowPhoto) photoButton,
               emoji,
               if (mention != null) mention,
               const SizedBox(width: 4),
               send,
             ],
           ]),
+          if (attachment != null) photoPreview(),
           if (compact) Align(
             alignment: Alignment.centerRight,
             child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4, runSpacing: 4, children: [emoji, if (mention != null) mention, send]),
+              spacing: 4, runSpacing: 4, children: [if (widget.allowPhoto) photoButton, emoji, if (mention != null) mention, send]),
           ),
           if (failed) Padding(padding: const EdgeInsets.only(left: 52, top: 4),
             child: Text(failure,
@@ -6901,14 +6990,29 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
         ]);
       });
     }
-    return Column(
+    return PopScope<void>(
+      canPop: !sending && !picking && !lockedPhotoRetry,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && lockedPhotoRetry) unawaited(requestClose());
+      },
+      child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      if (widget.composer) IconButton(
-        tooltip: 'Tutup',
-        onPressed: sending ? null : widget.onClose,
-        icon: const Icon(Icons.close),
-      ),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        IconButton(tooltip: 'Tutup', onPressed: sending || picking ? null : requestClose,
+          icon: const Icon(Icons.close)),
+        FilledButton(
+          key: const ValueKey('reply-composer-submit'),
+          onPressed: sending || picking || !hasContent ? null : submit,
+          style: FilledButton.styleFrom(shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
+          child: Text(sending ? 'Mengirim…' : 'Balas'),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      Expanded(child: SingleChildScrollView(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
       if (widget.target case final target?) target,
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -6931,7 +7035,7 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             controller: editor,
             focusNode: focus,
             autofocus: widget.composer,
-            readOnly: sending,
+            readOnly: sending || lockedPhotoRetry,
             minLines: widget.composer ? 3 : 1,
             maxLines: 6,
             maxLength: 4000,
@@ -6939,11 +7043,11 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
             onChanged: (_) => setState(() => failed = false),
             decoration: InputDecoration(
               hintText: hint,
-              filled: true, fillColor: tint.surfaceContainerLow,
-              contentPadding: const EdgeInsets.all(12),
-              border: inputBorder,
-              enabledBorder: inputBorder,
-              focusedBorder: inputBorder.copyWith(borderSide: BorderSide(color: tint.primary, width: 1.5)),
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               counterText: '',
             ),
               ),
@@ -6951,31 +7055,30 @@ class _PostReplyEditorState extends State<_PostReplyEditor> {
           )),
         ],
       ),
+      if (attachment != null) photoPreview(),
       if (failed) Text(
         failure,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
-      Align(alignment: Alignment.centerRight, child: Wrap(
-        alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center,
+      ]))),
+      const Divider(height: 16),
+      Align(alignment: Alignment.centerLeft, child: Wrap(
+        alignment: WrapAlignment.start, crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 4, runSpacing: 4, children: [
+        if (widget.allowPhoto) photoButton,
         emoji,
         if (widget.onMention != null) IconButton(
           tooltip: 'Sebut alumni',
           icon: const Icon(Icons.alternate_email),
-          onPressed: sending ? null : () async {
+          onPressed: sending || lockedPhotoRetry ? null : () async {
             await widget.onMention!(editor);
             if (mounted) setState(() => failed = false);
           },
         ),
-        FilledButton(
-          key: ValueKey(widget.composer ? 'reply-composer-submit' : 'reply-inline-submit'),
-          onPressed: sending || editor.text.trim().isEmpty ? null : submit,
-          style: FilledButton.styleFrom(shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
-          child: Text(sending ? 'Mengirim…' : sendLabel),
-        ),
+
       ])),
     ],
-  );
+  ));
   }
 }
 
