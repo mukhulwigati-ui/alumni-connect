@@ -8,7 +8,7 @@ adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb shell am start -W -n "$package/.MainActivity"
 for attempt in $(seq 1 12); do
   if adb shell uiautomator dump /sdcard/alumni-window.xml >/dev/null 2>&1; then
-    if adb exec-out cat /sdcard/alumni-window.xml | grep -F 'Masuk ke FAM FALUJA'; then
+    if adb exec-out cat /sdcard/alumni-window.xml | grep -F 'Masuk ke FAM FAALUJA'; then
       adb shell dumpsys notification | grep 'fam_activity' >/dev/null
       exit 0
     fi

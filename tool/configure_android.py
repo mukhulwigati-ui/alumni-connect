@@ -59,7 +59,7 @@ def configure() -> None:
     app = root.find("application")
     if app is None:
         raise ValueError("Generated Android manifest does not have an application")
-    app.set(ANDROID + "label", "FAM FALUJA")
+    app.set(ANDROID + "label", "FAM FAALUJA")
     activity_node = next(node for node in app.findall("activity") if node.get(NAME, "").endswith("MainActivity"))
     if not any(node.get(NAME) == "flutter_deeplinking_enabled" for node in activity_node.findall("meta-data")):
         xml.SubElement(activity_node, "meta-data", {NAME: "flutter_deeplinking_enabled", VALUE: "false"})

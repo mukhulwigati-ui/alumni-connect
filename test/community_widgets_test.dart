@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: OnlineHome()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk ke FAM FALUJA'), findsOneWidget);
+    expect(find.text('Masuk ke FAM FAALUJA'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
     expect(find.text('Buat akun baru'), findsOneWidget);
     expect(find.text('Buat / Lupa password'), findsOneWidget);

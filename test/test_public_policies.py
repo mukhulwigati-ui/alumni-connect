@@ -35,7 +35,7 @@ class PublicPoliciesTest(unittest.TestCase):
             with self.subTest(path=path):
                 source = self.page(path)
                 html = PolicyHTML(source)
-                self.assertIn(f"<title>{title} | FAM FALUJA</title>", source)
+                self.assertIn(f"<title>{title} | FAM FAALUJA</title>", source)
                 self.assertIn(EMAIL, source)
                 self.assertIn("/kebijakan.css", html.links)
                 self.assertIn("/tentang/", html.links)

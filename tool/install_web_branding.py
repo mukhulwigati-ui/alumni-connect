@@ -16,8 +16,8 @@ SOCIAL_URL = ORIGIN + SOCIAL_PATH
 SOCIAL_WIDTH = 1200
 SOCIAL_HEIGHT = 630
 SOCIAL_MAX_BYTES = 200_000
-SOCIAL_ALT = 'Logo FAM FALUJA'
-FALLBACK_TITLE = 'FAM FALUJA | Forum Alumni Al Muttaqin'
+SOCIAL_ALT = 'Logo FAM FAALUJA'
+FALLBACK_TITLE = 'FAM FAALUJA | Forum Alumni Al Muttaqin'
 FALLBACK_DESCRIPTION = ('Jejaring sosial resmi Forum Alumni Al Muttaqin. '
                         'Satu almamater, sejuta cerita.')
 
@@ -111,7 +111,7 @@ def install(web: Path, source: Path) -> None:
 
     manifest = web / 'manifest.json'
     data = json.loads(manifest.read_text(encoding='utf-8'))
-    data.update(name='FAM FALUJA', short_name='FAM FALUJA')
+    data.update(name='FAM FAALUJA', short_name='FAM FAALUJA')
     manifest.write_text(json.dumps(data), encoding='utf-8')
 
 

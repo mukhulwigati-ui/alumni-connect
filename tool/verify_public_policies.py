@@ -4,9 +4,9 @@ from urllib.request import Request, urlopen
 
 ORIGIN = "https://famedia.web.id"
 CHECKS = {
-    "/privasi/": ("Kebijakan Privasi | FAM FALUJA", "Supabase"),
-    "/ketentuan/": ("Ketentuan Layanan | FAM FALUJA", "CSAE"),
-    "/hapus-akun/": ("Penghapusan Akun | FAM FALUJA", "mailto:aris.suharyanto79@gmail.com", "30 hari kalender"),
+    "/privasi/": ("Kebijakan Privasi | FAM FAALUJA", "Supabase"),
+    "/ketentuan/": ("Ketentuan Layanan | FAM FAALUJA", "CSAE"),
+    "/hapus-akun/": ("Penghapusan Akun | FAM FAALUJA", "mailto:aris.suharyanto79@gmail.com", "30 hari kalender"),
     "/kebijakan.css": (":root", "--primary"),
 }
 
