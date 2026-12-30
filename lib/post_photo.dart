@@ -317,26 +317,52 @@ class PostPhotoPreview extends StatelessWidget {
         ),
       ),
     ),
-  ) : ClipRRect(
-    borderRadius: BorderRadius.circular(10),
-    child: AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Material(
-        color: Colors.black,
-        child: InkWell(
-          onTap: () => openPhoto(context),
-          child: Image.memory(
-            bytes,
-            // Paint the entire image with its original proportions. Portrait
-            // images naturally have black bars on the left and right.
-            fit: BoxFit.contain,
-            alignment: Alignment.center,
-            semanticLabel: 'Foto postingan. Ketuk untuk melihat utuh.',
-            errorBuilder: (_, error, stack) => const Center(child: Text('Foto tidak dapat ditampilkan', style: TextStyle(color: Colors.white))),
+  ) : LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.hasBoundedWidth
+          ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
+      // Let the decoded photo determine the layout: landscape, square and
+      // portrait each keep their own proportions. Only scale down very tall
+      // photos so one image cannot occupy an unbounded feed. The frame is
+      // scaled along with the image, rather than adding letterboxing.
+      return Align(
+        alignment: Alignment.centerLeft,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 680),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: InkWell(
+                onTap: () => openPhoto(context),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: width,
+                    child: Image.memory(
+                      bytes,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      semanticLabel: 'Foto postingan. Ketuk untuk melihat utuh.',
+                      frameBuilder: (context, child, frame, synchronous) =>
+                          frame == null && !synchronous
+                              ? SizedBox(height: width * 9 / 16)
+                              : child,
+                      errorBuilder: (_, error, stack) => const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('Foto tidak dapat ditampilkan'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
