@@ -167,7 +167,7 @@ class _FamManagementCenterState extends State<FamManagementCenter> {
                           ? Icons.shield_outlined : Icons.admin_panel_settings_outlined,
                           color: accent, size: 24),
                         const SizedBox(width: 10),
-                        Expanded(child: Text('FAM FALUJA  /  PENGELOLAAN',
+                        Expanded(child: Text('FAM FAALUJA  /  PENGELOLAAN',
                           style: TextStyle(color: accent, fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 1))),
                       ]),
                       const SizedBox(height: 12),

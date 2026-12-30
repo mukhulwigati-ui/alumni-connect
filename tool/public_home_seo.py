@@ -7,19 +7,19 @@ from shutil import copyfile
 
 ORIGIN = "https://famedia.web.id/"
 TITLE = "FAMEDIA – Forum Alumni Al Muttaqin Jepara"
-DESCRIPTION = ("FAMEDIA (FAM FALUJA) adalah jejaring sosial Forum Alumni Al Muttaqin Jepara. "
+DESCRIPTION = ("FAMEDIA (FAM FAALUJA) adalah jejaring sosial Forum Alumni Al Muttaqin Jepara. "
                "Temukan teman seangkatan, Konsul, agenda, dan jaringan usaha alumni.")
 ABOUT_PATH = "tentang/"
 ABOUT_URL = ORIGIN + ABOUT_PATH
 ABOUT_TITLE = "Tentang FAMEDIA | Forum Alumni Al Muttaqin Jepara"
-ABOUT_DESCRIPTION = ("Kenali FAMEDIA (FAM FALUJA), jejaring sosial Forum Alumni Al Muttaqin Jepara. "
+ABOUT_DESCRIPTION = ("Kenali FAMEDIA (FAM FAALUJA), jejaring sosial Forum Alumni Al Muttaqin Jepara. "
                      "Temukan manfaat, cara bergabung, dan informasi privasi alumni.")
 ABOUT_SOURCE = Path(__file__).resolve().parents[1] / "web_public" / "tentang"
 PRIVATE = '<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">'
 PUBLIC = '<meta name="robots" content="index, follow">'
 SCHEMA = {"@context": "https://schema.org", "@graph": [
     {"@type": "WebSite", "@id": ORIGIN + "#website", "name": "FAMEDIA",
-     "alternateName": "FAM FALUJA", "url": ORIGIN, "inLanguage": "id-ID",
+     "alternateName": "FAM FAALUJA", "url": ORIGIN, "inLanguage": "id-ID",
      "description": DESCRIPTION,
      "publisher": {"@id": ORIGIN + "#organization"}},
     {"@type": "Organization", "@id": ORIGIN + "#organization",
@@ -69,7 +69,7 @@ def prepare(directory: Path) -> None:
     # still enter the normal Flutter login/app immediately.
     no_script = (
         '<noscript><main><h1>FAMEDIA — Forum Alumni Al Muttaqin Jepara</h1>'
-        '<p>Aktifkan JavaScript untuk menggunakan aplikasi FAMEDIA (FAM FALUJA). '
+        '<p>Aktifkan JavaScript untuk menggunakan aplikasi FAMEDIA (FAM FAALUJA). '
         'Informasi tentang komunitas, manfaat dan cara bergabung dapat dibaca tanpa JavaScript.</p>'
         '<p><a href="/tentang/">Tentang FAMEDIA</a> · <a href="/privasi/">Kebijakan Privasi</a></p>'
         '</main></noscript>'

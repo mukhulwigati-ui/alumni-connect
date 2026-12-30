@@ -40,7 +40,7 @@ class BrandingTest(unittest.TestCase):
             self.assertLessEqual((web / 'images/fam_logo_social_v2.png').stat().st_size, SOCIAL_MAX_BYTES)
             self.assertTrue((web / 'favicon.ico').exists())
             self.assertTrue((web / 'icons/Icon-512.png').exists())
-            self.assertEqual(json.loads((web / 'manifest.json').read_text())['name'], 'FAM FALUJA')
+            self.assertEqual(json.loads((web / 'manifest.json').read_text())['name'], 'FAM FAALUJA')
             actual_card = (web / SOCIAL_PATH).read_bytes()
             self.assertTrue(SOCIAL_PATH.endswith('v4.jpg'))
             self.assertEqual((web / PREVIOUS_SOCIAL_PATH).read_bytes(), actual_card)

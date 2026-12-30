@@ -14,9 +14,9 @@ function assertGenericCard(html) {
   assert.ok(html.includes('property="og:image:type" content="image/jpeg"'));
   assert.ok(html.includes('property="og:image:width" content="1200"'));
   assert.ok(html.includes('property="og:image:height" content="630"'));
-  assert.ok(html.includes('property="og:image:alt" content="Logo FAM FALUJA"'));
+  assert.ok(html.includes('property="og:image:alt" content="Logo FAM FAALUJA"'));
   assert.ok(html.includes(`name="twitter:image" content="${brandCard}"`));
-  assert.ok(html.includes('name="twitter:image:alt" content="Logo FAM FALUJA"'));
+  assert.ok(html.includes('name="twitter:image:alt" content="Logo FAM FAALUJA"'));
 }
 const status = '1000000001';
 const handle = 'alumni_test';

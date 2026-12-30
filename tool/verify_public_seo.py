@@ -278,7 +278,7 @@ def verify(fetch=get, require_about_sitemap=True):
     assert 'application/ld+json' in home
     root_schema = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', home, re.S)[1])
     website = next(row for row in root_schema['@graph'] if row['@type'] == 'WebSite')
-    assert website['name'] == 'FAMEDIA' and website['alternateName'] == 'FAM FALUJA' and website['url'] == ORIGIN
+    assert website['name'] == 'FAMEDIA' and website['alternateName'] == 'FAM FAALUJA' and website['url'] == ORIGIN
     status, robots, about = fetch(ABOUT_PATH)
     assert status == 200 and 'noindex' not in robots.lower(), 'Public about page unavailable or blocked'
     require_about(about)

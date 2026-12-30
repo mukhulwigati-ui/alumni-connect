@@ -4475,7 +4475,7 @@ update(() { sending = true; error = null; });
                         famLogo(compact ? 44 : 48, key: const ValueKey('desktop-fam-logo')),
                         const SizedBox(width: 8),
                         Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-                          child: Text('FAM FALUJA', maxLines: 1,
+                          child: Text('FAM FAALUJA', maxLines: 1,
                             style: TextStyle(color: colors.primary, fontSize: 17, fontWeight: FontWeight.w800)))),
                         if (widget.onToggleTheme != null) themeToggle(),
                       ]),
@@ -4781,7 +4781,7 @@ update(() { sending = true; error = null; });
     final form = Center(child: SingleChildScrollView(padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 28, vertical: 24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Center(child: famLogo(72)),
       const SizedBox(height: 16),
-      const Text('Masuk ke FAM FALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
+      const Text('Masuk ke FAM FAALUJA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       Text('Terhubung kembali dengan keluarga Alumni Almuttaqin.', textAlign: TextAlign.center, style: TextStyle(color: colors.onSurfaceVariant)),
       guestReaderButton(),
@@ -4961,7 +4961,7 @@ update(() { sending = true; error = null; });
                 ),
             ],
           )) : null,
-        appBar: desktop ? null : AppBar(toolbarHeight: 72, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(52, key: const ValueKey('mobile-fam-logo')), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
+        appBar: desktop ? null : AppBar(toolbarHeight: 72, backgroundColor: colors.surfaceContainerLow, foregroundColor: colors.primary, titleSpacing: 8, title: Row(children: [famLogo(52, key: const ValueKey('mobile-fam-logo')), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FAM FAALUJA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: colors.primary), maxLines: 1, overflow: TextOverflow.ellipsis)), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('FORUM ALUMNI AL MUTTAQIN', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600, fontSize: 8, letterSpacing: .15), maxLines: 1, overflow: TextOverflow.ellipsis))]))]), actions: [
           if (widget.onToggleTheme != null) themeToggle(),
           if (approved) IconButton(tooltip: 'Cari alumni atau postingan', onPressed: () => selectTab(5), icon: const Icon(Icons.search)),
           PopupMenuButton<String>(
@@ -5154,7 +5154,7 @@ update(() { sending = true; error = null; });
                     onChanged: (v) => postSearch = v,
                     onSubmitted: (_) => run(() => searchPosts()),
                     decoration: InputDecoration(
-                      hintText: 'Cari di FAM FALUJA',
+                      hintText: 'Cari di FAM FAALUJA',
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: IconButton(tooltip: 'Cari', onPressed: busy ? null : () => run(() => searchPosts()), icon: const Icon(Icons.arrow_forward)),
                       border: const OutlineInputBorder(borderRadius: FamUi.controlRadius, borderSide: FamUi.controlSide),
@@ -5193,7 +5193,7 @@ update(() { sending = true; error = null; });
                       famLogo(64),
                       const SizedBox(width: 16),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Jelajahi FAM FALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: colors.primary)),
+                        Text('Jelajahi FAM FAALUJA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: colors.primary)),
                         SizedBox(height: 6),
                         Text('Satu almamater, sejuta cerita. Temukan kabar dan kegiatan keluarga alumni.'),
                       ])),

@@ -8,7 +8,7 @@ from pathlib import Path
 from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, ORIGIN, ABOUT_SOURCE, ABOUT_URL
 from tool.verify_public_seo import ABOUT_CSP, require_about, require_sitemap
 
-SHELL = ('<!doctype html><html><head><title>FAM FALUJA</title>'
+SHELL = ('<!doctype html><html><head><title>FAM FAALUJA</title>'
          '<meta name="description" content="old">' + PRIVATE +
          '<meta name="fam-release" content="sample">'
          '<meta property="og:title" content="old"></head><body>'
@@ -49,7 +49,7 @@ class SEOTest(unittest.TestCase):
             schema = json.loads(home.split('<script type="application/ld+json">')[1].split('</script>')[0])
             self.assertEqual([v['@type'] for v in schema['@graph']], ['WebSite', 'Organization'])
             website = schema['@graph'][0]
-            self.assertEqual((website['name'], website['alternateName'], website['url']), ('FAMEDIA', 'FAM FALUJA', ORIGIN))
+            self.assertEqual((website['name'], website['alternateName'], website['url']), ('FAMEDIA', 'FAM FAALUJA', ORIGIN))
             about = path / 'tentang' / 'index.html'
             self.assertEqual(about.read_bytes(), (ABOUT_SOURCE / 'index.html').read_bytes())
             require_about(about.read_text(encoding='utf-8'))

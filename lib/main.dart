@@ -60,7 +60,7 @@ class _AlumniConnectAppState extends State<AlumniConnectApp> {
       for (final platform in TargetPlatform.values) platform: const StablePageTransitions(),
     });
     return MaterialApp(
-      title: 'FAM FALUJA',
+      title: 'FAM FAALUJA',
       scrollBehavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
       debugShowCheckedModeBanner: false,
       theme: famTheme().copyWith(pageTransitionsTheme: transitions),
