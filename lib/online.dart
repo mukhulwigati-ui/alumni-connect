@@ -376,6 +376,12 @@ class _OnlineHomeState extends State<OnlineHome> {
       viewer: viewer, isCurrent: current, initialPeer: initialPeer,
       readThreads: (offset) => readRows('fam_dm_threads',{'page_offset':offset}),
       readMessages: (peer,before) => readRows('fam_dm_read',{'peer':peer,'before_id':before}),
+      readRemoved: (peer,ids) => readRows('fam_dm_removed',{'peer':peer,'mids':ids}),
+      deleteMessage: (peer,mid,forAll) async {
+        guard();
+        await db.rpc('fam_dm_delete',params: {'sid':sid,'peer':peer,'mid':mid,'for_all':forAll});
+        guard();
+      },
       readAvatarUrls: (ids) async {
         guard();
         // Reuse the existing private-bucket signed URL cache. No public URLs,

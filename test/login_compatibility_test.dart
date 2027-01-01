@@ -55,6 +55,7 @@ void main() {
   final profileReportWrites = <Map<String,dynamic>>[];
   final dmMessages = <Map<String,dynamic>>[];
   final dmReports = <Map<String,dynamic>>[];
+  final dmDeletes = <Map<String,dynamic>>[];
   final dmSends = <Map<String,dynamic>>[];
   var dmUnread = 0;
   var loseCommentResponse = false;
@@ -175,6 +176,23 @@ void main() {
             expect(jsonDecode(request.body)['through_id'], 99);
             dmUnread = 0;
             return http.Response('', 204, request: request);
+          case '/rest/v1/rpc/fam_dm_delete':
+            final data = jsonDecode(request.body) as Map<String,dynamic>;
+            expect(data.keys.toSet(), {'sid','peer','mid','for_all'});
+            expect(data['sid'], schoolId);
+            expect(data['peer'], authorId);
+            dmDeletes.add(data);
+            final index = dmMessages.indexWhere((row) => row['id'] == data['mid']);
+            expect(index, greaterThanOrEqualTo(0));
+            if (data['for_all'] == true) {
+              expect(dmMessages[index]['sender_id'], userId);
+              dmMessages[index] = {...dmMessages[index], 'body':'Pesan telah dihapus', 'deleted_for_all':true};
+            } else {
+              dmMessages.removeAt(index);
+            }
+            return http.Response('', 204, request: request);
+          case '/rest/v1/rpc/fam_dm_removed':
+            return json([]);
           case '/rest/v1/rpc/fam_dm_report':
             dmReports.add(jsonDecode(request.body) as Map<String,dynamic>);
             return http.Response('', 204, request: request);
@@ -1630,10 +1648,10 @@ void main() {
       ..add({'id': 99, 'sender_id': authorId, 'body': 'Pesan pribadi sintetis', 'created_at':'2026-12-26T12:00:00Z'});
     dmUnread = 1;
     dmSends.clear();
-    dmReports.clear();
+    dmReports.clear(); dmDeletes.clear();
     addTearDown(() {
       visibility.updateInterval = interval; modern = false; termsAccepted = true;
-      dmMessages.clear(); dmSends.clear(); dmReports.clear(); dmUnread = 0;
+      dmMessages.clear(); dmSends.clear(); dmReports.clear(); dmDeletes.clear(); dmUnread = 0;
     });
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 820);
@@ -1690,6 +1708,10 @@ void main() {
     expect(find.byIcon(Icons.outlined_flag), findsNothing);
     await tester.longPress(find.text('Pesan pribadi sintetis'));
     await tester.pumpAndSettle();
+    expect(find.text('Hapus untuk saya'), findsOneWidget);
+    expect(find.text('Hapus untuk semua'), findsNothing);
+    await tester.tap(find.text('Laporkan pesan'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Alasan laporan'), 'Alasan sintetis');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kirim laporan'));
@@ -1707,6 +1729,24 @@ void main() {
     await tester.tap(find.descendant(of: central, matching: find.text('Alumni penulis uji')));
     await tester.pumpAndSettle();
     expect(find.text('Pesan pribadi sintetis'), findsOneWidget);
+    await tester.longPress(find.text('👍'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus untuk semua'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(dmDeletes.single, {'sid':schoolId,'peer':authorId,'mid':102,'for_all':true});
+    expect(find.text('👍'), findsNothing);
+    expect(find.text('Pesan telah dihapus'), findsOneWidget);
+    await tester.longPress(find.text('Pesan pribadi sintetis'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus untuk saya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(dmDeletes.last, {'sid':schoolId,'peer':authorId,'mid':99,'for_all':false});
+    expect(find.text('Pesan pribadi sintetis'), findsNothing);
+    expect(find.text('Assalamualaikum 😊'), findsOneWidget);
     await tester.runAsync(() => db.auth.signOut(scope: SignOutScope.local).timeout(const Duration(seconds: 10)));
     await tester.pumpAndSettle();
     expect(find.text('Pesan pribadi sintetis'), findsNothing);
