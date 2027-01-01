@@ -17,7 +17,7 @@ class FamInboxPage extends StatefulWidget {
   const FamInboxPage({super.key, required this.viewer, required this.isCurrent,
     required this.readThreads, required this.readMessages, required this.send,
     required this.markRead, required this.report, required this.block,
-    required this.startConversation, required this.onUnreadChanged, this.managePreferences, this.initialPeer, this.readAvatarUrls});
+    required this.startConversation, required this.onUnreadChanged, this.managePreferences, this.initialPeer, this.readAvatarUrls, this.deleteMessage, this.readRemoved});
   final String viewer;
   final bool Function() isCurrent;
   final Future<List<Map<String, dynamic>>> Function(int offset) readThreads;
@@ -25,6 +25,8 @@ class FamInboxPage extends StatefulWidget {
   final Future<bool> Function(String peer, String body) send;
   final Future<void> Function(String peer, int through) markRead;
   final Future<void> Function(int id, String reason) report;
+  final Future<void> Function(String peer, int id, bool forAll)? deleteMessage;
+  final Future<List<Map<String,dynamic>>> Function(String peer, List<int> ids)? readRemoved;
   final Future<void> Function(String peer) block;
   final VoidCallback startConversation;
   final VoidCallback onUnreadChanged;
@@ -121,16 +123,46 @@ class _FamInboxPageState extends State<FamInboxPage> {
           ? await widget.readThreads(older ? threads.length : 0)
           : await widget.readMessages(selected.id, older && messages.isNotEmpty ? messageId(messages.last) : null);
       if (!valid()) { if (!current) clearUnavailable(); return; }
+      // Reconcile already-loaded older pages against server withdrawals or
+      // self-deletions on another device. Never resurrect absent recent rows.
+      var cached = <Map<String,dynamic>>[];
+      final readRemoved = widget.readRemoved;
+      if (selected != null && background && rows.length == 50) {
+        final boundary = messageId(rows.last);
+        if (boundary != null) {
+          cached = messages.where((row) => (messageId(row) ?? boundary) < boundary).toList();
+        }
+        if (readRemoved != null && cached.isNotEmpty) {
+          final ids = cached.map(messageId).whereType<int>().toList();
+          final changes = <int,Map<String,dynamic>>{};
+          for (var offset = 0; offset < ids.length; offset += 500) {
+            final batch = ids.skip(offset).take(500).toList();
+            final removed = await readRemoved(selected.id, batch);
+            if (!valid()) { if (!current) clearUnavailable(); return; }
+            for (final row in removed) {
+              final id = messageId(row);
+              if (id != null) changes[id] = row;
+            }
+          }
+          cached = [
+            for (final row in cached)
+              if (changes[messageId(row)]?['hidden'] != true)
+                if (changes[messageId(row)]?['deleted_for_all'] == true)
+                  {...row, 'body': 'Pesan telah dihapus', 'deleted_for_all': true}
+                else row,
+          ];
+        }
+      }
       setState(() {
         if (selected == null) {
           final seen = older ? threads.map((row) => row['peer']).toSet() : <Object?>{};
           threads = [if (older) ...threads, ...rows.where((row) => seen.add(row['peer']))];
         } else {
           final seen = <Object?>{};
-          final combined = older ? [...messages, ...rows] : [...rows, if (background) ...messages];
+          final combined = older ? [...messages, ...rows] : [...rows, ...cached];
           messages = combined.where((row) => seen.add(row['id'])).toList();
         }
-        if (!background || rows.length < 50) more = rows.length == 50;
+        if (!background || rows.length < 50 || (selected != null && cached.isEmpty)) more = rows.length == 50;
       });
       if (selected != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -206,9 +238,69 @@ class _FamInboxPageState extends State<FamInboxPage> {
     }
   }
 
+  Future<void> messageActions(Map<String,dynamic> row) async {
+    final selected = peer;
+    final mid = messageId(row);
+    final remove = widget.deleteMessage;
+    final mine = row['sender_id'] == widget.viewer;
+    final withdrawn = row['deleted_for_all'] == true;
+    if (selected == null || mid == null || !current || sending || loading) return;
+    if (remove == null) {
+      if (!mine && !withdrawn) await reportMessage(row);
+      return;
+    }
+    final epoch = generation;
+    final action = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Hapus untuk saya'),
+          onTap: () => Navigator.pop(ctx, 'self')),
+        if (mine && !withdrawn) ListTile(leading: const Icon(Icons.delete_forever_outlined),
+          title: const Text('Hapus untuk semua'), onTap: () => Navigator.pop(ctx, 'all')),
+        if (!mine && !withdrawn) ListTile(leading: const Icon(Icons.outlined_flag),
+          title: const Text('Laporkan pesan'), onTap: () => Navigator.pop(ctx, 'report')),
+        ListTile(leading: const Icon(Icons.close), title: const Text('Batal'), onTap: () => Navigator.pop(ctx)),
+      ]))));
+    if (!current || generation != epoch || action == null || sending || loading) return;
+    if (action == 'report') { await reportMessage(row); return; }
+    final forAll = action == 'all';
+    if (forAll && (!mine || withdrawn)) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(forAll ? 'Hapus untuk semua?' : 'Hapus untuk saya?'),
+      content: Text(forAll
+        ? 'Isi pesan ini akan hilang dari percakapan kedua pihak. Pesan mungkin sudah dibaca atau disalin. Jika sudah dilaporkan, bukti laporan tetap dapat ditinjau moderator.'
+        : 'Pesan ini hanya akan hilang dari inbox Anda. Lawan bicara tetap dapat melihatnya.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+      ],
+    ));
+    if (!current || generation != epoch || confirmed != true || sending || loading) return;
+    setState(() => sending = true);
+    try {
+      await remove(selected.id, mid, forAll);
+      if (!current || generation != epoch) return;
+      setState(() {
+        if (forAll) {
+          messages = [for (final item in messages)
+            if (messageId(item) == mid) {...item, 'body': 'Pesan telah dihapus', 'deleted_for_all': true}
+            else item];
+        } else {
+          messages = messages.where((item) => messageId(item) != mid).toList();
+        }
+      });
+      widget.onUnreadChanged();
+      await refresh(background: true);
+    } catch (_) {
+      if (current && generation == epoch) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pesan belum dapat dihapus. Coba lagi.')));
+    } finally {
+      if (current && generation == epoch) setState(() => sending = false);
+    }
+  }
+
   Future<void> reportMessage(Map<String,dynamic> row) async {
     final mid = messageId(row);
-    if (mid == null || row['sender_id'] == widget.viewer || !current || sending || loading) return;
+    if (mid == null || row['sender_id'] == widget.viewer || row['deleted_for_all'] == true || !current || sending || loading) return;
     final epoch = generation;
     String why = '';
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) =>
@@ -345,6 +437,9 @@ class _FamInboxPageState extends State<FamInboxPage> {
         style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 3),
       Text('Awal percakapan', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+      if (widget.deleteMessage != null) Padding(padding: const EdgeInsets.only(top: 5),
+        child: Text('Tekan lama pesan untuk melihat pilihan.', textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant))),
     ]));
   }
 
@@ -357,7 +452,8 @@ class _FamInboxPageState extends State<FamInboxPage> {
     final time = localTime(row['created_at']), olderTime = localTime(older?['created_at']);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final body = row['body']?.toString() ?? '';
+    final withdrawn = row['deleted_for_all'] == true;
+    final body = withdrawn ? 'Pesan telah dihapus' : row['body']?.toString() ?? '';
     final emojiCount = famEmojiOnlyCount(body);
     final emojiOnly = emojiCount > 0;
     final textColor = mine && !emojiOnly ? Colors.white : colors.onSurface;
@@ -365,12 +461,17 @@ class _FamInboxPageState extends State<FamInboxPage> {
       (theme.brightness == Brightness.light ? const Color(0xFFE8EDF0) : const Color(0xFF30373C));
     final partTop = Radius.circular(previousGroup ? 5 : 18);
     final partBottom = Radius.circular(nextGroup ? 5 : 18);
-    final canReport = !mine && !loading && !sending;
+    final canReport = !mine && !withdrawn && !loading && !sending;
+    final canDelete = widget.deleteMessage != null && !loading && !sending;
+    final canAct = canReport || canDelete;
     final bubble = Semantics(
-      customSemanticsActions: canReport ? {const CustomSemanticsAction(label: 'Laporkan pesan'): () => reportMessage(row)} : null,
+      customSemanticsActions: canAct ? {
+        if (canDelete) const CustomSemanticsAction(label: 'Opsi pesan'): () => messageActions(row),
+        if (canReport) const CustomSemanticsAction(label: 'Laporkan pesan'): () => reportMessage(row),
+      } : null,
       child: GestureDetector(
-        onLongPress: canReport ? () => reportMessage(row) : null,
-        onSecondaryTap: canReport ? () => reportMessage(row) : null,
+        onLongPress: canAct ? () => messageActions(row) : null,
+        onSecondaryTap: canAct ? () => messageActions(row) : null,
         child: Container(
           key: ValueKey('inbox-bubble-${row['id']}'),
           padding: emojiOnly ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3) :
@@ -386,7 +487,8 @@ class _FamInboxPageState extends State<FamInboxPage> {
           ),
           // Plain text only; no linkification, attachment, or read-status claims.
           child: Text(body, style: TextStyle(color: textColor,
-            fontSize: famEmojiMessageFontSize(emojiCount), height: emojiOnly ? 1.2 : 1.35)),
+            fontSize: famEmojiMessageFontSize(emojiCount), height: emojiOnly ? 1.2 : 1.35,
+            fontStyle: withdrawn ? FontStyle.italic : FontStyle.normal)),
         ),
       ),
     );

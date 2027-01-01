@@ -119,6 +119,75 @@ void main() {
     });
   }
 
+  testWidgets('message deletion requires confirmation, and only sender can withdraw', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final rows = <Map<String,dynamic>>[
+      {'id':3,'sender_id':'me','body':'Pesan keluar','created_at':'2020-01-02T09:05:00'},
+      {'id':2,'sender_id':'peer','body':'Pesan masuk','created_at':'2020-01-02T09:04:00'},
+      {'id':1,'sender_id':'me','body':'Pesan lama tetap ada','created_at':'2020-01-02T09:03:00'},
+    ];
+    final deletions = <(String,int,bool)>[];
+    await tester.pumpWidget(MaterialApp(home: FamInboxPage(
+      viewer:'me', isCurrent:()=>true, initialPeer: const FamInboxPeer('peer','Alumni'),
+      readThreads: (_) async => [], readMessages: (_,__) async => rows.toList(),
+      send: (_,__) async => true, markRead: (_,__) async {},
+      report: (_,__) async {}, block: (_) async {},
+      startConversation: () {}, onUnreadChanged: () {},
+      deleteMessage: (peer,id,all) async {
+        deletions.add((peer,id,all));
+        if (all) {
+          final index = rows.indexWhere((r) => r['id'] == id);
+          rows[index] = {...rows[index], 'body': 'Pesan telah dihapus', 'deleted_for_all': true};
+        } else {
+          rows.removeWhere((r) => r['id'] == id);
+        }
+      },
+    )));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Pesan masuk'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus untuk semua'), findsNothing);
+    expect(find.text('Laporkan pesan'), findsOneWidget);
+    await tester.tap(find.text('Hapus untuk saya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(deletions, isEmpty);
+    expect(find.text('Pesan masuk'), findsOneWidget);
+    await tester.longPress(find.text('Pesan masuk'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus untuk saya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(deletions, [('peer',2,false)]);
+    expect(find.text('Pesan masuk'), findsNothing);
+    await tester.longPress(find.text('Pesan keluar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus untuk semua'), findsOneWidget);
+    expect(find.text('Laporkan pesan'), findsNothing);
+    await tester.tap(find.text('Hapus untuk semua'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(deletions, [('peer',2,false),('peer',3,true)]);
+    expect(find.text('Pesan keluar'), findsNothing);
+    expect(find.text('Pesan telah dihapus'), findsOneWidget);
+    expect(find.text('Pesan lama tetap ada'), findsOneWidget);
+    await tester.longPress(find.text('Pesan telah dihapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus untuk semua'), findsNothing);
+    expect(find.text('Hapus untuk saya'), findsOneWidget);
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('narrow room remains accessible with 200 percent text scaling', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 760);
