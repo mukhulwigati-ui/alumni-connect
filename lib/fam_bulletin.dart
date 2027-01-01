@@ -509,10 +509,14 @@ class _BulletinEditorState extends State<FamBulletinEditor> {
       const SizedBox(height: 12),
       const Text('Gambar (opsional)', style: TextStyle(fontWeight: FontWeight.w700)),
       if (photo != null)
-        PostPhotoPreview(key: ObjectKey(photo), bytes: photo!.bytes)
+        // AlertDialog measures intrinsic dimensions. Bound the dynamic image
+        // preview in the editor, while cards retain the original image ratio.
+        SizedBox(height: 180, width: double.infinity,
+          child: PostPhotoPreview(key: ObjectKey(photo), bytes: photo!.bytes))
       else if (existingPhoto && !removePhoto)
-        PostPhoto(id: 'bulletin:${widget.kind}:${widget.row!['id']}:${widget.row!['photo_key']}',
-          readToken: () => Supabase.instance.client.auth.currentSession?.accessToken),
+        SizedBox(height: 180, width: double.infinity,
+          child: PostPhoto(id: 'bulletin:${widget.kind}:${widget.row!['id']}:${widget.row!['photo_key']}',
+            readToken: () => Supabase.instance.client.auth.currentSession?.accessToken)),
       Wrap(spacing: 8, children: [
         OutlinedButton.icon(
           onPressed: pickingPhoto ? null : choosePhoto,
