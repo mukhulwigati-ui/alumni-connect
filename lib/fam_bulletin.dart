@@ -1,4 +1,5 @@
 import 'fam_theme.dart';
+import 'post_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -51,10 +52,11 @@ class FamBulletinShortcuts extends StatelessWidget {
 }
 
 class FamBulletinPage extends StatefulWidget {
-  const FamBulletinPage({super.key, required this.sid, required this.isAdmin, this.agenda = false, this.ensureTerms});
+  const FamBulletinPage({super.key, required this.sid, required this.isAdmin, this.agenda = false, this.ensureTerms, this.manualPhotos = false});
   final String sid;
   final bool isAdmin;
   final bool agenda;
+  final bool manualPhotos;
   final Future<bool> Function()? ensureTerms;
 
   @override
@@ -66,6 +68,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
   String get table => widget.agenda ? 'alumni_events' : 'fam_announcements';
   String get entry => widget.agenda ? 'kegiatan' : 'pengumuman';
   String get title => widget.agenda ? 'Agenda alumni' : 'Pengumuman';
+  String get kind => widget.agenda ? 'agenda' : 'announcement';
   bool past = false;
   DateTime cutoff = DateTime.now().toUtc();
 
@@ -118,18 +121,54 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
   Future<void> edit([Map<String, dynamic>? row]) async {
     if (widget.ensureTerms != null && !await widget.ensureTerms!()) return;
     if (!mounted) return;
-    final values = await showDialog<Map<String, dynamic>>(
+    final result = await showDialog<FamBulletinEditResult>(
       context: context,
-      builder: (_) => _BulletinEditor(row: row, agenda: widget.agenda),
+      builder: (_) => FamBulletinEditor(row: row, agenda: widget.agenda, kind: kind),
     );
-    if (!mounted || values == null || loading) return;
-    await save(() async {
-      if (row == null) {
-        await db.from(table).insert({'school_id': widget.sid, ...values});
-      } else {
-        await db.from(table).update(values).eq('school_id', widget.sid).eq('id', row['id']).select('id').single();
+    if (!mounted || result == null || loading) return;
+    setState(() { loading = true; error = null; });
+    var textSaved = false;
+    try {
+      final id = row == null
+          ? (await db.from(table).insert({'school_id': widget.sid, ...result.values}).select('id').single())['id'] as String
+          : (await db.from(table).update(result.values).eq('school_id', widget.sid).eq('id', row['id']).select('id').single())['id'] as String;
+      textSaved = true;
+      if (result.photo != null) {
+        final token = db.auth.currentSession?.accessToken;
+        if (token == null || !PostPhotoClient.enabled) throw StateError('Sesi atau layanan gambar tidak tersedia');
+        final status = await PostPhotoClient.putBulletin(
+          kind: kind, id: id, previousKey: row?['photo_key'] as String?,
+          token: token, photo: result.photo!,
+        );
+        if (status < 200 || status >= 300) throw PostPhotoReadException(status);
+      } else if (result.removePhoto) {
+        final removed = await db.rpc('fam_set_bulletin_photo', params: {
+          'kind': kind, 'target_id': id, 'new_key': null,
+          'previous_key': row?['photo_key'], 'proof': null,
+        });
+        if (removed != true) throw StateError('Gambar telah berubah');
       }
-    });
+      if (mounted) await load();
+    } catch (_) {
+      if (!mounted) return;
+      if (textSaved) await load();
+      if (mounted) setState(() {
+        loading = false;
+        error = textSaved
+            ? 'Teks tersimpan. Perubahan gambar belum terkonfirmasi. Buka Edit untuk memeriksa atau mencoba lagi.'
+            : 'Perubahan gagal disimpan. Periksa izin dan koneksi.';
+      });
+    }
+  }
+
+  Widget? _entryPhoto(Map<String, dynamic> row) {
+    final photoKey = row['photo_key'];
+    if (photoKey is! String || !PostPhotoClient.enabled) return null;
+    return PostPhoto(
+      key: ValueKey(photoKey), id: 'bulletin:$kind:${row['id']}:$photoKey',
+      readToken: () => db.auth.currentSession?.accessToken,
+      manual: widget.manualPhotos,
+    );
   }
 
   Future<void> remove(Map<String, dynamic> row) async {
@@ -249,7 +288,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
             ),
           for (final row in rows)
             if (widget.agenda)
-              _AgendaCard(row: row, actions: widget.isAdmin ? _entryActions(row) : null)
+              _AgendaCard(row: row, photo: _entryPhoto(row), actions: widget.isAdmin ? _entryActions(row) : null)
             else Card(
               margin: const EdgeInsets.only(bottom: 12),
               elevation: 0,
@@ -270,6 +309,7 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 10),
                   SelectableText(row['body'].toString()),
+                  if (_entryPhoto(row) case final Widget photo) photo,
                   if (widget.isAdmin) _entryActions(row),
                 ]),
               ),
@@ -304,10 +344,11 @@ class _FamBulletinPageState extends State<FamBulletinPage> {
 }
 
 class _AgendaCard extends StatelessWidget {
-  const _AgendaCard({required this.row, this.actions});
+  const _AgendaCard({required this.row, this.actions, this.photo});
 
   final Map<String, dynamic> row;
   final Widget? actions;
+  final Widget? photo;
 
   @override
   Widget build(BuildContext context) {
@@ -364,6 +405,7 @@ class _AgendaCard extends StatelessWidget {
           _AgendaDetail(icon: Icons.location_on_outlined, label: row['location'].toString()),
           const SizedBox(height: 12),
           SelectableText(row['body'].toString(), style: text.bodyMedium?.copyWith(height: 1.45)),
+          if (photo != null) photo!,
           if (actions != null) ...[
             const SizedBox(height: 12),
             const Divider(),
@@ -413,16 +455,25 @@ String _agendaTime(DateTime start, DateTime? end) {
 
 String _agendaDateTime(DateTime time) => '${_agendaDay(time)} · ${_agendaTime(time, null)}';
 
-class _BulletinEditor extends StatefulWidget {
-  const _BulletinEditor({required this.row, required this.agenda});
-  final Map<String, dynamic>? row;
-  final bool agenda;
-
-  @override
-  State<_BulletinEditor> createState() => _BulletinEditorState();
+class FamBulletinEditResult {
+  const FamBulletinEditResult(this.values, this.photo, this.removePhoto);
+  final Map<String, dynamic> values;
+  final PostPhotoDraft? photo;
+  final bool removePhoto;
 }
 
-class _BulletinEditorState extends State<_BulletinEditor> {
+class FamBulletinEditor extends StatefulWidget {
+  const FamBulletinEditor({super.key, required this.row, required this.agenda, required this.kind, this.pickPhoto = PostPhotoDraft.pick});
+  final Map<String, dynamic>? row;
+  final bool agenda;
+  final String kind;
+  final Future<PostPhotoDraft?> Function() pickPhoto;
+
+  @override
+  State<FamBulletinEditor> createState() => _BulletinEditorState();
+}
+
+class _BulletinEditorState extends State<FamBulletinEditor> {
   final form = GlobalKey<FormState>();
   late String title = widget.row?['title'] ?? '';
   late String body = widget.row?['body'] ?? '';
@@ -430,6 +481,60 @@ class _BulletinEditorState extends State<_BulletinEditor> {
   late DateTime? startsAt = parseDate(widget.row?['starts_at']);
   late DateTime? endsAt = parseDate(widget.row?['ends_at']);
   String? dateError;
+  PostPhotoDraft? photo;
+  bool removePhoto = false;
+  bool pickingPhoto = false;
+  String? photoError;
+  bool get existingPhoto => widget.row?['photo_key'] is String;
+
+  Future<void> choosePhoto() async {
+    if (pickingPhoto) return;
+    setState(() { pickingPhoto = true; photoError = null; });
+    try {
+      final selected = await widget.pickPhoto();
+      if (mounted && selected != null) setState(() {
+        photo = selected;
+        removePhoto = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => photoError = 'Gagal memilih gambar. Gunakan JPG, PNG atau WebP (maksimal 2 MB setelah kompresi).');
+    } finally {
+      if (mounted) setState(() => pickingPhoto = false);
+    }
+  }
+
+  Widget _photoControls() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 12),
+      const Text('Gambar (opsional)', style: TextStyle(fontWeight: FontWeight.w700)),
+      if (photo != null)
+        // AlertDialog measures intrinsic dimensions. Bound the dynamic image
+        // preview in the editor, while cards retain the original image ratio.
+        SizedBox(height: 180, width: double.infinity,
+          child: PostPhotoPreview(key: ObjectKey(photo), bytes: photo!.bytes))
+      else if (existingPhoto && !removePhoto)
+        SizedBox(height: 180, width: double.infinity,
+          child: PostPhoto(id: 'bulletin:${widget.kind}:${widget.row!['id']}:${widget.row!['photo_key']}',
+            readToken: () => Supabase.instance.client.auth.currentSession?.accessToken)),
+      Wrap(spacing: 8, children: [
+        OutlinedButton.icon(
+          onPressed: pickingPhoto ? null : choosePhoto,
+          icon: const Icon(Icons.image_outlined),
+          label: Text(pickingPhoto ? 'Menyiapkan gambar…' : (photo != null || (existingPhoto && !removePhoto) ? 'Ganti gambar' : 'Tambah gambar')),
+        ),
+        if (photo != null || (existingPhoto && !removePhoto))
+          TextButton.icon(onPressed: pickingPhoto ? null : () => setState(() {
+            photo = null; removePhoto = existingPhoto; photoError = null;
+          }), icon: const Icon(Icons.delete_outline), label: const Text('Hapus gambar')),
+        if (removePhoto)
+          TextButton(onPressed: pickingPhoto ? null : () => setState(() => removePhoto = false),
+            child: const Text('Batalkan hapus')),
+      ]),
+      if (photoError != null) Text(photoError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ],
+  );
+
   String get entry => widget.agenda ? 'kegiatan' : 'pengumuman';
 
   DateTime? parseDate(String? value) => value == null ? null : DateTime.parse(value).toLocal();
@@ -461,14 +566,14 @@ class _BulletinEditorState extends State<_BulletinEditor> {
       setState(() => dateError = 'Pilih waktu mulai dan, jika diisi, waktu selesai setelahnya.');
       return;
     }
-    Navigator.pop(context, {
+    Navigator.pop(context, FamBulletinEditResult({
       'title': title.trim(), 'body': body.trim(),
       if (widget.agenda) ...{
         'location': location.trim(),
         'starts_at': start!.toUtc().toIso8601String(),
         'ends_at': end?.toUtc().toIso8601String(),
       },
-    });
+    }, photo, removePhoto));
   }
 
   @override
@@ -484,6 +589,7 @@ class _BulletinEditorState extends State<_BulletinEditor> {
         decoration: InputDecoration(labelText: 'Deskripsi $entry'),
         validator: (value) => value!.trim().isEmpty ? 'Isi wajib diisi' : null,
         onChanged: (value) => body = value),
+      if (PostPhotoClient.enabled) _photoControls(),
       if (widget.agenda) ...[
         TextFormField(initialValue: location, maxLength: 200,
           decoration: const InputDecoration(labelText: 'Lokasi atau tautan'),
@@ -499,7 +605,7 @@ class _BulletinEditorState extends State<_BulletinEditor> {
     ]))),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-      FilledButton(onPressed: submit, child: Text(widget.row == null ? 'Terbitkan' : 'Simpan')),
+      FilledButton(onPressed: pickingPhoto ? null : submit, child: Text(widget.row == null ? 'Terbitkan' : 'Simpan')),
     ],
   );
 }

@@ -52,6 +52,10 @@ select fam_private.save_quota_metric('r2_storage_bytes', 1, now(), null, 'provid
 select fam_private.save_quota_metric('r2_class_a', 1, now(), now() + interval '1 month', 'estimate');
 select fam_private.save_quota_metric('r2_class_b', 1, now(), now() + interval '1 month', 'estimate');
 update fam_private.r2_cleanup_settings set mode = 'live';
+insert into public.fam_announcements(id,school_id,title,body) values
+ ('42000000-0000-0000-0000-000000000001','7612b62c-9db4-46a8-8fb2-77be080e25d1','Pengumuman','Teks lama');
+insert into public.alumni_events(id,school_id,title,body,location,starts_at) values
+ ('42000000-0000-0000-0000-000000000003','7612b62c-9db4-46a8-8fb2-77be080e25d1','Agenda','Teks lama','Jepara',now()+interval '1 day');
 insert into fam_private.r2_cleanup_batches(id,action,post_ids) values
   ('40100000-0000-0000-0000-000000000001','delete',array['30100000-0000-0000-0000-000000000005'::uuid]);
 SQL
