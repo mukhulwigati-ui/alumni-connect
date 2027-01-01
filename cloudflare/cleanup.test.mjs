@@ -84,3 +84,27 @@ test('comment cleanup uses a distinct signed claim and never deletes post keys',
   assert.deepEqual(await (await handleMedia(req,env)).json(), {batch,action:'delete',count:1,kind:'comment'});
   assert.deepEqual(calls, [[`comment-photos/${post}/photo`]]);
 });
+
+test('bulletin cleanup uses a distinct signed claim and never deletes post or comment keys', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, 'https://db.example.test/rest/v1/rpc/fam_claim_bulletin_photo_cleanup');
+    assert.deepEqual(JSON.parse(options.body), {
+      batch_id: batch,
+      proof: createHmac('sha256', secret).update(`fam-r2-bulletin-claim-v1\n${batch}`).digest('hex'),
+    });
+    return Response.json(true);
+  });
+  const env = {
+    SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'test-public',
+    MEDIA_CLEANUP_SECRET: secret, MEDIA_CLEANUP_DELETE: 'true',
+    MEDIA_BUCKET: { delete: async keys => calls.push(keys) },
+  };
+  const payload = JSON.stringify({ ids: [post], action: 'delete', batch, kind: 'bulletin' });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', secret).update(`fam-r2-cleanup-v2\n${timestamp}\n${payload}`).digest('hex');
+  const req = new Request(path, { method: 'POST', body: JSON.stringify({payload}),
+    headers: {'X-FAM-Timestamp':timestamp,'X-FAM-Signature':signature} });
+  assert.deepEqual(await (await handleMedia(req,env)).json(), {batch,action:'delete',count:1,kind:'bulletin'});
+  assert.deepEqual(calls, [[`bulletin-photos/${post}/photo`]]);
+});

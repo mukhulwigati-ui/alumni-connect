@@ -38,7 +38,7 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
       res.end(JSON.stringify(actor ? { id: actor } : { error: 'invalid token' }));
       return;
     }
-    if (temporarilyFail && req.method === 'PATCH') {
+    if (temporarilyFail && (req.method === 'PATCH' || req.url === '/rest/v1/rpc/fam_set_bulletin_photo')) {
       res.writeHead(503);
       res.end();
       return;
@@ -173,6 +173,57 @@ test('private photo upload/download through Workers R2 and real posts RLS', asyn
   assert.equal((await commentRequest({ token: owner, method: 'PUT', body: otherPng })).status, 409);
   assert.equal((await commentRequest({ token: outsider })).status, 404);
   assert.equal((await commentRequest({ token: pending })).status, 404);
+
+  // Same authenticated Worker and R2, with admin-only bulletin mutation and
+  // version-specific access. Ordinary approved alumni may only view images.
+  const bulletinId = '42000000-0000-0000-0000-000000000001';
+  const agendaId = '42000000-0000-0000-0000-000000000003';
+  const bulletinRequest = (kind, id, { token, method = 'GET', version, previous = '', body, type = 'image/png' } = {}) =>
+    worker.dispatchFetch(`http://localhost/media/bulletin-photos/${kind}/${id}${version ? '/' + version : ''}${method === 'PUT' ? '?previous=' + previous : ''}`,
+      {method, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body && { 'Content-Type': type }) }, body});
+  const uploadBulletin = (token, previous = '', body = png) =>
+    bulletinRequest('announcement', bulletinId, { token, method: 'PUT', previous, body });
+  assert.equal((await uploadBulletin(member)).status, 403);
+  assert.equal((await uploadBulletin(pending)).status, 404);
+  assert.equal((await uploadBulletin(outsider)).status, 404);
+  assert.equal((await bulletinRequest('announcement', bulletinId,
+    {token: admin, method: 'PUT', body: png, type: 'image/svg+xml'})).status, 415);
+  const official = await uploadBulletin(admin);
+  assert.equal(official.status, 201, await official.clone().text());
+  const firstKey = (await official.json()).photo_key;
+  const getBulletin = (token, version = firstKey) => bulletinRequest('announcement', bulletinId, {token, version});
+  assert.equal((await getBulletin()).status, 401);
+  assert.equal((await getBulletin(pending)).status, 404);
+  assert.equal((await getBulletin(outsider)).status, 404);
+  const firstImage = await getBulletin(member);
+  assert.equal(firstImage.status, 200);
+  assert.equal(firstImage.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(Buffer.from(await firstImage.arrayBuffer()), png);
+  // Interrupted attach leaves the first image available and tracks the
+  // abandoned reservation for eventual cleanup; a new try gets a new key.
+  temporarilyFail = true;
+  assert.equal((await uploadBulletin(admin, firstKey, otherPng)).status, 503);
+  assert.equal((await getBulletin(member)).status, 200);
+  temporarilyFail = false;
+  const replacement = await uploadBulletin(admin, firstKey, otherPng);
+  assert.equal(replacement.status, 201, await replacement.clone().text());
+  const replacementKey = (await replacement.json()).photo_key;
+  assert.notEqual(replacementKey, firstKey);
+  assert.equal((await getBulletin(member)).status, 404);
+  assert.deepEqual(Buffer.from(await (await getBulletin(member, replacementKey)).arrayBuffer()), otherPng);
+  assert.equal((await uploadBulletin(admin, firstKey)).status, 409);
+  const agenda = await bulletinRequest('agenda', agendaId, {token: admin, method: 'PUT', body: png});
+  assert.equal(agenda.status, 201, await agenda.clone().text());
+  const agendaKey = (await agenda.json()).photo_key;
+  assert.equal((await bulletinRequest('agenda', agendaId, {token: member, version: agendaKey})).status, 200);
+  assert.equal((await bulletinRequest('agenda', agendaId, {token: member, version: replacementKey})).status, 404);
+  const clearPhoto = token => fetch(`${postgrest}/rpc/fam_set_bulletin_photo`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({kind: 'announcement', target_id: bulletinId, new_key: null, previous_key: replacementKey, proof: null}),
+  });
+  assert.equal(await (await clearPhoto(member)).json(), false);
+  assert.equal(await (await clearPhoto(admin)).json(), true);
+  assert.equal((await getBulletin(member, replacementKey)).status, 404);
 
   const blocked = await fetch(`${postgrest}/member_preferences`, {
     method: 'POST',

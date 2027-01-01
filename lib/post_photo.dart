@@ -21,7 +21,9 @@ class PostPhotoClient {
 
   static Uri _photoUri(String id) => id.startsWith('comment:')
       ? base!.resolve('/media/comment-photos/${id.substring(8)}')
-      : base!.resolve('/media/photos/$id');
+      : id.startsWith('bulletin:')
+          ? base!.resolve('/media/bulletin-photos/${id.substring(9).replaceAll(':', '/')}')
+          : base!.resolve('/media/photos/$id');
 
   static String? mime(Uint8List bytes) {
     if (bytes.length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) return 'image/jpeg';
@@ -50,12 +52,25 @@ class PostPhotoClient {
     return response.statusCode;
   }
 
+  static Future<int> putBulletin({
+    required String kind, required String id, required String? previousKey,
+    required String token, required PostPhotoDraft photo,
+  }) async {
+    final uri = base!.resolve('/media/bulletin-photos/$kind/$id')
+        .replace(queryParameters: {'previous': previousKey ?? ''});
+    final response = await http.put(uri, headers: {
+      'Authorization': 'Bearer $token', 'Content-Type': photo.contentType,
+    }, body: photo.bytes).timeout(const Duration(seconds: 25));
+    return response.statusCode;
+  }
+
   static const _disk = MethodChannel('fam/photo-cache');
   @visibleForTesting
   static bool diskCacheEnabled = true;
   static Future<Uint8List?> _diskCall(String method, [Map<String, Object>? args]) async {
     if (!diskCacheEnabled || kIsWeb || defaultTargetPlatform != TargetPlatform.android ||
-        (args?['id'] as String?)?.startsWith('comment:') == true) return null;
+        (args?['id'] as String?)?.startsWith('comment:') == true ||
+        (args?['id'] as String?)?.startsWith('bulletin:') == true) return null;
     try { return await _disk.invokeMethod<Uint8List>(method, args); }
     on MissingPluginException { return null; }
     on PlatformException { return null; }

@@ -1,6 +1,7 @@
 const maxBytes = 2 * 1024 * 1024;
 const photoPath = /^\/media\/photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const commentPhotoPath = /^\/media\/comment-photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const bulletinPhotoPath = /^\/media\/bulletin-photos\/(announcement|agenda)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/;
 const contentTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function error(status, code) {
@@ -204,6 +205,81 @@ async function servePhoto(request, env, db, postId, comment = false) {
 }
 
 
+async function serveBulletinPhoto(request, env, db, kind, id, version) {
+  const upload = request.method === 'PUT';
+  if (upload ? version !== undefined : !version) return error(404, 'photo_unavailable');
+  const authorization = request.headers.get('Authorization');
+  if (!authorization || !/^Bearer \S+$/i.test(authorization)) return error(401, 'sign_in_required');
+  const quotaMode = mediaQuotaMode(env);
+  if (quotaMode === 'maintenance' || (upload && quotaMode === 'limited')) return error(503, 'media_quota_limited');
+  if (upload && env.MEDIA_UPLOADS !== 'true') return error(503, 'uploads_disabled');
+  if (!quotaConfigured(env)) return error(503, 'media_quota_unavailable');
+  const headers = { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization };
+  const userResponse = await fetch(new URL('/auth/v1/user', db), { headers });
+  if (userResponse.status === 401 || userResponse.status === 403) return error(401, 'sign_in_required');
+  if (!userResponse.ok) return error(503, 'auth_unavailable');
+  const user = await userResponse.json();
+  const table = kind === 'announcement' ? 'fam_announcements' : 'alumni_events';
+  const lookup = new URL('/rest/v1/' + table, db);
+  lookup.search = new URLSearchParams({ select: 'id,school_id,photo_key', id: `eq.${id}`, limit: '1' });
+  // Caller JWT: existing school-membership RLS still controls every read.
+  const response = await fetch(lookup, { headers });
+  if (!response.ok) return error(503, 'bulletin_lookup_unavailable');
+  const [entry] = await response.json();
+  if (!entry) return error(404, 'photo_unavailable');
+  if (!upload) {
+    if (entry.photo_key !== version) return error(404, 'photo_unavailable');
+    if (!await reservePhotoQuota(env, db, headers, user.id, 0)) return error(503, 'media_quota_limited');
+    const photo = await env.MEDIA_BUCKET.get(`bulletin-photos/${version}/photo`);
+    if (!photo || !contentTypes.has(photo.httpMetadata?.contentType)) return error(404, 'photo_unavailable');
+    return new Response(photo.body, { headers: {
+      'Content-Type': photo.httpMetadata.contentType, 'Content-Length': String(photo.size),
+      'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    } });
+  }
+  const rpc = async (name, body) => fetch(new URL('/rest/v1/rpc/' + name, db), {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const admin = await rpc('fam_is_admin', { sid: entry.school_id });
+  if (!admin.ok) return error(503, 'admin_lookup_unavailable');
+  if (await admin.json() !== true) return error(403, 'not_bulletin_admin');
+  const previous = new URL(request.url).searchParams.get('previous');
+  if (previous === null || (previous !== '' && !cleanupId.test(previous))) return error(400, 'invalid_previous_photo');
+  const previousKey = previous || null;
+  if (entry.photo_key !== previousKey) return error(409, 'photo_changed');
+  const type = request.headers.get('Content-Type')?.toLowerCase();
+  if (!contentTypes.has(type)) return error(415, 'unsupported_photo_type');
+  if (Number(request.headers.get('Content-Length')) > maxBytes) return error(413, 'photo_too_large');
+  const bytes = await readPhoto(request);
+  if (bytes === null) return error(413, 'photo_too_large');
+  if (!validPhoto(bytes, type)) return error(415, 'invalid_photo');
+  if (!await reservePhotoQuota(env, db, headers, user.id, bytes.byteLength)) return error(503, 'media_quota_limited');
+  const reserved = await rpc('fam_reserve_bulletin_photo', { kind, target_id: id, previous_key: previousKey });
+  if (!reserved.ok) return error(503, 'photo_reservation_unavailable');
+  const key = await reserved.json();
+  if (typeof key !== 'string' || !cleanupId.test(key)) return error(409, 'photo_reservation_denied');
+  // The reserved unique key is tracked even if a PUT or attach is interrupted.
+  // No overwrite of an older visible photo and no public R2 route.
+  const stored = await env.MEDIA_BUCKET.put(`bulletin-photos/${key}/photo`, bytes, {
+    onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: type },
+  });
+  if (!stored) return error(409, 'photo_key_exists');
+  const encoder = new TextEncoder();
+  const signingKey = await crypto.subtle.importKey('raw', encoder.encode(env.MEDIA_QUOTA_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const proof = await crypto.subtle.sign('HMAC', signingKey,
+    encoder.encode(['fam-r2-bulletin-attach-v1', user.id, kind, id, key, previousKey ?? ''].join('\n')));
+  const signature = Array.from(new Uint8Array(proof), b => b.toString(16).padStart(2, '0')).join('');
+  const attached = await rpc('fam_set_bulletin_photo', {
+    kind, target_id: id, new_key: key, previous_key: previousKey, proof: signature,
+  });
+  if (!attached.ok) return error(503, 'photo_attachment_pending');
+  if (await attached.json() !== true) return error(409, 'photo_changed');
+  return Response.json({ attached: true, photo_key: key }, { status: 201 });
+}
+
+
 const cleanupPath = '/media/internal/cleanup';
 const cleanupId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -256,22 +332,22 @@ async function cleanupPhotos(request, env) {
   let batch, action, ids, kind;
   try { ({ batch, action, ids, kind = 'post' } = JSON.parse(payload)); } catch { return error(400, 'invalid_cleanup'); }
   if (typeof batch !== 'string' || !cleanupId.test(batch) || !['preview', 'delete'].includes(action) ||
-      !['post','comment'].includes(kind) || (kind === 'comment' && action !== 'delete') ||
+      !['post','comment','bulletin'].includes(kind) || (kind !== 'post' && action !== 'delete') ||
       !Array.isArray(ids) || ids.length < 1 || ids.length > 100 || new Set(ids).size !== ids.length ||
       ids.some(id => typeof id !== 'string' || !cleanupId.test(id))) return error(400, 'invalid_cleanup');
   if (action === 'delete' && env.MEDIA_CLEANUP_DELETE !== 'true') return error(503, 'cleanup_dry_run');
 
-  const signedClaim = await crypto.subtle.sign('HMAC', key, encoder.encode(kind === 'comment' ? `fam-r2-comment-claim-v1\n${batch}` : `fam-r2-claim-v2\n${batch}`));
+  const signedClaim = await crypto.subtle.sign('HMAC', key, encoder.encode(kind === 'bulletin' ? `fam-r2-bulletin-claim-v1\n${batch}` : kind === 'comment' ? `fam-r2-comment-claim-v1\n${batch}` : `fam-r2-claim-v2\n${batch}`));
   const proof = Array.from(new Uint8Array(signedClaim), byte => byte.toString(16).padStart(2, '0')).join('');
-  const claim = await fetch(new URL(kind === 'comment' ? '/rest/v1/rpc/fam_claim_comment_photo_cleanup' : '/rest/v1/rpc/fam_claim_r2_cleanup', db), {
+  const claim = await fetch(new URL(kind === 'bulletin' ? '/rest/v1/rpc/fam_claim_bulletin_photo_cleanup' : kind === 'comment' ? '/rest/v1/rpc/fam_claim_comment_photo_cleanup' : '/rest/v1/rpc/fam_claim_r2_cleanup', db), {
     method: 'POST',
     headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ batch_id: batch, proof }),
   });
   if (!claim.ok) return error(503, 'cleanup_claim_unavailable');
   if (await claim.json() !== true) return error(409, 'cleanup_claim_denied');
-  if (action === 'delete') await env.MEDIA_BUCKET.delete(ids.map(id => kind === 'comment' ? `comment-photos/${id}/photo` : `posts/${id}/photo`));
-  return Response.json({ batch, action, count: ids.length, ...(kind === 'comment' && { kind }) });
+  if (action === 'delete') await env.MEDIA_BUCKET.delete(ids.map(id => kind === 'bulletin' ? `bulletin-photos/${id}/photo` : kind === 'comment' ? `comment-photos/${id}/photo` : `posts/${id}/photo`));
+  return Response.json({ batch, action, count: ids.length, ...(kind !== 'post' && { kind }) });
 }
 
 export async function handleMedia(request, env) {
@@ -280,7 +356,7 @@ export async function handleMedia(request, env) {
     try { const response = await cleanupPhotos(request, env); response.headers.set('Cache-Control','no-store'); return response; }
     catch { return error(503,'cleanup_failed'); }
   }
-  if (path !== '/media/health' && !path.startsWith('/media/photos/') && !path.startsWith('/media/comment-photos/')) return null;
+  if (path !== '/media/health' && !path.startsWith('/media/photos/') && !path.startsWith('/media/comment-photos/') && !path.startsWith('/media/bulletin-photos/')) return null;
   const origin = request.headers.get('Origin');
   const origins = new Set(['https://famedia.web.id', ...(env.MEDIA_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean)]);
   if (origin && !origins.has(origin)) return error(403, 'origin_denied');
@@ -296,11 +372,13 @@ export async function handleMedia(request, env) {
       headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
       response = new Response(null, { status: 204 });
     } else {
+      const bulletinMatch = bulletinPhotoPath.exec(path);
       const commentMatch = commentPhotoPath.exec(path);
       const match = commentMatch ?? photoPath.exec(path);
-      if (!match) response = error(404, 'photo_unavailable');
+      if (!match && !bulletinMatch) response = error(404, 'photo_unavailable');
       else if (!['GET', 'PUT'].includes(request.method)) response = error(405, 'method_not_allowed');
       else if (!db) response = error(503, 'media_unavailable');
+      else if (bulletinMatch) response = await serveBulletinPhoto(request, env, db, ...bulletinMatch.slice(1));
       else response = await servePhoto(request, env, db, match[1], commentMatch !== null);
     }
   } catch {

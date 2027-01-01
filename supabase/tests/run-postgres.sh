@@ -32,3 +32,4 @@ docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/socia
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/private_inbox.sql
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/private_inbox_deletion.sql
 docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/comment_photos.sql
+docker exec "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres -f /tmp/bulletin_photos.sql

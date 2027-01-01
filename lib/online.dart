@@ -671,7 +671,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     if (sid == null) return;
     await openCommunityPage(
       agenda ? 'Agenda alumni' : 'Pengumuman',
-      (_) => FamBulletinPage(sid: sid, isAdmin: isAdmin, agenda: agenda, ensureTerms: ensureTerms),
+      (_) => FamBulletinPage(sid: sid, isAdmin: isAdmin, agenda: agenda, ensureTerms: ensureTerms, manualPhotos: manualPostPhotos),
     );
   }
 
