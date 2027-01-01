@@ -9,6 +9,7 @@ import 'fam_konsul.dart';
 import 'fam_inbox.dart';
 import 'fam_emoji.dart';
 import 'fam_youtube.dart';
+import 'fam_link_preview.dart';
 import 'fam_smart_timeline.dart';
 import 'fam_share.dart';
 import 'alumni_profile.dart';
@@ -3176,6 +3177,10 @@ class _OnlineHomeState extends State<OnlineHome> {
           mentionText(youtubeCaption(original['body'].toString())),
         if (youtubeVideoId(original['body'].toString()) case final String videoId)
           FamYoutubeAttachment(key: ValueKey('youtube-original-$videoId'), videoId: videoId, manual: dataSaver),
+        if (original['is_public'] == true && original['photo_attached'] != true &&
+            youtubeVideoId(original['body'].toString()) == null)
+          if (famPreviewLink(original['body'].toString()) case final Uri target)
+            FamLinkPreview(postId: original['id'].toString(), target: target, isPublic: true, manual: effectiveDataSaver),
         if (PostPhotoClient.enabled && original['photo_attached'] == true)
           PostPhoto(id: original['id'] as String, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
       ],
@@ -3375,6 +3380,10 @@ class _OnlineHomeState extends State<OnlineHome> {
         if (p['is_repost'] != true)
           if (youtubeVideoId(p['body'].toString()) case final String videoId)
             FamYoutubeAttachment(key: ValueKey('youtube-$id-$videoId'), videoId: videoId, manual: dataSaver),
+        if (p['is_public'] == true && p['is_repost'] != true && p['photo_attached'] != true &&
+            youtubeVideoId(p['body'].toString()) == null)
+          if (famPreviewLink(p['body'].toString()) case final Uri target)
+            FamLinkPreview(postId: id, target: target, isPublic: true, manual: effectiveDataSaver),
         if (PostPhotoClient.enabled && p['photo_attached'] == true)
           PostPhoto(key: ValueKey(id), id: id, manual: manualPostPhotos, readToken: () => db.auth.currentSession?.accessToken),
         if (p['body'].toString().startsWith(promotionPrefix)) ...[

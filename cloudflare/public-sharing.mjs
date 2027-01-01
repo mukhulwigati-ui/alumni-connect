@@ -1,4 +1,4 @@
-import { mediaQuotaMode } from './media.mjs';
+import { mediaQuotaMode, validPhoto } from './media.mjs';
 
 const appSite = 'https://famedia.web.id';
 const site = 'https://fam-media-api.mukhulwigati.workers.dev';
@@ -10,6 +10,7 @@ const logoAlt = 'Logo FAM FAALUJA';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const postPath = new RegExp(`^/post/(?:[a-z0-9-]{1,90}/)?(${uuid})/?$`, 'i');
 const statusPath = /^\/([a-z0-9_]{3,30})\/status\/([0-9]{1,19})\/?$/;
+const linkPreviewPath = new RegExp('^/link-preview/(' + uuid + ')$');
 const imagePath = new RegExp(`^/share-media/(${uuid})$`, 'i');
 const thumbnail = id => appSite + '/thumbnail/' + id + '.jpg';
 const thumbPath = new RegExp('^/thumbnail/(' + uuid + ')\\.jpg$');
@@ -222,6 +223,185 @@ async function videoTitle(key) {
   return title;
 }
 
+// General web cards are generated only from an already-public post. No URL
+// parameter, member token, draft, private post, cookie or referrer reaches an
+// external publisher. The deployed Workers runtime also blocks private IPs.
+const previewHtmlLimit = 256 * 1024;
+const previewImageLimit = 384 * 1024;
+const previewCacheSeconds = 21600;
+const previewBlocked = new Set(['famedia.web.id','fam-media-api.mukhulwigati.workers.dev',
+  'youtu.be','youtube.com','www.youtube.com','m.youtube.com','music.youtube.com']);
+function previewUrl(raw, base) {
+  if (typeof raw !== 'string' || raw.length > 2048 || /[\s\\]/.test(raw)) return null;
+  let url;
+  try { url = new URL(raw, base); } catch { return null; }
+  const host = url.hostname;
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
+      host.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) ||
+      /.(?:local|localhost|internal|invalid|test|example|onion)$/.test(host) ||
+      previewBlocked.has(host) || host.endsWith('.famedia.web.id') ||
+      /(?:^|\.)(?:supabase\.co|workers\.dev|pages\.dev)$/.test(host)) return null;
+  // Never auto-fetch obvious sign-in, checkout, recovery or tokenized paths.
+  let path;
+  try { path = decodeURIComponent(url.pathname); } catch { return null; }
+  if (/(?:^|\/)(?:auth|login|signin|sign-in|oauth|callback|reset|recover|password|verify|activate|invite|checkout|payment|token|admin)(?:\/|$)/i.test(path)
+      || /[\x00-\x20\\?#]/.test(path) || /[A-Za-z0-9_-]{64,}/.test(path)) return null;
+  return url;
+}
+export function publicLinkInBody(body) {
+  for (const match of String(body).matchAll(/https:\/\/[^\s<>"']+/gi)) {
+    const url = previewUrl(match[0].replace(/[.,;!?)\]]+$/, ''));
+    if (url) return url;
+  }
+  return null;
+}
+const samePublisher = (a,b) => a.hostname.replace(/^www\./,'') === b.hostname.replace(/^www\./,'');
+async function previewFetch(url, signal, image = false) {
+  let target = url;
+  for (let redirects = 0; redirects <= 2; redirects++) {
+    const response = await fetch(target, { method:'GET', redirect:'manual', signal,
+      headers:{Accept:image ? 'image/jpeg,image/png,image/webp' : 'text/html,application/xhtml+xml',
+        'User-Agent':'FAMEDIA-LinkPreview/1.0'} });
+    if ([301,302,303,307,308].includes(response.status)) {
+      const next = previewUrl(response.headers.get('location'), target);
+      await response.body?.cancel().catch(() => {});
+      if (!next || !samePublisher(url,next)) return null;
+      target = next;
+      continue;
+    }
+    if (!response.ok) { await response.body?.cancel().catch(() => {}); return null; }
+    return {response, target};
+  }
+  return null;
+}
+async function previewRead(response, limit, partial = false) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks = []; let size = 0;
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (size + value.length > limit) {
+        if (!partial) { await reader.cancel(); return null; }
+        chunks.push(value.subarray(0, limit-size)); size = limit;
+        await reader.cancel(); break;
+      }
+      chunks.push(value); size += value.length;
+      if (partial && size === limit) { await reader.cancel(); break; }
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size); let pos = 0;
+  for (const chunk of chunks) { bytes.set(chunk,pos); pos += chunk.length; }
+  return bytes;
+}
+function unescapePreview(value) {
+  return String(value).replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|quot|apos|lt|gt|nbsp);/gi, (all, entity) => {
+    if (entity.startsWith('#')) {
+      const number = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2),16) : Number(entity.slice(1));
+      return number > 0 && number <= 0x10ffff && !(number >= 0xd800 && number <= 0xdfff) ? String.fromCodePoint(number) : '';
+    }
+    return ({amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' '})[entity.toLowerCase()] ?? all;
+  });
+}
+function previewText(value,max) {
+  return short(unescapePreview(value).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ')
+      .replace(/\s+/g,' ').trim(),max);
+}
+function metaForPreview(html) {
+  // Extract metadata only from the bounded head; never execute HTML or accept
+  // attributes as markup. Quoted values may appear in either attribute order.
+  let head = html.split(/<\/head\s*>|<body\b/i, 1)[0];
+  head = head.replace(/<!--[\s\S]*?-->/g,'').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+  const meta = new Map();
+  for (const tag of head.matchAll(/<meta\b[^<>]{0,4096}>/gi)) {
+    const attrs = {};
+    for (const attr of tag[0].matchAll(/([a-zA-Z_:][a-zA-Z0-9_:-]*)\s*=\s*(?:"([^"]{0,2048})"|'([^']{0,2048})'|([^\s"'<>]{1,2048}))/g)) {
+      attrs[attr[1].toLowerCase()] ??= attr[2] ?? attr[3] ?? attr[4];
+    }
+    const key = (attrs.property || attrs.name || '').toLowerCase();
+    if (key && attrs.content && !meta.has(key)) meta.set(key,attrs.content);
+  }
+  return {
+    title:previewText(meta.get('og:title') || meta.get('twitter:title') ||
+      /<title\b[^>]*>([^<]{0,512})<\/title\s*>/i.exec(head)?.[1] || '',160),
+    image:unescapePreview(meta.get('og:image:secure_url') || meta.get('og:image') || meta.get('twitter:image') || ''),
+  };
+}
+// Best-effort bounded cold-fetch quotas per isolate supplement the existing
+// public IP limiter. Never write the thumbnail to Supabase/R2.
+let previewMinute = -1, previewMisses = 0;
+const previewHostMisses = new Map();
+function previewColdAllowed(host) {
+  const minute = Math.floor(Date.now()/60000);
+  if (minute !== previewMinute) { previewMinute = minute; previewMisses = 0; previewHostMisses.clear(); }
+  const count = previewHostMisses.get(host) || 0;
+  if (previewMisses >= 30 || count >= 4) return false;
+  previewMisses++;
+  previewHostMisses.set(host,count+1);
+  return true;
+}
+async function externalPreview(url) {
+  const cache = globalThis.caches?.default;
+  const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url.href));
+  const key = new Request(appSite + '/.internal/link-preview-v1/' +
+    Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2,'0')).join(''));
+  try {
+    const hit = await cache?.match(key);
+    if (hit) return await hit.json();
+  } catch { /* Cache unavailability must not break the clickable link. */ }
+  if (!previewColdAllowed(url.hostname)) return null;
+  let card = null;
+  try {
+    const signal = AbortSignal.timeout(4500);
+    const page = await previewFetch(url,signal);
+    if (page && /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(page.response.headers.get('content-type') || '')) {
+      const bytes = await previewRead(page.response,previewHtmlLimit,true);
+      const metadata = metaForPreview(new TextDecoder().decode(bytes));
+      if (metadata.title) {
+        card = {url:url.href,host:url.hostname,title:metadata.title};
+        const image = previewUrl(metadata.image,page.target);
+        if (metadata.image && image) {
+          try {
+            const photo = await previewFetch(image,signal,true);
+            const mime = photo?.response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+            if (photo && safeTypes.has(mime)) {
+              const bytes = await previewRead(photo.response,previewImageLimit);
+              if (bytes && validPhoto(bytes,mime)) {
+                let binary = '';
+                for (let offset=0; offset<bytes.length; offset+=16384) {
+                  binary += String.fromCharCode(...bytes.subarray(offset,offset+16384));
+                }
+                card.image = btoa(binary);
+              }
+            } else await photo?.response.body?.cancel().catch(()=>{});
+          } catch { /* Keep title-only card. */ }
+        }
+      }
+    } else if (page) await page.response.body?.cancel().catch(()=>{});
+  } catch { /* A failed site never breaks the feed. */ }
+  try { await cache?.put(key,Response.json(card,{headers:{'Cache-Control':'public,max-age='+(card?.image?previewCacheSeconds:600)}})); }
+  catch { /* Cache is best effort. */ }
+  return card;
+}
+async function serveLinkPreview(request,env,id) {
+  const headers = {'Access-Control-Allow-Origin':appSite};
+  if (request.method !== 'GET' || env.FAM_PUBLIC_SHARING !== 'true' ||
+      mediaQuotaMode(env) !== 'normal') return reply(request,404,null,'text/plain',privateRobots,headers);
+  try {
+    // Force fresh public visibility check on every request, even a cache hit.
+    const rows = await rpc(env,'fam_public_post',{post_id:id},AbortSignal.timeout(2500));
+    const post = Array.isArray(rows) ? rows[0] : null;
+    if (!post || post.id !== id || typeof post.body !== 'string' || post.photo_attached || youtubeVideo(post.body))
+      return reply(request,404,null,'text/plain',privateRobots,headers);
+    const target = publicLinkInBody(post.body);
+    if (!target) return reply(request,404,null,'text/plain',privateRobots,headers);
+    const card = await externalPreview(target);
+    return card ? reply(request,200,JSON.stringify(card),'application/json; charset=utf-8',privateRobots,headers)
+      : reply(request,404,null,'text/plain',privateRobots,headers);
+  } catch { return reply(request,503,null,'text/plain',privateRobots,headers); }
+}
+
 function publicActions(post, canonical) {
   const labels = [['likes','Suka'], ['replies','Balasan'], ['reposts','Repost/kutipan'], ['views','Tayangan']];
   const counts = labels.map(([key, label]) => {
@@ -325,7 +505,7 @@ export async function handlePublicSharing(request, env) {
   const readerId = reader && new RegExp('^' + uuid + '$', 'i').test(url.searchParams.get('post') || '')
     ? url.searchParams.get('post').toLowerCase() : null;
   const publicRoute = reader || statusPath.test(url.pathname) || postPath.test(url.pathname) ||
-    imagePath.test(url.pathname) || thumbPath.test(url.pathname) ||
+    imagePath.test(url.pathname) || thumbPath.test(url.pathname) || linkPreviewPath.test(url.pathname) ||
     /^\/(?:foto\/[1-9][0-9]{0,18}\/?|youtube-title\/[a-zA-Z0-9_-]{11}|sitemap\.xml)$/.test(url.pathname) ||
     (url.pathname === '/' && url.searchParams.has('status') &&
       /WhatsApp|facebookexternalhit|Facebot|meta-externalagent|TelegramBot|Twitterbot/i.test(request.headers.get('user-agent') || ''));
@@ -338,6 +518,8 @@ export async function handlePublicSharing(request, env) {
       return reply(request, 503, null, 'text/plain; charset=utf-8');
     }
   }
+  const linkPreview = linkPreviewPath.exec(url.pathname);
+  if (url.origin === site && linkPreview) return serveLinkPreview(request,env,linkPreview[1]);
   const titleRequest = /^\/youtube-title\/([a-zA-Z0-9_-]{11})$/.exec(url.pathname);
   if (url.origin === appSite && titleRequest) {
     if (request.method !== 'GET' || env.FAM_PUBLIC_SHARING !== 'true' || mediaQuotaMode(env) === 'maintenance')

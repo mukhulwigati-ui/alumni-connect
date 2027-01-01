@@ -417,3 +417,84 @@ test('Android browser-only reader resolves public stories and never reveals priv
   }
 });
 
+
+test('website card reads only a public post, HTTPS metadata, validated raster, no viewer credentials', async t => {
+  let visible = true;
+  let body = 'https://radio-public.example.org';
+  let calls = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+  const env = { FAM_PUBLIC_SHARING:'true',SUPABASE_URL:'https://db.example.org',SUPABASE_PUBLISHABLE_KEY:'synthetic-public-key' };
+  const memory = new Map();
+  const previousCaches = globalThis.caches;
+  Object.defineProperty(globalThis,'caches',{configurable:true,value:{default:{
+    match: async entry => memory.get(entry.url)?.clone(),
+    put: async (entry,value) => memory.set(entry.url,value.clone()),
+  }}});
+  t.after(()=>Object.defineProperty(globalThis,'caches',{configurable:true,value:previousCaches}));
+  t.mock.method(globalThis,'fetch',async (target,options) => {
+    const url = new URL(target);
+    calls.push(url.href);
+    assert.equal(options.redirect,'manual');
+    if (url.hostname === 'db.example.org') {
+      assert.deepEqual(JSON.parse(options.body),{post_id:id});
+      return Response.json(visible?[{id,body,photo_attached:false}]:[]);
+    }
+    assert.equal(options.headers.Authorization,undefined);
+    assert.equal(options.headers.Cookie,undefined);
+    assert.equal(options.headers.Referer,undefined);
+    assert.equal(options.headers.apikey,undefined);
+    if (url.href === 'https://radio-public.example.org/') return new Response(null,{status:301,
+      headers:{Location:'https://www.radio-public.example.org/'}});
+    if (url.href === 'https://www.radio-public.example.org/') {
+      return new Response('<html><head><meta content="Radio &amp; kajian" property="og:title"><meta property="og:image" content="/kartu/home"></head></html>',
+        {headers:{'Content-Type':'text/html; charset=utf-8'}});
+    }
+    assert.equal(url.href,'https://www.radio-public.example.org/kartu/home');
+    return new Response(png,{headers:{'Content-Type':'image/png'}});
+  });
+  const get = () => worker.fetch(new Request(site+'/link-preview/'+id,{headers:{Authorization:'Bearer never-forward',Cookie:'private=ignored'}}),env);
+  const response = await get();
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.equal(response.headers.get('access-control-allow-origin'),appSite);
+  const cold = await response.text();
+  const card = JSON.parse(cold);
+  assert.deepEqual(card,{url:'https://radio-public.example.org/',host:'radio-public.example.org',title:'Radio & kajian',image:png.toString('base64')});
+  assert.equal(calls.length,4);
+  const warm = await (await get()).text();
+  assert.equal(Buffer.byteLength(warm),Buffer.byteLength(cold),'edge cache saves external calls, not viewer response bytes');
+  assert.equal(calls.length,5,'cached card still checks post is public, no publisher re-fetch');
+  visible = false;
+  assert.equal((await get()).status,404);
+  assert.equal(calls.length,6,'revoked post does not use cached metadata');
+  visible = true;
+  body = 'https://radio-public.example.org/reset?token=secret';
+  assert.equal((await get()).status,404);
+  assert.equal(calls.length,7,'sensitive URL not fetched');
+  body = 'https://127.0.0.1/ https://supabase.co/auth';
+  assert.equal((await get()).status,404);
+  assert.equal(calls.length,8,'IP/backend rejected');
+  const blocked = await worker.fetch(new Request(site+'/link-preview/'+id),{...env,MEDIA_QUOTA_MODE:'limited'});
+  assert.equal(blocked.status,404);
+  assert.equal(calls.length,8,'quota mode skips all requests');
+});
+
+test('website card fails closed on cross-domain redirect, disallows active images and ignores arbitrary URL query', async t => {
+  let body = 'https://redirect.example.org/';
+  let calls = [];
+  const env = {FAM_PUBLIC_SHARING:'true',SUPABASE_URL:'https://db.example.org',SUPABASE_PUBLISHABLE_KEY:'synthetic-public-key'};
+  t.mock.method(globalThis,'fetch',async (target,options) => {
+    const url = new URL(target); calls.push(url.href);
+    if (url.hostname === 'db.example.org') return Response.json([{id,body,photo_attached:false}]);
+    if (url.hostname === 'redirect.example.org') return new Response(null,{status:302,headers:{Location:'https://evil.example.org/'}});
+    if (url.hostname === 'card.example.org') return new Response('<head><meta property="og:title" content="Situs baik"><meta property="og:image" content="https://images.example.org/a.svg"></head>',{headers:{'Content-Type':'text/html'}});
+    if (url.hostname === 'images.example.org') return new Response('<svg/>',{headers:{'Content-Type':'image/svg+xml'}});
+    assert.fail('unapproved outbound host '+url.hostname);
+  });
+  const get = () => worker.fetch(new Request(site+'/link-preview/'+id+'?url=https://evil.example.org'),env);
+  assert.equal((await get()).status,404);
+  assert.ok(!calls.some(x => x.includes('evil.example.org')));
+  body = 'https://card.example.org/';
+  const response=await get(); assert.equal(response.status,200);
+  const card=await response.json(); assert.equal(card.title,'Situs baik'); assert.ok(!card.image);
+});
