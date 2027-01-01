@@ -27,6 +27,10 @@ void main() {
   });
 
   testWidgets('public card loads manually with data saver and renders title + image', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final interval = VisibilityDetectorController.instance.updateInterval;
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     addTearDown(()=>VisibilityDetectorController.instance.updateInterval=interval);
@@ -57,6 +61,10 @@ void main() {
   });
 
   testWidgets('visible public link auto-loads and missing metadata leaves no broken card', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final interval = VisibilityDetectorController.instance.updateInterval;
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     addTearDown(()=>VisibilityDetectorController.instance.updateInterval=interval);
@@ -73,6 +81,10 @@ void main() {
   });
 
   testWidgets('changing public URL refreshes card and changing to private clears it', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final interval = VisibilityDetectorController.instance.updateInterval;
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     addTearDown(()=>VisibilityDetectorController.instance.updateInterval=interval);

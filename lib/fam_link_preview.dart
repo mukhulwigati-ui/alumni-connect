@@ -119,7 +119,7 @@ class _FamLinkPreviewState extends State<FamLinkPreview> {
     final future = loader != null
       ? Future<FamLinkCard?>.sync(()=>loader(widget.postId,widget.target)).catchError((Object _)=>null)
       : _cache.putIfAbsent(key,()=>_CardCache(_fetch())).future;
-    setState(()=>_future = future);
+    setState(() { _future = future; });
   }
   Future<void> _open() async {
     try {
@@ -136,7 +136,7 @@ class _FamLinkPreviewState extends State<FamLinkPreview> {
     },child: _future == null
       ? Padding(padding:const EdgeInsets.only(top:6),child:widget.manual
           ? TextButton.icon(onPressed:_start,icon:const Icon(Icons.link),label:const Text('Tampilkan pratinjau tautan'))
-          : const SizedBox(height:1))
+          : const SizedBox(width:double.infinity,height:1))
       : FutureBuilder<FamLinkCard?>(key:ValueKey('${widget.postId}|${widget.target}'),future:_future,builder:(context,snapshot) {
         final card = snapshot.data;
         if (card == null) return const SizedBox.shrink();
