@@ -27,7 +27,7 @@ function jpegSize(bytes, view) {
   return false;
 }
 
-function validPhoto(bytes, type) {
+export function validPhoto(bytes, type) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const match = (offset, signature) => signature.every((value, index) => bytes[offset + index] === value);
   switch (type) {
