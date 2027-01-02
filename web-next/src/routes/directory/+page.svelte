@@ -1,9 +1,11 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
  let {data}=$props();
  function pageUrl(page:number){return '?'+new URLSearchParams({q:data.q,filter:data.filter,page:String(page)});}
 </script>
 <svelte:head><title>Direktori Alumni | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion"><h1>Teman Alumni</h1><p class="muted">Cari teman satu pondok, angkatan, kota atau profesi.</p>
  <form class="directory-search" method="GET"><label for="filter">Cari berdasarkan</label><select name="filter" id="filter" value={data.filter}><option value="all">Nama, kota, profesi, username</option><option value="cohort">Angkatan</option><option value="graduation">Tahun kelulusan</option></select>

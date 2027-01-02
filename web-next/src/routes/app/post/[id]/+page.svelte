@@ -1,4 +1,6 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
+ import ImpressionTracker from '#lib/ImpressionTracker.svelte';
  import LinkedText from '#lib/LinkedText.svelte';
  import LinkCard from '#lib/LinkCard.svelte';
  import MentionEditor from '#lib/MentionEditor.svelte';
@@ -11,6 +13,7 @@
  import PromotionCard from '#lib/PromotionCard.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form}=$props();
+ let postCounts=$state<Record<string,number>>({}),commentCounts=$state<Record<string,number>>({});
  let photoErrors=$state<Record<string,string>>({});
  type Comment=(typeof data.comments)[number];
  let tree=$derived.by(()=>{
@@ -25,9 +28,12 @@
  });
 </script>
 <svelte:head><title>Diskusi | FAMEDIA uji</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Kembali ke Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion"><p class="eyebrow">POSTINGAN</p><h1>Diskusi alumni</h1>
- <article class="post"><div class="post-head"><span class="avatar">{data.post.author.slice(0,1)}</span><div><a href={'/profile/'+data.post.authorId}><strong>{data.post.author}</strong></a><time datetime={data.post.created_at}>{data.post.created_at.slice(0,10)}</time></div></div>{#if data.post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(data.post.body)} id={data.post.id} body={data.post.body} photo={data.post.photo_attached} manual={data.mediaMode>=4}/>{:else if data.post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={data.post.body}/><LinkCard id={data.post.id} body={data.post.body} isPublic={data.post.is_public} photo={data.post.photo_attached} repost={data.post.is_repost} disabled={data.quotaMode>=3||data.mediaMode!==0}/>{/if}{#if data.post.reference}<OriginalCard original={data.post.original} manual={data.mediaMode>=4}/>{/if}{#if data.post.poll}<div id="poll"><PollCard poll={data.post.poll} id={data.post.id} action="?/vote" disabled={data.quotaMode>=3}/>{#if form&&'voteError' in form&&form.voteError}<p class="notice" role="alert">{form.voteError}</p>{/if}</div>{/if}{#if data.post.photo_attached&&!data.post.body.startsWith(promotionPrefix)}<PrivatePhoto id={data.post.id} manual={data.mediaMode>=4}/>{/if}{#if data.post.own&&!data.post.is_repost&&!data.post.photo_attached&&data.quotaMode<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="post" id={data.post.id}/></details>{/if}<p class="small muted">{data.post.is_public?'Publik (uji)':'Khusus FAM'}</p></article>
+ <ImpressionTracker kind="post" ids={data.post.own?[]:[data.post.id]} quota={data.quotaMode} onCounts={v=>postCounts=v}/>
+ <ImpressionTracker kind="comment" ids={data.comments.filter(c=>!c.own&&c.body!=='[Komentar dihapus oleh pengelola]').map(c=>c.id)} quota={data.quotaMode} onCounts={v=>commentCounts=v}/>
+ <article class="post" data-impression-post={data.post.id}><div class="post-head"><span class="avatar">{data.post.author.slice(0,1)}</span><div><a href={'/profile/'+data.post.authorId}><strong>{data.post.author}</strong></a><time datetime={data.post.created_at}>{data.post.created_at.slice(0,10)}</time></div></div>{#if data.post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(data.post.body)} id={data.post.id} body={data.post.body} photo={data.post.photo_attached} manual={data.mediaMode>=4}/>{:else if data.post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={data.post.body}/><LinkCard id={data.post.id} body={data.post.body} isPublic={data.post.is_public} photo={data.post.photo_attached} repost={data.post.is_repost} disabled={data.quotaMode>=3||data.mediaMode!==0}/>{/if}{#if data.post.reference}<OriginalCard original={data.post.original} manual={data.mediaMode>=4}/>{/if}{#if data.post.poll}<div id="poll"><PollCard poll={data.post.poll} id={data.post.id} action="?/vote" disabled={data.quotaMode>=3}/>{#if form&&'voteError' in form&&form.voteError}<p class="notice" role="alert">{form.voteError}</p>{/if}</div>{/if}{#if data.post.photo_attached&&!data.post.body.startsWith(promotionPrefix)}<PrivatePhoto id={data.post.id} manual={data.mediaMode>=4}/>{/if}{#if data.post.own&&!data.post.is_repost&&!data.post.photo_attached&&data.quotaMode<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="post" id={data.post.id}/></details>{/if}<p class="small muted">{data.post.is_public?'Publik (uji)':'Khusus FAM'} · {postCounts[data.post.id]??data.post.views} tayangan</p></article>
  {#if data.interactions}
  <div class="reactions" aria-label="Interaksi postingan">
   <form method="POST" action="?/reaction"><input type="hidden" name="kind" value="like"/><input type="hidden" name="desired" value={data.interactions.liked?'no':'yes'}/><button class="secondary compact" type="submit" aria-pressed={data.interactions.liked} disabled={data.quotaMode>=3&&!data.interactions.liked}>{data.interactions.liked?'♥ Disukai':'♡ Suka'} · {data.interactions.likes}</button></form>
@@ -76,9 +82,10 @@
  {#snippet commentNode(c:Comment,depth:number)}
  <article class={["comment",depth>0&&"thread-reply"]} id={'comment-'+c.id}>
   {#if depth===0&&c.parent_id&&!tree.ids.has(c.parent_id)}<p class="small muted">Balasan ke komentar yang tidak termuat di halaman ini.</p>{/if}
-  <div class="post-head"><span class="avatar small-avatar">{c.author.slice(0,1)}</span><div><strong>{c.author}</strong><time datetime={c.created_at}>{c.created_at.slice(0,10)}</time></div></div>
+  <div data-impression-comment={c.id}><div class="post-head"><span class="avatar small-avatar">{c.author.slice(0,1)}</span><div><strong>{c.author}</strong><time datetime={c.created_at}>{c.created_at.slice(0,10)}</time></div></div>
   {#if c.body!=="📷 Foto belum tersedia"||!c.photo_attached}<LinkedText body={c.body}/>{/if}
   {#if c.photo_attached&&c.body!=="[Komentar dihapus oleh pengelola]"}<PrivatePhoto kind="comment" id={c.id} manual={data.mediaMode>=4}/>{:else if c.own&&c.body!=="[Komentar dihapus oleh pengelola]"&&data.quotaMode<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="comment" id={c.id}/></details>{/if}
+  <span class="small muted">{commentCounts[c.id]??c.views} tayangan</span></div>
   {#if data.quotaMode<3&&c.body!=='[Komentar dihapus oleh pengelola]'}<details open={form?.draft?.parentId===c.id}><summary>Balas</summary>{@render replyForm(c.id,data.replyOperations[c.id])}</details>{/if}
   {#each tree.child.get(c.id)||[] as child (child.id)}{@render commentNode(child,depth+1)}{/each}
  </article>

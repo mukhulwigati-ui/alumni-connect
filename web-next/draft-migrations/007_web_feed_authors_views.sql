@@ -8,7 +8,7 @@ language sql stable security invoker set search_path='' as $$
  left join public.fam_feed_management_badges(sid,target_ids) b on b.user_id=m.user_id
  where sid='7612b62c-9db4-46a8-8fb2-77be080e25d1'::uuid
  and public.is_approved_member(sid) and m.school_id=sid and m.status='approved'
- and cardinality(target_ids) between 1 and 20 and m.user_id=any(target_ids);
+ and cardinality(target_ids) between 1 and 21 and m.user_id=any(target_ids);
 $$;
 revoke all on function public.fam_web_feed_authors(uuid,uuid[]) from public,anon;
 grant execute on function public.fam_web_feed_authors(uuid,uuid[]) to authenticated;
@@ -29,3 +29,21 @@ end;
 $$;
 revoke all on function public.fam_web_record_views(uuid,uuid[]) from public,anon;
 grant execute on function public.fam_web_record_views(uuid,uuid[]) to authenticated;
+
+create function public.fam_web_record_comment_views(sid uuid,ids uuid[])
+returns table(comment_id uuid,view_count bigint)
+language plpgsql security invoker set search_path='' as $$
+begin
+ if sid is distinct from '7612b62c-9db4-46a8-8fb2-77be080e25d1'::uuid
+ or auth.uid() is null or not public.is_approved_member(sid)
+ or coalesce(cardinality(ids),0) not between 1 and 20
+ or coalesce(public.fam_quota_mode(),4) >= 2 then return; end if;
+ return query select v.comment_id,v.view_count from public.fam_record_comment_views(array(
+  select c.id from public.post_comments c join public.posts p on p.id=c.post_id
+  where p.school_id=sid and c.id=any(ids) and c.author_id<>auth.uid()
+  and c.body<>'[Komentar dihapus oleh pengelola]'
+ )) v;
+end;
+$$;
+revoke all on function public.fam_web_record_comment_views(uuid,uuid[]) from public,anon;
+grant execute on function public.fam_web_record_comment_views(uuid,uuid[]) to authenticated;

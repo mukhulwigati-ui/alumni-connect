@@ -1174,3 +1174,71 @@ test('post impressions: POST only, deduplicated daily, no own, blocked, muted, o
  assert.equal(Number((await fixture.stage.asUser(own,'select view_count from public.posts where id=$1',[id]))[0].view_count),old+1);
  fixture.revoke('directory0@example.invalid');assert.equal((await post([id])).status,401);
 });
+
+test('comment impressions use exact native daily count and current parent/author RLS',async()=>{
+ const a=client(),friend=client(),blocked=client(),pending=client(),outside=client();
+ await login(a,'approved@example.invalid');await login(friend,'friend@example.invalid');await login(blocked,'second@example.invalid');await login(pending,'pending@example.invalid');await login(outside,'outside@example.invalid');
+ const postId=memberId(100),cid=op(),f=await comment(friend,postId,{operation:cid,body:'Tayangan komentar sintetis',terms:'yes'});assert.equal(f.status,303);
+ const view=(c,ids,headers={})=>c('/api/comment-views',{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify({ids})});
+ const own=await view(friend,[cid]);assert.deepEqual((await own.json()).rows,[]);
+ const old=Number((await fixture.stage.asUser(memberId(15),'select view_count from public.post_comments where id=$1',[cid]))[0].view_count);
+ for(const c of [blocked,pending,outside])assert.deepEqual((await(await view(c,[cid])).json()).rows,[]);
+ assert.equal((await view(a,[cid],{origin:'https://bad.invalid'})).status,403);
+ assert.equal((await client()('/api/comment-views')).status,405);assert.equal((await view(client(),[cid])).status,401);
+ assert.equal((await view(a,Array(21).fill(cid))).status,400);
+ await fixture.stage.setQuotaMode(2);try{assert.deepEqual((await(await view(a,[cid])).json()).rows,[]);}finally{await fixture.stage.setQuotaMode(0);}
+ for(let i=0;i<2;i++){const r=await view(a,[cid,cid]);assert.equal(r.status,200);assert.deepEqual((await r.json()).rows,[{id:cid,views:old+1}]);}
+ assert.match(await(await a(postPath(postId))).text(),/Tayangan komentar sintetis/);
+ assert.match(await(await a(profilePath(11)+'?discussion='+postId)).text(),/Tayangan komentar sintetis/);
+ assert.equal((await submit(a,profilePath(15)+'?/safety',{kind:'mute',confirm:'yes'})).status,200);
+ try{assert.deepEqual((await(await view(a,[cid])).json()).rows,[]);}finally{assert.equal((await submit(a,'/inbox/preferences?/remove',{target:memberId(15),kind:'mute'})).status,303);}
+ fixture.revoke('approved@example.invalid');assert.equal((await view(a,[cid])).status,401);
+ await assert.rejects(fixture.stage.asAnon('select * from public.fam_web_record_comment_views($1::uuid,$2::uuid[])',['7612b62c-9db4-46a8-8fb2-77be080e25d1',[cid]]));
+});
+
+test('saved timeline preserves own bookmark, reactions and poll vote scoped to member',async()=>{
+ const a=client(),friend=client(),blocked=client();
+ await login(a,'approved@example.invalid');await login(friend,'friend@example.invalid');await login(blocked,'second@example.invalid');
+ const id=op(),fields={operation:id,body:'Polling tersimpan sintetis',audience:'private',terms:'yes',option1:'Jepara',option2:'Banyumas',pollHours:'24'};
+ assert.equal((await submit(a,'/feed?/publish',fields)).status,303);
+ const pid=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[id]))[0].id;
+ for(const c of [a,friend])assert.equal((await submit(c,postPath(pid)+'?/reaction',{kind:'bookmark',desired:'yes'})).status,303);
+ assert.match(await(await friend('/saved')).text(),/Polling tersimpan sintetis/);
+ assert.equal((await submit(friend,'/saved?/vote',{postId:pid,choice:'2'})).status,303);
+ assert.equal((await submit(friend,'/saved?/vote',{postId:pid,choice:'1'})).status,303);
+ const result=await fixture.stage.asUser(memberId(15),'select * from public.fam_poll_results($1::uuid[])',[[pid]]);assert.equal(Number(result.find(x=>x.selected).choice),2);
+ assert.equal((await submit(friend,'/saved?/react',{postId:pid,kind:'like',desired:'yes'})).status,303);
+ assert.equal((await submit(blocked,'/saved?/react',{postId:pid,kind:'like',desired:'yes'})).status,404);
+ assert.equal((await submit(friend,'/saved?/react',{postId:pid,kind:'bookmark',desired:'no'})).status,303);
+ assert.doesNotMatch(await(await friend('/saved')).text(),/Polling tersimpan sintetis/);
+ assert.match(await(await a('/saved')).text(),/Polling tersimpan sintetis/);
+});
+
+test('quota dashboard exposes measured aggregates only, admin read and super-admin override, maintenance readable',async()=>{
+ const admin=client(),superadmin=client(),moderator=client(),member=client();
+ await login(admin,'directory1@example.invalid');await login(superadmin,'directory0@example.invalid');await login(moderator,'directory2@example.invalid');await login(member,'approved@example.invalid');
+ for(const c of [moderator,member])assert.equal((await c('/admin/quota')).status,403);
+ const response=await admin('/admin/quota');assert.equal(response.status,200);privateHeaders(response);const html=await response.text();assert.match(html,/Database Supabase/);assert.doesNotMatch(html,/fam_r2_quota_secret|service_role|Atur pembatasan media sementara/);
+ assert.equal((await submit(admin,'/admin/quota?/override',{mode:'2',reason:'Uji pembatasan sementara',confirm:'yes'})).status,403);
+ assert.equal((await submit(superadmin,'/admin/quota?/override',{mode:'2',reason:'Uji pembatasan sementara'})).status,400);
+ assert.equal((await submit(superadmin,'/admin/quota?/override',{mode:'1',reason:'Uji pembatasan sementara',confirm:'yes'})).status,400);
+ assert.equal((await submit(superadmin,'/admin/quota?/override',{mode:'2',reason:'Uji pembatasan sementara',confirm:'yes'},{origin:'https://bad.invalid'})).status,403);
+ assert.equal((await submit(superadmin,'/admin/quota?/override',{mode:'2',reason:'Uji pembatasan sementara',confirm:'yes'})).status,303);
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ try{
+  const r=(await fixture.stage.asUser(memberId(1000),'select public.fam_quota_dashboard($1) as value',[sid]))[0].value;
+  assert.equal(r.media_override.mode,2);assert.ok(Date.parse(r.media_override.expires_at)>Date.now());
+  assert.match(await(await admin('/admin/quota')).text(),/Pembatasan media sementara sampai/);
+  await fixture.stage.setQuotaMode(4);assert.equal((await superadmin('/admin/quota')).status,200);
+ }finally{await fixture.stage.setQuotaMode(0);assert.equal((await submit(superadmin,'/admin/quota?/override',{mode:'0',reason:'Akhiri simulasi pembatasan',confirm:'yes'})).status,303);}
+ await assert.rejects(fixture.stage.asUser(memberId(1001),'select public.fam_set_media_quota_override($1,2,$2)',[sid,'Uji tidak berhak']));
+});
+
+test('approved navigation exposes verified own admin center only, mobile profile shortcut is authenticated',async()=>{
+ const admin=client(),member=client(),pending=client();await login(admin,'directory0@example.invalid');await login(member,'approved@example.invalid');await login(pending,'pending@example.invalid');
+ assert.match(await(await admin('/feed')).text(),/Super Admin Center/);
+ assert.doesNotMatch(await(await member('/feed')).text(),/Super Admin Center/);
+ assert.doesNotMatch(await(await pending('/feed')).text(),/mobile-bottom-nav/);
+ const r=await member('/profile/me');assert.equal(r.status,303);assert.equal(r.headers.get('location'),profilePath(11));
+ assert.equal((await client()('/profile/me')).headers.get('location'),'/');
+});

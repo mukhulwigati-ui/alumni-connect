@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import {parsePromotion,promotionPrefix} from '#lib/promotion.ts';
  import PromotionCard from '#lib/PromotionCard.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
@@ -9,6 +10,7 @@
  const pageLink=(page:number)=>'?'+new URLSearchParams({...(data.city?{city:data.city,tab:data.tab}:{q:data.q}),page:String(page)});
 </script>
 <svelte:head><title>{data.city?'Konsul '+data.title:'Konsul'} | FAMEDIA</title></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Beranda</a></header>
 <main class="admin-shell">
  <div class="admin-hero"><p>FAM FAALUJA · KONSUL</p><h1>{data.city?'Konsul '+data.title:'Jelajahi Konsul'}</h1><p>Temukan alumni, kegiatan dan jaringan usaha berdasarkan domisili.</p></div>

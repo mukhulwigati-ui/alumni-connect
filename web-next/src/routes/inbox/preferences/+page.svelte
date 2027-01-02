@@ -1,5 +1,7 @@
-<script lang="ts">let {data,form}=$props();</script>
+<script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';let {data,form}=$props();</script>
 <svelte:head><title>Preferensi privat | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/inbox">‹ Obrolan</a><a href="/feed">Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion"><h1>Blokir dan mute</h1><p class="muted">Preferensi ini hanya milik Anda.</p>
  {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}

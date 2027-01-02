@@ -1,8 +1,10 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
  let {data}=$props();
 </script>
 <svelte:head><title>Inbox privat | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion"><div class="inbox-heading"><div><h1>Obrolan</h1><p class="muted small">{data.unread===null?'Pesan pribadi':data.unread+' pesan belum dibaca'}</p></div><a class="secondary compact" href="/directory">+ Pesan</a></div>
  <p class="small muted">Pesan pribadi hanya untuk peserta percakapan. Teks dan emoji saja.</p>

@@ -1,23 +1,2 @@
-import {json} from '@sveltejs/kit';
-import type {RequestHandler} from './$types';
-import {school} from '#lib/server/feed.ts';
-import {uuid} from '#lib/server/write.ts';
-import {count} from '#lib/server/interactions.ts';
-export const POST:RequestHandler=async({locals,request,url})=>{
- if(request.headers.get('origin')!==url.origin||request.headers.get('content-type')!=='application/json')return json({}, {status:403});
- const user=await locals.verifiedUser(),db=locals.supabase;
- if(!user||!db)return json({}, {status:401});
- const length=Number(request.headers.get('content-length')||0);
- if(length>1800)return json({}, {status:413});
- // Bound even a chunked request: cancel rather than consuming arbitrary JSON.
- const reader=request.body?.getReader();if(!reader)return json({}, {status:400});
- let raw='',size=0;const decoder=new TextDecoder();
- while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1800){await reader.cancel();return json({}, {status:413});}raw+=decoder.decode(value,{stream:true});}
- raw+=decoder.decode();
- let ids:unknown;try{ids=JSON.parse(raw).ids;}catch{return json({}, {status:400});}
- if(!Array.isArray(ids)||ids.length<1||ids.length>20||ids.some(id=>typeof id!=='string'||!uuid.test(id)))return json({}, {status:400});
- const unique=[...new Set<string>(ids)];
- const r=await db.rpc('fam_web_record_views',{sid:school,ids:unique});
- if(r.error||!Array.isArray(r.data)||r.data.length>unique.length)return json({}, {status:503});
- return json({rows:r.data.filter(row=>unique.includes(row.post_id)).map(row=>({id:row.post_id,views:count(row.view_count)}))});
-};
+import {impressionHandler} from '#lib/server/impressions.ts';
+export const POST=impressionHandler('post');

@@ -1,10 +1,12 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import {notificationLabel} from '#lib/notifications.ts';
  import type {Notice} from '#lib/server/notifications.ts';
  let {data,form}=$props();
  const title=(n:Notice)=>n.kind==='registration'?(n.registration==='approved'?'Alumni baru bergabung':'Pendaftaran anggota baru'):n.kind==='reply'?(n.actor||'Alumni')+' membalas percakapan Anda':(n.actor||'Alumni')+' menyebut Anda';
 </script>
 <svelte:head><title>Notifikasi uji | FAMEDIA</title></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/>FAMEDIA</a><a class="secondary compact" href="/feed">Beranda</a></header>
 <main class="admin-shell notification-shell"><h1>Notifikasi {#if data.unread+data.inbox>0}<span class="notif-count">{notificationLabel(data.unread+data.inbox)}</span>{/if}</h1>
 <p class="muted">Aktivitas alumni · pratinjau lokal</p><a class="secondary compact" href="/notifications">Muat ulang</a>

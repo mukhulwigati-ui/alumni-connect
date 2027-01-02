@@ -3,7 +3,7 @@ import {error,redirect,fail} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
 import {approvedAccess,profileFields,postFields,safeRole,availableProfileMedia} from '#lib/server/members.ts';
-import {loadExtras,votePoll} from '#lib/server/interactions.ts';
+import {count,loadExtras,votePoll} from '#lib/server/interactions.ts';
 import {profileDiscussion} from '#lib/server/profile-discussion.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
 import {uuid,termsVersion,canWrite,validOperation,createComment} from '#lib/server/write.ts';
@@ -42,7 +42,7 @@ export const load:PageServerLoad=async({locals,params,url})=>{
   discussion=r;
  }
  const pagePosts=(posts.data||[]).slice(0,pageSize),extra=await loadExtras(db,[...pagePosts,...(pinned.data?[pinned.data]:[])]);
- const present=(x:any)=>({id:x.id,body:x.body,created_at:x.created_at,photo_attached:x.photo_attached,is_public:x.is_public,is_repost:x.is_repost,...extra[x.id]});
+ const present=(x:any)=>({id:x.id,views:count(x.view_count),body:x.body,created_at:x.created_at,photo_attached:x.photo_attached,is_public:x.is_public,is_repost:x.is_repost,...extra[x.id]});
  return {discussion,profile:p,muted:!preference.error&&preference.data?.kind==='mute',hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data?present(pinned.data):null,posts:pagePosts.map(present),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
 };
 function optionalNumber(value:string,min:number,max:number){

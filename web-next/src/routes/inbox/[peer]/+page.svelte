@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
  let {data,form}=$props();
  let body=$state('');
@@ -21,6 +22,7 @@
  });
 </script>
 <svelte:head><title>Obrolan privat | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/inbox">‹ Obrolan</a><a href="/feed">Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion chat-room">
  <header class="room-header"><MemberPhoto id={data.peer} kind="avatar" label={data.name} available={data.hasAvatar}/><div><a href={'/profile/'+data.peer}><strong>{data.name}</strong></a><p class="muted small">Pesan pribadi · hanya teks dan emoji</p></div><a href={'/inbox/'+data.peer} class="small">Perbarui</a></header>

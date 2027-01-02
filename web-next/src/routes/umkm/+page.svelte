@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import {enhance} from '$app/forms';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import PromotionCard from '#lib/PromotionCard.svelte';
@@ -11,6 +12,7 @@
  const empty:PromotionDraft={name:'',price:'',category:'Kuliner',status:'Tersedia',description:'',number:''};
 </script>
 <svelte:head><title>UMKM FAM | FAMEDIA</title></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Beranda</a></header>
 <main class="admin-shell">
  <div class="admin-hero"><p>FAM FAALUJA · JARINGAN BISNIS</p><h1>UMKM Alumni</h1><p>Temukan produk dan jasa sesama alumni. Perluas jaringan, tumbuhkan bisnis.</p></div>

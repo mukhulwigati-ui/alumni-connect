@@ -1,4 +1,6 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
+ import ImpressionTracker from '#lib/ImpressionTracker.svelte';
  import LinkedText from '#lib/LinkedText.svelte';
  import LinkCard from '#lib/LinkCard.svelte';
  import MentionEditor from '#lib/MentionEditor.svelte';
@@ -12,42 +14,6 @@
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form} = $props();
  let impressionCounts=$state<Record<string,number>>({});
- $effect(()=>{
-  impressionCounts={};
-  if(data.state!=='approved'||data.quotaMode>=2||typeof IntersectionObserver==='undefined')return;
-  const viewer=data.viewerId, ids=new Set(data.posts.filter(p=>p.authorId!==viewer).map(p=>p.id));
-  const seen=new Set<string>(),pending=new Set<string>(),timers=new Map<string,ReturnType<typeof setTimeout>>();
-  let flushTimer:ReturnType<typeof setTimeout>|undefined, disposed=false;
-  const controller=new AbortController();
-  const flush=async()=>{
-   flushTimer=undefined;
-   if(disposed||document.hidden||!pending.size)return;
-   const batch=[...pending].slice(0,20);pending.clear();
-   try{
-    const res=await fetch('/api/views',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ids:batch}),signal:controller.signal});
-    if(!res.ok||disposed)return;
-    const result=await res.json();
-    if(!disposed&&Array.isArray(result.rows)){const next:Record<string,number>={};for(const r of result.rows)if(batch.includes(r.id)&&Number.isSafeInteger(r.views)&&r.views>=0)next[r.id]=r.views;impressionCounts={...impressionCounts,...next};}
-   }catch{/* Optional metric: never interrupt browsing or automatically retry. */}
-  };
-  const observer=new IntersectionObserver(entries=>{
-   for(const entry of entries){
-    const id=(entry.target as HTMLElement).dataset.postId;
-    if(!id||!ids.has(id)||seen.has(id))continue;
-    if(!entry.isIntersecting||entry.intersectionRatio<0.35||document.hidden){clearTimeout(timers.get(id));timers.delete(id);continue;}
-    if(timers.has(id))continue;
-    timers.set(id,setTimeout(()=>{
-     timers.delete(id);if(disposed||document.hidden||seen.has(id))return;
-     seen.add(id);pending.add(id);if(!flushTimer)flushTimer=setTimeout(flush,5000);
-    },1000));
-   }
-  },{threshold:[0,0.35]});
-  const cards=[...document.querySelectorAll<HTMLElement>('article[data-post-id]')].filter(n=>ids.has(n.dataset.postId||''));
-  for(const n of cards)observer.observe(n);
-  function visibility(){if(document.hidden){for(const t of timers.values())clearTimeout(t);timers.clear();clearTimeout(flushTimer);flushTimer=undefined;pending.clear();}else{for(const n of cards){observer.unobserve(n);observer.observe(n);}}}
-  document.addEventListener('visibilitychange',visibility);
-  return ()=>{disposed=true;controller.abort();observer.disconnect();clearTimeout(flushTimer);for(const t of timers.values())clearTimeout(t);document.removeEventListener('visibilitychange',visibility);};
- });
  let photoError=$state('');
  import {page} from '$app/state';
  let actionQuery=$derived.by(()=>{const q=new URLSearchParams();for(const key of ['mode','q','before','key']){const value=page.url.searchParams.get(key);if(value)q.set(key,value);}return q.size?'&'+q.toString():'';});
@@ -60,7 +26,9 @@
  <aside><h2>FAMEDIA</h2><p class="muted">Pratinjau beranda · data sintetis</p><a class="nav-link" href="/feed">Beranda</a><p class="small muted">Fitur lain masih menggunakan versi resmi.</p><a href="https://famedia.web.id/?app=web">Buka aplikasi resmi ↗</a></aside>
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
- <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href="/konsul">Konsul</a><a href="/umkm">UMKM</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/notifications">Notifikasi{#if data.notificationCount&&data.notificationCount>0} <span class="badge">({notificationLabel(data.notificationCount)})</span>{/if}</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
+ <MobileNav profile={data.viewerId} unread={data.notificationCount}/>
+ <ImpressionTracker kind="post" ids={data.posts.filter(p=>p.authorId!==data.viewerId).map(p=>p.id)} quota={data.quotaMode} onCounts={value=>impressionCounts=value}/>
+ <p class="muted">Selamat datang, {data.name}.{#if data.viewerRole} <span class="badge">{data.viewerRole}</span> <a href="/admin">{data.viewerRole} Center</a>{/if}</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href="/konsul">Konsul</a><a href="/umkm">UMKM</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/notifications">Notifikasi{#if data.notificationCount&&data.notificationCount>0} <span class="badge">({notificationLabel(data.notificationCount)})</span>{/if}</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
  <nav class="profile-tabs feed-sort"><a href="/feed?mode=ranked" aria-current={data.mode==='ranked'&&!data.term?'page':undefined}>Untuk Anda</a><a href="/feed" aria-current={data.mode==='latest'&&!data.term?'page':undefined}>Terbaru</a></nav>
  <form method="GET" action="/feed" class="feed-search"><label for="post-search" class="small">Cari postingan atau #tagar</label><div><input id="post-search" name="q" maxlength="100" value={data.term} placeholder="Cari di FAMEDIA"/><button class="secondary compact" type="submit">Cari</button></div></form>
  {#if data.term}<p class="muted">Hasil untuk “{data.term}” · <a href="/feed">Hapus pencarian</a></p>{:else if data.rankingFailed}<p class="notice">Peringkat belum tersedia. Menampilkan postingan terbaru.</p>{/if}
@@ -79,7 +47,7 @@
  {:else if data.quotaMode>=3}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
  {#if form&&'voteError' in form&&form.voteError}<p role="alert" class="notice">{form.voteError}</p>{/if}
  {#each data.posts as post (post.id)}
- <article class="post" data-post-id={post.id} id={'post-'+post.id}><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a>{#if post.authorRole} <span class="badge">{post.authorRole}</span>{/if}<time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div>{#if post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(post.body)} id={post.id} body={post.body} photo={post.photo_attached} manual={data.mediaMode>=4}/>{:else if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={post.body}/><LinkCard id={post.id} body={post.body} isPublic={post.is_public} photo={post.photo_attached} repost={post.is_repost} disabled={data.mediaMode!==0}/>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={voteAction} disabled={data.quotaMode>=3}/>{/if}{#if post.photo_attached&&!post.body.startsWith(promotionPrefix)}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><div class="feed-actions">{#if post.metric}
+ <article class="post" data-post-id={post.id} data-impression-post={post.id} id={'post-'+post.id}><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a>{#if post.authorRole} <span class="badge">{post.authorRole}</span>{/if}<time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div>{#if post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(post.body)} id={post.id} body={post.body} photo={post.photo_attached} manual={data.mediaMode>=4}/>{:else if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={post.body}/><LinkCard id={post.id} body={post.body} isPublic={post.is_public} photo={post.photo_attached} repost={post.is_repost} disabled={data.mediaMode!==0}/>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={voteAction} disabled={data.quotaMode>=3}/>{/if}{#if post.photo_attached&&!post.body.startsWith(promotionPrefix)}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><div class="feed-actions">{#if post.metric}
  <form method="POST" action={reactionAction}><input type="hidden" name="postId" value={post.id}/><input type="hidden" name="kind" value="like"/><input type="hidden" name="desired" value={post.metric.liked?'no':'yes'}/><button class="feed-action" aria-label={post.metric.liked?"Batalkan suka":"Suka"} aria-pressed={post.metric.liked} disabled={data.quotaMode>=3&&!post.metric.liked}>{post.metric.liked?'♥':'♡'} {post.metric.likes}</button></form>
  <form method="POST" action={reactionAction}><input type="hidden" name="postId" value={post.id}/><input type="hidden" name="kind" value="bookmark"/><input type="hidden" name="desired" value={post.metric.bookmarked?'no':'yes'}/><button class="feed-action" aria-pressed={post.metric.bookmarked} disabled={data.quotaMode>=3&&!post.metric.bookmarked}>{post.metric.bookmarked?'Tersimpan':'Simpan'}</button></form>{/if}
  <span class="small muted">{impressionCounts[post.id]??post.views} tayangan</span><a class="post-action" aria-label="Komentar dan balasan" href={"/app/post/"+post.id}>Komentar dan balasan{post.metric?' · '+post.metric.comments:''}</a><a class="post-action" href={"/app/post/"+post.id+"#post-options"}>Opsi</a></div></article>

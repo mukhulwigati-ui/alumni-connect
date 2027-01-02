@@ -1,14 +1,17 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import LinkedText from '#lib/LinkedText.svelte';
  import LinkCard from '#lib/LinkCard.svelte';
  import PollCard from '#lib/PollCard.svelte';
  import OriginalCard from '#lib/OriginalCard.svelte';
+ import ImpressionTracker from '#lib/ImpressionTracker.svelte';
  import InlineDiscussion from '#lib/InlineDiscussion.svelte';
  import ProfilePhotoEditor from '#lib/ProfilePhotoEditor.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
  import {parsePromotion,promotionPrefix} from '#lib/promotion.ts';
  import PromotionCard from '#lib/PromotionCard.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
+ let postCounts=$state<Record<string,number>>({});
  let {data,form}=$props();
  type Post=(typeof data.posts)[number];
  let p=$derived(data.profile);
@@ -19,6 +22,7 @@
  function pageUrl(page:number){return '?'+new URLSearchParams({tab:data.tab,page:String(page)});}
 </script>
 <svelte:head><title>Profil alumni | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/directory">Teman Alumni</a></header>
 <main class="feed-shell"><section class="timeline discussion profile-shell">
  <div class="profile-hero"><MemberPhoto id={p.user_id} kind="banner" label={p.display_name} available={data.hasBanner}/><div class="profile-avatar"><MemberPhoto id={p.user_id} kind="avatar" label={p.display_name} available={data.hasAvatar} large/></div></div>
@@ -54,12 +58,13 @@
   </form></details>{/if}</div>
  {#if form?.message&&!(form&&'editError' in form&&form.editError)}<p class="notice" role="alert">{form.message}</p>{/if}
  <nav class="profile-tabs">{#each [['posts','Postingan'],['media','Media'],['reposts','Repost']] as t}<a aria-current={data.tab===t[0]?'page':undefined} href={'?tab='+t[0]}>{t[1]}</a>{/each}</nav>
+ <ImpressionTracker kind="post" ids={data.own?[]:[...new Set([...data.posts.map(p=>p.id),...(data.pin?[data.pin.id]:[]),...(data.discussion?[data.discussion.id]:[])])]} quota={data.quota} onCounts={v=>postCounts=v}/>
  {#snippet renderPost(post:Post,isPin:boolean)}
-  <article class="post" id={'profile-post-'+post.id}>{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div>{#if post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(post.body)} id={post.id} body={post.body} photo={post.photo_attached} manual={data.mediaMode>=4}/>{:else if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={post.body}/><LinkCard id={post.id} body={post.body} isPublic={post.is_public} photo={post.photo_attached} repost={post.is_repost} disabled={data.mediaMode!==0}/>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={'?/vote&'+new URLSearchParams({tab:data.tab,page:String(data.page)})} disabled={data.quota>=3}/>{/if}{#if post.photo_attached&&!post.body.startsWith(promotionPrefix)}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={discussionUrl(post.id)+'#inline-'+post.id}>Komentar dan balasan</a>
+  <article class="post" id={'profile-post-'+post.id}><div data-impression-post={post.id}>{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div>{#if post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(post.body)} id={post.id} body={post.body} photo={post.photo_attached} manual={data.mediaMode>=4}/>{:else if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<LinkedText body={post.body}/><LinkCard id={post.id} body={post.body} isPublic={post.is_public} photo={post.photo_attached} repost={post.is_repost} disabled={data.mediaMode!==0}/>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={'?/vote&'+new URLSearchParams({tab:data.tab,page:String(data.page)})} disabled={data.quota>=3}/>{/if}{#if post.photo_attached&&!post.body.startsWith(promotionPrefix)}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<span class="small muted">{postCounts[post.id]??post.views} tayangan</span> <a class="post-action" href={discussionUrl(post.id)+'#inline-'+post.id}>Komentar dan balasan</a></div>
   {#if data.discussion&&data.discussion.id===post.id}<InlineDiscussion discussion={data.discussion} base={discussionUrl(post.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/>{/if}
   {#if data.own&&!post.is_repost}<form method="POST" action="?/pin"><input type="hidden" name="id" value={isPin?'':post.id}/><button class="secondary compact" disabled={!isPin&&data.quota>=3}>{isPin?'Lepas sematan':'Sematkan'}</button></form>{/if}</article>
  {/snippet}
- {#if data.discussion&&data.pin?.id!==data.discussion.id&&!data.posts.some(p=>p.id===data.discussion?.id)}<article class="post"><LinkedText body={data.discussion.body}/><InlineDiscussion discussion={data.discussion} base={discussionUrl(data.discussion.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/></article>{/if}
+ {#if data.discussion&&data.pin?.id!==data.discussion.id&&!data.posts.some(p=>p.id===data.discussion?.id)}<article class="post"><div data-impression-post={data.discussion.id}><LinkedText body={data.discussion.body}/><span class="small muted">{postCounts[data.discussion.id]??data.discussion.views} tayangan</span></div><InlineDiscussion discussion={data.discussion} base={discussionUrl(data.discussion.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/></article>{/if}
  {#if data.pin}{@render renderPost(data.pin,true)}{/if}
  {#each data.posts as post (post.id)}{@render renderPost(post,false)}{:else}{#if !data.pin}<p class="muted">Belum ada postingan.</p>{/if}{/each}
  <nav class="page-links">{#if data.page>0}<a class="secondary" href={pageUrl(data.page-1)}>Sebelumnya</a>{/if}{#if data.more}<a class="secondary" href={pageUrl(data.page+1)}>Berikutnya</a>{/if}</nav>

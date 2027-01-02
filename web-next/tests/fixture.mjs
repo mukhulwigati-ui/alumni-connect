@@ -74,7 +74,7 @@ export async function startFixture(port=0) {
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
  const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id','status_id','view_count'];
- const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
+ const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key','view_count'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
  const eq=(p,key)=>{const v=p.get(key);if(!v?.startsWith('eq.')||!uuid.test(v.slice(3)))throw Error('Invalid fixture filter');return v.slice(3)};
@@ -174,6 +174,9 @@ export async function startFixture(port=0) {
    if(route==='/rest/v1/rpc/fam_web_feed_authors'){
     return send(200,await stage.asUser(x.id,'select * from public.fam_web_feed_authors($1::uuid,$2::uuid[])',[body.sid,body.target_ids]));
    }
+   if(route==='/rest/v1/rpc/fam_web_record_comment_views'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_web_record_comment_views($1::uuid,$2::uuid[])',[body.sid,body.ids]));
+   }
    if(route==='/rest/v1/rpc/fam_web_record_views'){
     return send(200,await stage.asUser(x.id,'select * from public.fam_web_record_views($1::uuid,$2::uuid[])',[body.sid,body.ids]));
    }
@@ -227,6 +230,8 @@ export async function startFixture(port=0) {
    }
    const managementRpc={
     fam_management_role:['uuid',['sid'],true],
+    fam_quota_dashboard:['uuid',['sid'],true],
+    fam_set_media_quota_override:['uuid,int,text',['sid','requested_mode','reason'],true],
     fam_web_konsul_groups:['uuid,text,int',['sid','search_term','page_offset']],
     fam_web_update_promotion:['uuid,uuid,text,text',['sid','pid','expected_hash','new_body'],true],
     fam_web_konsul_members:['uuid,text,int',['sid','city_key','page_offset']],
@@ -439,7 +444,7 @@ export async function startFixture(port=0) {
      const uid=eq(u.searchParams,'user_id'),sid=eq(u.searchParams,'posts.school_id');
      const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
      if(!Number.isInteger(offset)||offset<0||offset>10000||!Number.isInteger(limit)||limit<1||limit>21)return send(400,{message:'Invalid fixture bounds'});
-     return send(200,await stage.asUser(x.id,"select b.post_id,b.created_at,jsonb_build_object('id',p.id,'author_id',p.author_id,'body',p.body,'created_at',p.created_at,'photo_attached',p.photo_attached,'is_public',p.is_public,'school_id',p.school_id,'is_repost',p.is_repost,'original_post_id',p.original_post_id,'poll_options',p.poll_options,'poll_closes_at',p.poll_closes_at) as posts from public.post_bookmarks b join public.posts p on p.id=b.post_id where b.user_id=$1 and p.school_id=$2 order by b.created_at desc,b.post_id limit $3 offset $4",[uid,sid,limit,offset]));
+     return send(200,await stage.asUser(x.id,"select b.post_id,b.created_at,jsonb_build_object('id',p.id,'author_id',p.author_id,'body',p.body,'created_at',p.created_at,'photo_attached',p.photo_attached,'is_public',p.is_public,'school_id',p.school_id,'is_repost',p.is_repost,'original_post_id',p.original_post_id,'poll_options',p.poll_options,'poll_closes_at',p.poll_closes_at,'view_count',p.view_count) as posts from public.post_bookmarks b join public.posts p on p.id=b.post_id where b.user_id=$1 and p.school_id=$2 order by b.created_at desc,b.post_id limit $3 offset $4",[uid,sid,limit,offset]));
     }
     return send(405,{message:'Not allowed'});
    }

@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MobileNav from '#lib/MobileNav.svelte';
  import BulletinPhoto from '#lib/BulletinPhoto.svelte';
  import BulletinUpload from '#lib/BulletinUpload.svelte';
  let {data,form}=$props();
@@ -7,6 +8,7 @@
  type Row=(typeof data.rows)[number];
 </script>
 <svelte:head><title>{data.title} | FAMEDIA</title></svelte:head>
+<MobileNav/>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Beranda</a></header>
 <main class="admin-shell bulletin-shell"><div class="admin-hero"><p>FAM FAALUJA</p><h1>{data.title}</h1><p>Informasi resmi dan kegiatan untuk alumni.</p></div>
 <nav class="profile-tabs admin-nav"><a href="/bulletin/announcement" aria-current={data.kind==='announcement'?'page':undefined}>Pengumuman</a><a href="/bulletin/agenda" aria-current={data.kind==='agenda'?'page':undefined}>Agenda Alumni</a>{#if data.admin}<a href="/admin">Pengelolaan</a>{/if}</nav>

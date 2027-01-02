@@ -2,10 +2,10 @@ import {redirect,fail,error} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
-import {loadExtras,votePoll,createReference} from '#lib/server/interactions.ts';
+import {count,loadExtras,votePoll,createReference} from '#lib/server/interactions.ts';
 import {uuid,validOperation,canWrite,createComment} from '#lib/server/write.ts';
 const pageSize=30;
-const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at';
+const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at,view_count';
 export const load:PageServerLoad=async({locals,params,url})=>{
  const user=await locals.verifiedUser();const db=locals.supabase;
  if(!uuid.test(params.id))error(404,'Postingan tidak tersedia');
@@ -16,7 +16,7 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  const found=await db.from('posts').select(postFields).eq('school_id',school).eq('id',params.id).maybeSingle();
  if(found.error)error(503,'Postingan belum dapat dimuat');
  if(!found.data)error(404,'Postingan tidak tersedia');
- let q=db.from('post_comments').select('id,post_id,parent_id,author_id,body,created_at,photo_attached').eq('post_id',params.id);
+ let q=db.from('post_comments').select('id,post_id,parent_id,author_id,body,created_at,photo_attached,view_count').eq('post_id',params.id);
  const before=url.searchParams.get('before'),key=url.searchParams.get('key');
  if(before||key){
   // Strict canonical timestamps and UUIDs prevent untrusted PostgREST filters.
@@ -35,8 +35,8 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  const last=rows.at(-1);
  const metric=metrics.error?null:metrics.data?.[0];
  const interactions=metric?{liked:metric.liked===true,bookmarked:metric.bookmarked===true,likes:Number(metric.likes)||0,comments:Number(metric.comments)||0}:null;
- return {interactions,repostOperation:crypto.randomUUID(),quoteOperation:crypto.randomUUID(),canDelete:found.data.author_id===user.id||!role.error&&['super_admin','admin'].includes(role.data),post:{id:found.data.id,authorId:found.data.author_id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,own:found.data.author_id===user.id,is_repost:found.data.is_repost,original_post_id:found.data.original_post_id?true:null,...extras[found.data.id],author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
-  comments:rows.map(c=>({id:c.id,parent_id:c.parent_id,body:c.body,own:c.author_id===user.id,author:name(c.author_id),created_at:timestamps(c.created_at),photo_attached:c.photo_attached})),
+ return {interactions,repostOperation:crypto.randomUUID(),quoteOperation:crypto.randomUUID(),canDelete:found.data.author_id===user.id||!role.error&&['super_admin','admin'].includes(role.data),post:{id:found.data.id,views:count(found.data.view_count),authorId:found.data.author_id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,own:found.data.author_id===user.id,is_repost:found.data.is_repost,original_post_id:found.data.original_post_id?true:null,...extras[found.data.id],author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
+  comments:rows.map(c=>({id:c.id,views:count(c.view_count),parent_id:c.parent_id,body:c.body,own:c.author_id===user.id,author:name(c.author_id),created_at:timestamps(c.created_at),photo_attached:c.photo_attached})),
   mediaMode:!media.error&&typeof media.data==='number'?media.data:4,quotaMode:quota.data,
   operation:crypto.randomUUID(),actionUrl:before&&key?'?/comment&'+new URLSearchParams({before,key}):'?/comment',replyOperations:Object.fromEntries(rows.map(c=>[c.id,crypto.randomUUID()])),
   more:rows.length===pageSize&&last?'?'+new URLSearchParams({before:timestamps(last.created_at),key:last.id}):null
