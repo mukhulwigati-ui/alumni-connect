@@ -71,6 +71,68 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# Flutter registers every font in FontManifest.json when initializing its
+# engine. The package currently declares Solid/Regular, but the compiled app
+# only has four FontAwesomeBrands icon constants. Keep actual font files
+# available; remove just the two unused declarations from the web manifest.
+# Exact family/asset matching and compiler-output guards make this fail safe
+# when the package or compiler changes.
+FONT_MANIFEST_PATH = "assets/FontManifest.json"
+UNUSED_FA_FONTS = {
+    "packages/font_awesome_flutter/FontAwesomeRegular":
+        {"weight": 400, "asset": "packages/font_awesome_flutter/lib/fonts/fa-regular-400.ttf"},
+    "packages/font_awesome_flutter/FontAwesomeSolid":
+        {"weight": 900, "asset": "packages/font_awesome_flutter/lib/fonts/fa-solid-900.ttf"},
+}
+
+
+def compact_font_manifest(directory: Path, main: bytes) -> bytes | None:
+    """Return the web-only optimized manifest, or preserve an unknown build.
+
+    No font asset is deleted, and no native Flutter project file is changed.
+    If a future compiled Dart JS app starts using a currently removed family,
+    stop publishing: first restore a full manifest in a release with no such
+    icon usage, let existing 600-second asset caches expire, then deliberately
+    retire this guard. This avoids shipping new icons against a stale,
+    compact manifest. Wasm or an unrecognized manifest is never pruned.
+    """
+    path = directory / FONT_MANIFEST_PATH
+    if not path.is_file() or any(directory.glob("*.wasm")) or any(directory.glob("main.dart*.mjs")):
+        return None
+    # Check all supported compiler outputs before deciding whether to trim
+    # anything, even if a future app no longer includes any brand icons.
+    compiled = [main] + [part.read_bytes() for part in sorted(directory.rglob("*.part.js"))]
+    for family in UNUSED_FA_FONTS:
+        token = family.rsplit("/", 1)[-1].encode()
+        if any(token in code for code in compiled):
+            raise ValueError(
+                f"New web icon uses {family}; restore the complete FontManifest "
+                "in an earlier release and expire cached manifests before enabling it"
+            )
+    if b"FontAwesomeBrands" not in main or b"font_awesome_flutter" not in main:
+        return None
+    try:
+        rows = json.loads(path.read_bytes())
+    except (ValueError, OSError):
+        return None
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or
+            not isinstance(row.get("family"), str) or not isinstance(row.get("fonts"), list)
+            for row in rows):
+        return None
+    families = {row["family"]: row for row in rows}
+    if len(families) != len(rows):
+        return None
+    for family, font in UNUSED_FA_FONTS.items():
+        if families.get(family) != {"family": family, "fonts": [font]}:
+            return None
+    if ("MaterialIcons" not in families or
+            "packages/font_awesome_flutter/FontAwesomeBrands" not in families):
+        return None
+
+    compact = [row for row in rows if row["family"] not in UNUSED_FA_FONTS]
+    return json.dumps(compact, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
 def prepare(directory: Path, revision: str) -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected a full Git commit SHA")
@@ -82,6 +144,7 @@ def prepare(directory: Path, revision: str) -> dict[str, str]:
     main = main_path.read_bytes()
     if not main:
         raise ValueError("Missing main.dart.js content")
+    font_manifest = compact_font_manifest(directory, main)
     main_sha = digest(main)
     main_name = f"main.{main_sha[:20]}.dart.js"
     bootstrap, entry_count = ENTRYPOINT.subn(r"\g<1>" + main_name + r"\g<2>", bootstrap)
@@ -114,7 +177,11 @@ def prepare(directory: Path, revision: str) -> dict[str, str]:
         "bootstrap": bootstrap_name,
         "bootstrap_sha256": bootstrap_sha,
     }
+    if font_manifest is not None:
+        manifest["web_font_manifest_sha256"] = digest(font_manifest)
     # Validate all source inputs above before modifying generated build files.
+    if font_manifest is not None:
+        (directory / FONT_MANIFEST_PATH).write_bytes(font_manifest)
     (directory / main_name).write_bytes(main)
     (directory / bootstrap_name).write_bytes(bootstrap_bytes)
     bootstrap_path.write_bytes(bootstrap_bytes)

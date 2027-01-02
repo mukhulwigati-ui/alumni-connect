@@ -64,3 +64,22 @@ dari Navigation Start secara terpisah. LCP layar pembukaan bukan ukuran
 kesiapan aplikasi, autentikasi, maupun jaringan anggota. Jangan menunda
 Flutter, menonaktifkan gambar, atau mengubah akses anggota agar skor
 Lighthouse/GTmetrix tampak lebih baik.
+
+### Font web yang tidak dipakai
+
+Pada rilis `df8f76c`, seluruh referensi ikon Font Awesome di kode aplikasi
+adalah ikon merek (WhatsApp, Telegram, Facebook, dan X). Artefak Dart JS tidak
+memuat keluarga `FontAwesomeRegular` atau `FontAwesomeSolid`, namun mesin
+Flutter mengunduh keduanya dari manifest font (27,5 KB + 175,9 KB pada audit
+mobile, sekitar 203 KB transfer). Langkah persiapan rilis boleh menghapus hanya
+dua deklarasi ini dari manifest web bila nama keluarga, aset, bobot, dan hasil
+pemeriksaan kode kompilasi sesuai; font MaterialIcons, Brands, deklarasi lain,
+dan semua berkas font asli tetap dipertahankan. Android tidak berubah.
+
+Checksum manifest ringkas ikut diverifikasi setelah rilis. Jika kompilasi
+Dart JS berikutnya menggunakan keluarga yang dibuang (termasuk part JS
+tertunda), persiapan rilis dihentikan. Pulihkan manifest lengkap melalui rilis
+sebelumnya yang belum menggunakan keluarga tersebut, beri waktu cache browser
+untuk habis (header max-age saat ini 600 detik), lalu baru ubah guard dan rilis
+ikon baru. Migrasi compiler/format Wasm juga memerlukan pemulihan lebih dulu;
+format yang tidak dikenal tidak dipangkas.
