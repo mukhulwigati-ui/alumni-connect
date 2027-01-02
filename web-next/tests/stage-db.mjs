@@ -92,7 +92,10 @@ export async function startStageDb(){
     return (await tx.query(sql,args)).rows;
    });
   }
-  return {asUser,quotaSecret,migrationCount:migrations.length,
+  return {asUser,quotaSecret,
+   createAuth:async(id,email)=>db.query('insert into auth.users(id,email) values($1,$2)',[id,email]),
+   confirmAuth:async(id)=>db.query('update auth.users set email_confirmed_at=now() where id=$1',[id]),
+   seedImport:async(email,row)=>db.query("insert into public.fam_alumni_import_20261222(source_row,email,display_name,nickname,state) values($1,$2,'Import sintetis','Import','ready')",[row,email]),migrationCount:migrations.length,
    setQuotaMode:mode=>db.query('update fam_private.quota_guard set manual_mode=$1',[mode]),
    expirePoll:id=>db.query("update public.posts set poll_closes_at=now()-interval '1 minute' where id=$1 and poll_options is not null",[id]),
    setStorageMode:mode=>db.query("update fam_private.quota_metrics set mode=$1 where metric='storage_bytes'",[mode]),

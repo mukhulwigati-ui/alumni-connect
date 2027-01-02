@@ -808,3 +808,47 @@ test('UMKM private contact consent, native format, owner CAS edit/status and blo
  assert.equal((await submit(a,'/post/'+id+'?/manage',{kind:'visibility',audience:'public',publicConsent:'yes'})).status,403);
  for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await c('/umkm')).status,403);}
 });
+
+test('signup requires email confirmation, link scanner GET cannot consume it, signed-in user cannot be switched',async()=>{
+ const c=client(), email='new-alumnus@example.invalid';
+ const send=()=>submit(c,'/',{email,password:'synthetic-only',operation:'signup',role:'super_admin',redirect:'https://bad.example.invalid'});
+ let r=await send();assert.equal(r.status,200);assert.match(await r.text(),/hanya simulasi/);
+ assert.equal((await login(c,email)).status,401);
+ let code=fixture.confirmation(email);assert.ok(code);
+ const before=fixture.counts['/auth/v1/verify']||0;
+ r=await c('/auth/confirm');assert.equal(r.status,200);assert.equal(fixture.counts['/auth/v1/verify']||0,before);assert.doesNotMatch(await r.text(),new RegExp(code));
+ const other=client();await login(other,'approved@example.invalid');
+ assert.equal((await submit(other,'/auth/confirm',{type:'signup',token:code})).status,409);
+ assert.equal((await submit(c,'/auth/confirm',{type:'signup',token:code},{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(c,'/auth/confirm',{type:'signup',token:'A'.repeat(43)})).status,400);
+ r=await submit(c,'/',{email,operation:'resend'});assert.equal(r.status,200);
+ const old=code;code=fixture.confirmation(email);assert.notEqual(old,code);
+ assert.equal((await submit(c,'/auth/confirm',{type:'signup',token:old})).status,400);
+ r=await submit(c,'/auth/confirm',{type:'signup',token:code});assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/feed');assert.match(r.headers.getSetCookie().join(';'),/HttpOnly/);
+ assert.equal((await submit(client(),'/auth/confirm',{type:'signup',token:code})).status,400);
+ let html=await (await c('/feed')).text();assert.match(html,/Ajukan keanggotaan/);assert.doesNotMatch(html,/Data khusus pengujian|access_token|refresh_token/);
+ assert.equal((await submit(c,'/feed?/apply',{name:'Calon Uji',year:'2020',cohort:'12',city:'Jepara',profession:'Pendidik',status:'approved',user_id:'forged',role:'super_admin'})).status,303);
+ html=await (await c('/feed')).text();assert.match(html,/belum terverifikasi/);assert.doesNotMatch(html,/Ajukan keanggotaan|Data khusus pengujian/);
+ assert.equal((await submit(c,'/feed?/apply',{name:'Calon Uji'})).status,409);
+ assert.equal((await c('/admin')).status,403);
+});
+test('existing verified import claim runs without supplied identity or role, unconfirmed and non-imported users never auto-approved',async()=>{
+ const email='imported-synthetic@example.invalid',c=client();
+ await fixture.stage.seedImport(email,990001);
+ assert.equal((await submit(c,'/',{email,password:'synthetic-only',operation:'signup'})).status,200);
+ assert.equal((await login(c,email)).status,401);
+ assert.equal((await c('/feed')).status,303);
+ const code=fixture.confirmation(email);assert.ok(code);
+ assert.equal((await submit(c,'/auth/confirm',{type:'signup',token:code,role:'super_admin',user_id:'forged'})).status,303);
+ const html=await (await c('/feed')).text();assert.match(html,/Selamat datang, Import sintetis/);assert.match(html,/Data khusus pengujian/);
+ assert.equal((await c('/admin')).status,403);
+ fixture.revoke(email);assert.equal((await c('/feed')).status,303);
+});
+test('signup and email request are synthetic-only, no enumeration or supplied redirect',async()=>{
+ const c=client(),before=fixture.counts['/auth/v1/signup']||0;
+ assert.equal((await submit(c,'/',{email:'real@other.invalid',password:'synthetic-only',operation:'signup'})).status,400);
+ assert.equal(fixture.counts['/auth/v1/signup']||0,before);
+ const a=await submit(c,'/',{email:'approved@example.invalid',operation:'recover'}),b=await submit(c,'/',{email:'not-registered@example.invalid',operation:'recover'});
+ assert.equal(a.status,200);assert.equal(b.status,200);
+ assert.match(await a.text(),/Jika email dapat digunakan/);assert.match(await b.text(),/Jika email dapat digunakan/);
+});

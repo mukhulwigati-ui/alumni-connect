@@ -10,7 +10,10 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function user(x){return {id:x.id,email:x.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:'2000-01-01T00:00:00Z'};}
 export async function startFixture(port=0) {
  const stage=await startStageDb();
- const secret=randomBytes(32), sessions=new Map(), counts={};
+ const secret=randomBytes(32), sessions=new Map(), counts={}, newAccounts=new Map(), confirmations=new Map();
+ let nextAccount=20000;
+ const createConfirmation=(x,type)=>{const code=randomBytes(32).toString('base64url');confirmations.set(x.email,{code,type,x});return code;};
+ const session=x=>({access_token:token(x),refresh_token:randomBytes(24).toString('hex'),expires_in:3600,token_type:'bearer',user:user(x)});
  const media=new Map(),profiles=new Map();
  // Real image files are synthetic, held privately in a fake R2 binding.
  for(const [idx,x] of identities.entries()){
@@ -56,9 +59,25 @@ export async function startFixture(port=0) {
     });
     res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
    }
+   if(route==='/auth/v1/signup'){
+    if(typeof body.email!=='string'||!body.email.endsWith('@example.invalid')||typeof body.password!=='string'||body.password.length<10)return send(400,{code:'validation_failed',message:'Invalid fixture account'});
+    if(!newAccounts.has(body.email)&&![...identities,...managementIdentities].some(a=>a.email===body.email)){
+     const x={id:postId(nextAccount++),email:body.email,password:body.password,confirmed:false};newAccounts.set(x.email,x);
+     await stage.createAuth(x.id,x.email);createConfirmation(x,'signup');return send(200,user(x));
+    }
+    return send(400,{code:'user_already_exists',message:'Account exists'});
+   }
+   if(route==='/auth/v1/resend'||route==='/auth/v1/recover'){
+    const x=newAccounts.get(body.email);if(x&&(route.endsWith('/recover')?x.confirmed:!x.confirmed))createConfirmation(x,route.endsWith('/recover')?'recovery':'signup');return send(200,{});
+   }
+   if(route==='/auth/v1/verify'){
+    const found=[...confirmations.values()].find(v=>v.code===body.token_hash&&v.type===body.type);
+    if(!found)return send(400,{code:'otp_expired',message:'Invalid code'});
+    confirmations.delete(found.x.email);found.x.confirmed=true;await stage.confirmAuth(found.x.id);return send(200,session(found.x));
+   }
    if(route==='/auth/v1/token'&&u.searchParams.get('grant_type')==='password') {
-    const x=[...identities,...managementIdentities].find(x=>x.email===body.email);
-    if(!x||body.password!==password) return send(400,{error:'invalid_grant',message:'Invalid login credentials'});
+    const x=[...identities,...managementIdentities].find(x=>x.email===body.email)||newAccounts.get(body.email);
+    if(!x||x.confirmed===false||body.password!==(x.password||password)) return send(400,{error:'invalid_grant',message:'Invalid login credentials'});
     return send(200,{access_token:token(x),refresh_token:randomBytes(24).toString('hex'),expires_in:3600,token_type:'bearer',user:user(x)});
    }
    const auth=(req.headers.authorization||'').replace(/^Bearer /,'');
@@ -66,6 +85,10 @@ export async function startFixture(port=0) {
    if(!x) return send(401,{message:'Unauthorized'});
    if(route==='/auth/v1/user')return send(200,user(x));
    if(route==='/auth/v1/logout'){sessions.delete(auth);return send(200,{});}
+   if(route==='/rest/v1/rpc/fam_claim_imported_alumni'){
+    if(Object.keys(body).length)return send(400,{message:'No claim arguments allowed'});
+    return send(200,(await stage.asUser(x.id,'select public.fam_claim_imported_alumni() as value'))[0].value);
+   }
    if(route==='/rest/v1/rpc/fam_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_quota_mode() as value'))[0].value);
    if(route==='/rest/v1/rpc/fam_media_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_media_quota_mode($1::boolean) as value',[body.writing===true]))[0].value);
    if(route==='/rest/v1/rpc/fam_terms_receipt'){
@@ -228,6 +251,10 @@ export async function startFixture(port=0) {
     return send(200,rows[0].value);
    }
    if(route==='/rest/v1/memberships'){
+    if(req.method==='POST'){
+     if(Object.keys(body).some(k=>!['school_id','user_id','display_name','graduation_year','cohort_number','city','profession'].includes(k)))return send(400,{message:'Invalid membership field'});
+     await stage.asUser(x.id,'insert into public.memberships(school_id,user_id,display_name,graduation_year,cohort_number,city,profession) values($1,$2,$3,$4,$5,$6,$7)',[body.school_id,body.user_id,body.display_name,body.graduation_year,body.cohort_number,body.city,body.profession]);return send(201,[]);
+    }
     const sid=eq(u.searchParams,'school_id');
     const allowed=['user_id','display_name','status','nickname','mention_handle','graduation_year','cohort_number','city','profession','bio','pinned_post_id','gender','whatsapp_number'];
     const columns=projection(u,allowed);
@@ -370,6 +397,6 @@ export async function startFixture(port=0) {
   }
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
- return {url,counts,stage,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};
+ return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};
 }
 if(process.argv[1]?.endsWith('/fixture.mjs')){const f=await startFixture(Number(process.argv[2]||4311));console.log(f.url+' migrations='+f.stage.migrationCount);}

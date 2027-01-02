@@ -28,7 +28,7 @@ export const handle: Handle = async ({ event, resolve }) => {
  const response = await resolve(event);
  response.headers.set('cache-control', 'private, no-store, max-age=0');
  response.headers.set('x-robots-tag', 'noindex, nofollow, noarchive, nosnippet');
- response.headers.set('referrer-policy', 'same-origin');
+ response.headers.set('referrer-policy', event.url.pathname.startsWith('/auth/') ? 'no-referrer' : 'same-origin');
  response.headers.set('x-content-type-options', 'nosniff');
  response.headers.set('x-frame-options', 'DENY');
  return response;

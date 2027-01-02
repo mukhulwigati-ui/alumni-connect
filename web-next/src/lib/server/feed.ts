@@ -37,10 +37,21 @@ export function rankRows(rows:Row[],metrics:Metric[],now=Date.now()){
  return [...first,...deferred];
 }
 export async function loadFeed(db:SupabaseClient,user:User,params:FeedParams) {
- const [quota,membership] = await Promise.all([db.rpc('fam_quota_mode'),db.from('memberships').select('display_name,status').eq('user_id',user.id).eq('school_id',school).maybeSingle()]);
+ const [quota,initialMembership] = await Promise.all([db.rpc('fam_quota_mode'),db.from('memberships').select('display_name,status').eq('user_id',user.id).eq('school_id',school).maybeSingle()]);
  if(quota.error||typeof quota.data!=='number'||!Number.isInteger(quota.data)||quota.data<0||quota.data>4)return {state:'unavailable' as const};
  if(quota.data>=4)return {state:'maintenance' as const};
+ let membership=initialMembership;
  if(membership.error)return {state:'unavailable' as const};
+ if(!membership.data){
+  // Exactly the existing verified-email claim: no client identity or role arguments.
+  const claim=await db.rpc('fam_claim_imported_alumni');
+  if(claim.error)return {state:'unavailable' as const};
+  if(claim.data===true){
+   membership=await db.from('memberships').select('display_name,status').eq('user_id',user.id).eq('school_id',school).maybeSingle();
+   if(membership.error)return {state:'unavailable' as const};
+  }
+  if(!membership.data)return {state:'pending' as const,canApply:true};
+ }
  if(membership.data?.status!=='approved')return {state:'pending' as const};
  let q=db.from('posts').select('id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at').eq('school_id',school);
  if(params.tag)q=q.contains('hashtags',[params.tag]);else if(params.term)q=q.ilike('body','%'+params.term+'%');

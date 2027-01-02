@@ -21,10 +21,13 @@
   <label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="off" placeholder="Email pengujian" maxlength="254" disabled={!data.enabled}/>
   <label for="password">Kata sandi</label><div class="password-wrap"><input id="password" name="password" type={show?'text':'password'} required autocomplete="off" placeholder="Kata sandi pengujian" maxlength="256" disabled={!data.enabled}/><button type="button" class="eye" onclick={()=>show=!show}>{show?'Sembunyikan':'Lihat'}</button></div>
   {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}
-  <button class="primary" type="submit" disabled={busy||!data.enabled}>{busy?'Memproses…':'Masuk (uji)'}</button>
+  <button class="primary" name="operation" value="login" type="submit" disabled={busy||!data.enabled}>{busy?'Memproses…':'Masuk (uji)'}</button>
+  <button class="secondary" type="submit" name="operation" value="signup" disabled={busy||!data.enabled}>Buat akun baru (uji)</button>
+  <button class="secondary" type="submit" name="operation" value="resend" formnovalidate disabled={busy||!data.enabled}>Kirim ulang link aktivasi</button>
+  <button class="secondary" type="submit" name="operation" value="recover" formnovalidate disabled={busy||!data.enabled}>Buat / Lupa kata sandi</button>
  </form>
  <a class="secondary" href="https://famedia.web.id/?app=web">Buka FAMEDIA resmi</a>
- <p class="muted small">Pendaftaran, aktivasi dan lupa kata sandi tetap melalui FAMEDIA resmi. Jangan gunakan akun asli di pratinjau.</p>
+ <p class="muted small">Pendaftaran dan permintaan tautan hanya simulasi lokal. Jangan gunakan akun asli di pratinjau.</p>
  <footer><a href="https://famedia.web.id/tentang/">Tentang</a><a href="https://famedia.web.id/privasi/">Privasi</a><a href="https://famedia.web.id/ketentuan/">Ketentuan</a><a href="https://famedia.web.id/hapus-akun/">Hapus akun</a></footer>
  </section>
 </main>

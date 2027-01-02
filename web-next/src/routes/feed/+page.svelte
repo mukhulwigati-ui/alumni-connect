@@ -46,6 +46,15 @@
  {:else}<p>{data.term?"Tidak ditemukan postingan yang cocok.":"Belum ada postingan."}</p>{/each}
  {#if data.more}<a class="secondary page-links" href={data.more}>Muat postingan lebih lama</a>{/if}
  {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>
+ {#if data.canApply}<form class="composer" method="POST" action="?/apply">
+ <h2>Ajukan keanggotaan</h2><p class="muted">Isi data alumni untuk diperiksa pengurus FAM.</p>
+ <label>Nama alumni<input name="name" required minlength="2" maxlength="80"/></label>
+ <label>Tahun kelulusan (opsional)<input name="year" type="number" min="1900" max="2100"/></label>
+ <label>Angkatan (opsional)<input name="cohort" type="number" min="1" max="999"/></label>
+ <label>Kota domisili<input name="city" maxlength="100"/></label>
+ <label>Profesi<input name="profession" maxlength="100"/></label>
+ {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}
+ <button class="primary compact">Ajukan keanggotaan</button></form>{/if}
  {:else if data.state==='maintenance'}<p class="notice">Komunitas sementara dibatasi untuk menjaga kuota.</p>
  {:else}<p class="notice" role="alert">Beranda belum dapat dimuat. Silakan coba lagi.</p>{/if}
  </section>

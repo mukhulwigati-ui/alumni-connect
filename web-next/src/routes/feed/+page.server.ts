@@ -1,6 +1,6 @@
 import {redirect,fail,error} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
-import {loadFeed,feedParams} from '#lib/server/feed.ts';
+import {loadFeed,feedParams,school} from '#lib/server/feed.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
 import {parsePoll,votePoll,setReaction} from '#lib/server/interactions.ts';
 import {canWrite,createTextPost,validOperation} from '#lib/server/write.ts';
@@ -12,6 +12,21 @@ export const load: PageServerLoad = async ({locals,url}) => {
  catch { return {state:'unavailable' as const,operation:crypto.randomUUID()}; }
 };
 export const actions:Actions={
+ apply:async({locals,request})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData();
+  const name=String(f.get('name')||'').trim(),yr=String(f.get('year')||'').trim(),co=String(f.get('cohort')||'').trim(),city=String(f.get('city')||'').trim(),profession=String(f.get('profession')||'').trim();
+  if(name.length<2||name.length>80||city.length>100||profession.length>100||yr&&(!/^\d{4}$/.test(yr)||+yr<1900||+yr>2100)||co&&(!/^\d{1,3}$/.test(co)||+co<1||+co>999))return fail(400,{message:'Periksa nama, angkatan dan tahun kelulusan.'});
+  const [quota,existing]=await Promise.all([db.rpc('fam_quota_mode'),db.from('memberships').select('status').eq('user_id',user.id).eq('school_id',school).maybeSingle()]);
+  if(quota.error||typeof quota.data!=='number'||quota.data>=3||existing.error)return fail(503,{message:'Pengajuan sementara belum tersedia.'});
+  if(existing.data)return fail(409,{message:'Keanggotaan sudah tercatat.'});
+  const claim=await db.rpc('fam_claim_imported_alumni');
+  if(claim.error)return fail(503,{message:'Pengajuan sementara belum tersedia.'});
+  if(claim.data===true)redirect(303,'/feed');
+  const result=await db.from('memberships').insert({school_id:school,user_id:user.id,display_name:name,graduation_year:yr?+yr:null,cohort_number:co?+co:null,city,profession});
+  if(result.error)return fail(409,{message:'Pengajuan belum dapat disimpan. Periksa kembali status keanggotaan.'});
+  redirect(303,'/feed');
+ },
  react:async({locals,request,url})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const f=await request.formData(),id=String(f.get('postId')||''),r=await setReaction(db,user,id,String(f.get('kind')||''),String(f.get('desired')||''));
