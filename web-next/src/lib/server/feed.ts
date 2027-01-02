@@ -21,5 +21,5 @@ export async function loadFeed(db: SupabaseClient,user:User) {
  if(authors.error) return {state:'unavailable' as const};
  const names = new Map(authors.data?.map(a=>[a.user_id,a.display_name]));
  const mediaMode = !mediaQuota.error && typeof mediaQuota.data === 'number' && Number.isInteger(mediaQuota.data) && mediaQuota.data >= 0 && mediaQuota.data <= 4 ? mediaQuota.data : 4;
- return {state:'approved' as const,mediaMode,quotaMode:quota.data,name:membership.data.display_name,posts:rows.map(r=>({id:r.id, body:r.body,created_at:r.created_at,photo_attached:r.photo_attached,is_public:r.is_public,author:names.get(r.author_id)||'Alumni'}))};
+ return {state:'approved' as const,mediaMode,quotaMode:quota.data,viewerId:user.id,name:membership.data.display_name,posts:rows.map(r=>({id:r.id, body:r.body,created_at:r.created_at,photo_attached:r.photo_attached,is_public:r.is_public,authorId:r.author_id,author:names.get(r.author_id)||'Alumni'}))};
 }

@@ -217,3 +217,77 @@ test('like and bookmark desired state idempotent, scoped to user, protected by q
  assert.equal((await react(c,'bookmark','no')).status,303);metric=await ownMetrics();assert.equal(metric.liked,false);assert.equal(metric.bookmarked,false);
  assert.equal((await react(c,'bookmark','yes',{origin:'https://bad.example.invalid'})).status,403);
 });
+
+const memberId=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const profilePath=n=>'/profile/'+memberId(n);
+const profilePhoto=(n,kind)=>'/media/profile/'+memberId(n)+'/'+kind;
+test('member directory scoped by RLS, bounded search and page, server verified badge',async()=>{
+ assert.equal((await client()('/directory')).status,303);
+ const c=client();await login(c,'approved@example.invalid');
+ const list=await c('/directory');assert.equal(list.status,200);privateHeaders(list);
+ const html=await list.text();assert.doesNotMatch(html,/synthetic-discard-only|signedURL|storage\/v1\/object\/sign/);assert.equal((html.match(/class="member-row"/g)||[]).length,20);assert.match(html,/Super Admin/);assert.doesNotMatch(html,/Salim \(uji\)|Hasan \(uji\)|Fulan \(uji\)|example\.invalid/);
+ const next=await c('/directory?page=1');assert.equal(next.status,200);
+ const links=[...html.matchAll(/href="\/profile\/([a-f0-9-]+)"/g)].map(m=>m[1]);
+ const nextLinks=[...(await next.text()).matchAll(/href="\/profile\/([a-f0-9-]+)"/g)].map(m=>m[1]);
+ assert.ok(nextLinks.length>0&&nextLinks.every(id=>!links.includes(id)));
+ const byHandle=await(await c('/directory?q=%40amin')).text();assert.match(byHandle,/Amin \(uji\)/);assert.match(byHandle,/src="\/media\/profile\//);assert.equal((byHandle.match(/class="member-row"/g)||[]).length,1);
+ const byCity=await(await c('/directory?q=Banyumas')).text();assert.match(byCity,/Banyumas/);assert.equal((byCity.match(/class="member-row"/g)||[]).length,12);
+ const byYear=await(await c('/directory?q=2020&filter=graduation')).text();assert.match(byYear,/Lulus 2020/);assert.equal((byYear.match(/class="member-row"/g)||[]).length,20);
+ assert.equal((await c('/directory?page=999')).status,400);
+ const pending=client();await login(pending,'pending@example.invalid');assert.equal((await pending('/directory')).status,403);
+ const outside=client();await login(outside,'outside@example.invalid');assert.equal((await outside('/directory')).status,403);
+});
+
+test('profile and avatar/banner: approved visible, unapproved/blocked/outside denied by RLS',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const own=await c(profilePath(11));assert.equal(own.status,200);privateHeaders(own);const html=await own.text();
+ assert.match(html,/Bio uji/);assert.doesNotMatch(html,/synthetic-discard-only|signedURL|storage\/v1\/object\/sign/);assert.match(html,/Edit profil/);assert.match(html,/Data khusus pengujian Amin/);assert.doesNotMatch(html,/Super Admin|Salim \(uji\)|Fulan \(uji\)|example\.invalid/);
+ const admin=await(await c(profilePath(1000))).text();assert.match(admin,/Super Admin/);assert.doesNotMatch(admin,/Edit profil/);
+ for(const target of [12,13,14])assert.equal((await c(profilePath(target))).status,404);
+ const approved=client();await login(approved,'friend@example.invalid');assert.equal((await approved(profilePath(11))).status,200);
+ const before=fixture.counts['storage.get']||0;
+ for(const kind of ['avatar','banner']){
+  const r=await approved(profilePhoto(11,kind));assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
+  const bytes=Buffer.from(await r.arrayBuffer());assert.equal(bytes.toString('ascii',8,12),'WEBP');
+ }
+ assert.equal(fixture.counts['storage.get'],before+2);
+ for(const email of ['second@example.invalid','pending@example.invalid','outside@example.invalid']){
+  const denied=client();await login(denied,email);
+  assert.equal((await denied(profilePhoto(11,'avatar'))).status,404);
+  assert.equal((await denied(profilePhoto(11,'banner'))).status,404);
+ }
+ assert.equal((await client()(profilePhoto(11,'avatar'))).status,401);
+ assert.equal(fixture.counts['storage.get'],before+2);
+ assert.equal((await approved(profilePhoto(11,'avatar'),{method:'HEAD'})).status,405);
+ fixture.revoke('friend@example.invalid');assert.equal((await approved(profilePhoto(11,'avatar'))).status,401);
+});
+
+test('own profile edit and pin enforce terms, identity, badge and DB constraints',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const fields={display_name:'Amin Baru (uji)',nickname:'Amin',mention_handle:'amin_baru',bio:'Pembaruan bio sintetis',city:'Jepara',profession:'Guru uji',cohort_number:'12',graduation_year:'2020',gender:'male',whatsapp_number:'',terms:'yes',status:'approved',management_role:'super_admin',user_id:memberId(12),pinned_post_id:uuidPost(200)};
+ assert.equal((await submit(c,profilePath(12)+'?/edit',fields)).status,404);
+ // Visible but different account; edit still prohibited.
+ assert.equal((await submit(c,profilePath(1000)+'?/edit',fields)).status,403);
+ assert.equal((await submit(c,profilePath(11)+'?/edit',{...fields,mention_handle:'salim'})).status,409);
+ assert.equal((await submit(c,profilePath(11)+'?/edit',{...fields,graduation_year:'3000'})).status,400);
+ assert.equal((await submit(c,profilePath(11)+'?/edit',fields,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(c,profilePath(11)+'?/edit',fields)).status,303);
+ const row=(await fixture.stage.asUser(memberId(11),'select display_name,mention_handle,status,pinned_post_id from public.memberships where user_id=$1 and school_id=$2',[memberId(11),'7612b62c-9db4-46a8-8fb2-77be080e25d1']))[0];
+ assert.equal(row.display_name,fields.display_name);assert.equal(row.mention_handle,fields.mention_handle);assert.equal(row.status,'approved');assert.equal(row.pinned_post_id,null);
+ const role=(await fixture.stage.asUser(memberId(11),"select public.fam_management_role('7612b62c-9db4-46a8-8fb2-77be080e25d1') as role"))[0];assert.equal(role.role,null);
+ assert.equal((await submit(c,profilePath(11)+'?/pin',{id:uuidPost(200)})).status,403);
+ assert.equal((await submit(c,profilePath(11)+'?/pin',{id:uuidPost(100)})).status,303);
+ const page=await(await c(profilePath(11))).text();assert.match(page,/Disematkan/);
+ assert.equal((page.match(/<p class="post-body">Data khusus pengujian Amin \(uji\)<\/p>/g)||[]).length,1);
+ assert.equal((await submit(c,profilePath(11)+'?/pin',{id:''})).status,303);
+ assert.doesNotMatch(await(await c(profilePath(11))).text(),/📌 Disematkan/);
+});
+test('saved view lists only own visible bookmarks; removal hides bookmark again',async()=>{
+ const c=client();await login(c,'approved@example.invalid');const pid=uuidPost(100);
+ assert.equal((await submit(c,postPath(pid)+'?/reaction',{kind:'bookmark',desired:'yes'})).status,303);
+ const res=await c('/saved');assert.equal(res.status,200);privateHeaders(res);const html=await res.text();assert.match(html,/Data khusus pengujian Amin/);
+ const friend=client();await login(friend,'friend@example.invalid');assert.doesNotMatch(await(await friend('/saved')).text(),/Data khusus pengujian Amin/);
+ assert.equal((await submit(c,postPath(pid)+'?/reaction',{kind:'bookmark',desired:'no'})).status,303);
+ assert.doesNotMatch(await(await c('/saved')).text(),/Data khusus pengujian Amin/);
+ const pending=client();await login(pending,'pending@example.invalid');assert.equal((await pending('/saved')).status,403);
+});

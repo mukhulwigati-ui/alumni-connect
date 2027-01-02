@@ -36,6 +36,21 @@ export async function startStageDb(){
    await db.query('insert into auth.users (id,email,email_confirmed_at) values ($1,$2,now())',[x.id,x.email]);
    await db.query('insert into public.memberships (school_id,user_id,display_name,status) values ($1,$2,$3,$4)',[x.school,x.id,x.name,x.status]);
   }
+  // Synthetic directory rows, no real alumni information. A single synthetic
+  // profile has a server-assigned management badge for visibility tests.
+  for(let i=0;i<24;i++){
+   const id=postId(1000+i),name='Alumni '+String(i).padStart(2,'0')+' (uji)';
+   await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,'directory'+i+'@example.invalid']);
+   await db.query('insert into public.memberships(school_id,user_id,display_name,status,city,profession,cohort_number,graduation_year) values($1,$2,$3,$4,$5,$6,$7,$8)',[school,id,name,'approved',i%2?'Banyumas':'Jepara','Profesi uji',12,2020]);
+  }
+  await db.query("insert into public.fam_admins(school_id,user_id,management_role) values($1,$2,'super_admin')",[school,postId(1000)]);
+  await db.query("update public.memberships set city='Jepara',profession='Pendidik',bio='Bio uji',cohort_number=12,graduation_year=2020 where user_id=$1 and school_id=$2",[identities[0].id,school]);
+  // Existing test bootstrap omits platform storage select grant; use the same
+  // test-only grant as supabase/tests/fixtures.sql, not a policy change.
+  await db.exec('grant select on storage.objects to authenticated');
+  for(const x of identities.filter(x=>x.status==='approved')){
+   for(const kind of ['avatar','banner'])await db.query("insert into storage.objects(bucket_id,name,metadata) values('fam-avatars',$1,$2::jsonb)",[x.id+'/'+kind,JSON.stringify({size:'3000',mimetype:'image/webp'})]);
+  }
   // Real policies conceal blocked users from each other. Posts remain
   // visible among approved, unblocked same-school users.
   await db.query("insert into public.member_preferences(school_id,user_id,target_id,kind) values($1,$2,$3,'block')",[school,identities[0].id,identities[1].id]);

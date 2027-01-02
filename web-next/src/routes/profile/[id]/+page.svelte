@@ -1,0 +1,44 @@
+<script lang="ts">
+ import MemberPhoto from '#lib/MemberPhoto.svelte';
+ import PrivatePhoto from '#lib/PrivatePhoto.svelte';
+ let {data,form}=$props();
+ type Post=(typeof data.posts)[number];
+ let p=$derived(data.profile);
+ let draft=$derived((form&&'draft' in form&&form.draft?form.draft:p) as Record<string,unknown>);
+ const val=(v:unknown)=>v==null?'':String(v);
+ function pageUrl(page:number){return '?'+new URLSearchParams({tab:data.tab,page:String(page)});}
+</script>
+<svelte:head><title>Profil alumni | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/directory">Teman Alumni</a></header>
+<main class="feed-shell"><section class="timeline discussion profile-shell">
+ <div class="profile-hero"><MemberPhoto id={p.user_id} kind="banner" label={p.display_name} available={data.hasBanner}/><div class="profile-avatar"><MemberPhoto id={p.user_id} kind="avatar" label={p.display_name} available={data.hasAvatar} large/></div></div>
+ <div class="profile-details"><h1>{p.display_name}</h1>{#if data.role}<span class="role-badge">{data.role}</span>{/if}<p class="muted">@{p.mention_handle||'alumni'}{p.nickname?' · '+p.nickname:''}</p>
+ {#if p.bio}<p class="post-body">{p.bio}</p>{/if}
+ <p class="muted small">{[p.city,p.profession,p.cohort_number?'Angkatan '+p.cohort_number:null,p.graduation_year?'Lulus '+p.graduation_year:null].filter(Boolean).join(' · ')}</p>
+ {#if p.whatsapp_number}<p class="small">WhatsApp (khusus anggota): {p.whatsapp_number}</p>{/if}
+ {#if data.own}<details open={Boolean(form&&'editError' in form&&form.editError)}><summary>Edit profil</summary>
+  <form class="profile-edit" method="POST" action="?/edit">
+   <label>Nama lengkap<input name="display_name" value={val(draft.display_name)} required minlength="2" maxlength="100"/></label>
+   <label>Nama panggilan<input name="nickname" value={val(draft.nickname)} maxlength="80"/></label>
+   <label>Username<input name="mention_handle" value={val(draft.mention_handle)} required minlength="3" maxlength="30" pattern={"[a-z0-9_]{3,30}"}/></label>
+   <label>Bio<textarea name="bio" rows="2" maxlength="160" value={val(draft.bio)}></textarea></label>
+   <label>Domisili<input name="city" value={val(draft.city)} maxlength="100"/></label>
+   <label>Profesi<input name="profession" value={val(draft.profession)} maxlength="100"/></label>
+   <label>Angkatan<input name="cohort_number" type="number" min="1" max="999" value={val(draft.cohort_number)}/></label>
+   <label>Tahun kelulusan<input name="graduation_year" type="number" min="1900" max={new Date().getFullYear()} value={val(draft.graduation_year)}/></label>
+   <label>Jenis kelamin<select name="gender" value={val(draft.gender)}><option value="">Tidak dicantumkan</option><option value="male">Laki-laki</option><option value="female">Perempuan</option><option value="other">Lainnya</option></select></label>
+   <label>WhatsApp (opsional, khusus alumni terverifikasi)<input name="whatsapp_number" type="tel" value={val(draft.whatsapp_number)} maxlength="32"/></label>
+   {#if form&&'needsTerms' in form&&form.needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}
+   {#if form&&'editError' in form&&form.editError}<p class="notice" role="alert">{form.message}</p>{/if}
+   <button class="primary compact">Simpan profil (uji)</button>
+  </form></details>{/if}</div>
+ {#if form?.message&&!(form&&'editError' in form&&form.editError)}<p class="notice" role="alert">{form.message}</p>{/if}
+ <nav class="profile-tabs">{#each [['posts','Postingan'],['media','Media'],['reposts','Repost']] as t}<a aria-current={data.tab===t[0]?'page':undefined} href={'?tab='+t[0]}>{t[1]}</a>{/each}</nav>
+ {#snippet renderPost(post:Post,isPin:boolean)}
+  <article class="post">{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={'/post/'+post.id}>Komentar dan balasan</a>
+  {#if data.own&&!post.is_repost}<form method="POST" action="?/pin"><input type="hidden" name="id" value={isPin?'':post.id}/><button class="secondary compact" disabled={!isPin&&data.quota>=3}>{isPin?'Lepas sematan':'Sematkan'}</button></form>{/if}</article>
+ {/snippet}
+ {#if data.pin}{@render renderPost(data.pin,true)}{/if}
+ {#each data.posts as post (post.id)}{@render renderPost(post,false)}{:else}{#if !data.pin}<p class="muted">Belum ada postingan.</p>{/if}{/each}
+ <nav class="page-links">{#if data.page>0}<a class="secondary" href={pageUrl(data.page-1)}>Sebelumnya</a>{/if}{#if data.more}<a class="secondary" href={pageUrl(data.page+1)}>Berikutnya</a>{/if}</nav>
+ </section></main>

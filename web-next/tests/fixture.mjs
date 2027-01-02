@@ -11,7 +11,7 @@ function user(x){return {id:x.id,email:x.email,aud:'authenticated',role:'authent
 export async function startFixture(port=0) {
  const stage=await startStageDb();
  const secret=randomBytes(32), sessions=new Map(), counts={};
- const media=new Map();
+ const media=new Map(),profiles=new Map();
  // Real image files are synthetic, held privately in a fake R2 binding.
  for(const [idx,x] of identities.entries()){
   if(x.status!=='approved'||x.readerOnly)continue;
@@ -19,6 +19,7 @@ export async function startFixture(port=0) {
    media.set('posts/'+postId((idx+1)*100+i)+'/photo',await readFile(new URL('./media/'+name+'.webp',import.meta.url)));
   }
  }
+ for(const x of identities.filter(x=>x.status==='approved'))for(const [kind,name] of [['avatar','square'],['banner','landscape']])profiles.set(x.id+'/'+kind,await readFile(new URL('./media/'+name+'.webp',import.meta.url)));
  let url='';
  const bucket={get:async(key)=>{
   counts['bucket.get']=(counts['bucket.get']||0)+1;
@@ -41,7 +42,7 @@ export async function startFixture(port=0) {
   counts[route]=(counts[route]||0)+1;
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
-   let body={};if(req.method==='POST'){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
+   let body={};if(req.method==='POST'||req.method==='PATCH'){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
    if(route.startsWith('/media/photos/')&&req.method==='GET'){
     const response=await handleMedia(new Request(url+route,{headers:{authorization:req.headers.authorization||''}}),{
      MEDIA_BUCKET:bucket,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_test',MEDIA_QUOTA_SECRET:stage.quotaSecret,MEDIA_QUOTA_MODE:'normal'
@@ -68,20 +69,78 @@ export async function startFixture(port=0) {
     if(!Array.isArray(body.ids)||body.ids.length>30||body.ids.some(id=>!uuid.test(id)))return send(400,{message:'Invalid metric IDs'});
     return send(200,await stage.asUser(x.id,'select * from public.fam_post_metrics($1::uuid[])',[body.ids]));
    }
+   if(route==='/rest/v1/rpc/fam_profile_management_badge'){
+    return send(200,(await stage.asUser(x.id,'select public.fam_profile_management_badge($1::uuid,$2::uuid) as value',[body.sid,body.target_id]))[0].value);
+   }
+   if(route==='/rest/v1/rpc/fam_feed_management_badges'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_feed_management_badges($1::uuid,$2::uuid[])',[body.sid,body.target_ids]));
+   }
+   if(route==='/rest/v1/rpc/fam_set_pinned_post'){
+    return send(200,(await stage.asUser(x.id,'select public.fam_set_pinned_post($1::uuid,$2::uuid) as value',[body.sid,body.pid]))[0].value);
+   }
+   if(route==='/storage/v1/object/sign/fam-avatars'){
+    const paths=body.paths;
+    if(!Array.isArray(paths)||paths.length>21||paths.some(p=>typeof p!=='string'||!/^([0-9a-f-]+)\/(avatar|banner)$/.test(p)))return send(400,{message:'Invalid fixture path'});
+    const rows=await stage.asUser(x.id,"select name from storage.objects where bucket_id='fam-avatars' and name=any($1::text[])",[paths]);
+    const allowed=new Set(rows.map(row=>row.name));
+    // No real signed URLs are issued in fixture. Mimic availability contract only.
+    return send(200,paths.map(path=>({path,error:allowed.has(path)?null:'Unavailable',signedURL:allowed.has(path)?'/object/sign/fam-avatars/'+path+'?token=synthetic-discard-only':null})));
+   }
+   const profileMedia=/^\/storage\/v1\/object\/fam-avatars\/([0-9a-f-]+)\/(avatar|banner)$/.exec(route);
+   if(profileMedia){
+    if(!uuid.test(profileMedia[1]))return send(404,{message:'Unavailable'});
+    const path=profileMedia[1]+'/'+profileMedia[2];
+    const rows=await stage.asUser(x.id,"select id from storage.objects where bucket_id='fam-avatars' and name=$1",[path]);
+    const bytes=profiles.get(path);if(!rows.length||!bytes)return send(404,{message:'Unavailable'});
+    counts['storage.get']=(counts['storage.get']||0)+1;
+    res.writeHead(200,{'content-type':'image/webp','content-length':bytes.length,'cache-control':'no-store'});return res.end(bytes);
+   }
    if(route==='/rest/v1/rpc/fam_reserve_r2'){
     const rows=await stage.asUser(x.id,'select public.fam_reserve_r2($1::integer,$2::bigint,$3::text) as value',[body.bytes,body.sent_at,body.signature]);
     return send(200,rows[0].value);
    }
    if(route==='/rest/v1/memberships'){
     const sid=eq(u.searchParams,'school_id');
+    const allowed=['user_id','display_name','status','nickname','mention_handle','graduation_year','cohort_number','city','profession','bio','pinned_post_id','gender','whatsapp_number'];
+    const columns=projection(u,allowed);
+    if(req.method==='PATCH'){
+     const writable=['display_name','nickname','mention_handle','bio','city','profession','cohort_number','graduation_year','gender','whatsapp_number'];
+     const keys=Object.keys(body);if(!keys.length||keys.some(k=>!writable.includes(k)))return send(400,{message:'Invalid fixture field'});
+     const assignments=keys.map((k,i)=>k+'=$'+(i+3)).join(',');
+     return respondRows(req,send,await stage.asUser(x.id,'update public.memberships set '+assignments+" where school_id=$1 and user_id=$2 and status='approved' returning "+columns,[sid,eq(u.searchParams,'user_id'),...keys.map(k=>body[k])]));
+    }
     if(u.searchParams.get('user_id')?.startsWith('eq.')){
-     const rows=await stage.asUser(x.id,'select display_name,status from public.memberships where school_id=$1 and user_id=$2',[sid,eq(u.searchParams,'user_id')]);
-     return send(200,rows);
+     const rows=await stage.asUser(x.id,'select '+columns+' from public.memberships where school_id=$1 and user_id=$2 and ($3::text is null or status=$3)',[sid,eq(u.searchParams,'user_id'),u.searchParams.get('status')==='eq.approved'?'approved':null]);
+     return respondRows(req,send,rows);
     }
     const filter=u.searchParams.get('user_id')||'';
-    const ids=filter.startsWith('in.(')&&filter.endsWith(')')?filter.slice(4,-1).split(','):[];
-    if(ids.length>31||!ids.length||ids.some(v=>!uuid.test(v)))return send(400,{message:'Invalid fixture filter'});
-    return send(200,await stage.asUser(x.id,"select user_id,display_name from public.memberships where school_id=$1 and status='approved' and user_id=any($2::uuid[])",[sid,ids]));
+    if(filter.startsWith('in.(')&&filter.endsWith(')')){
+     const ids=filter.slice(4,-1).split(',');
+     if(ids.length>31||!ids.length||ids.some(v=>!uuid.test(v)))return send(400,{message:'Invalid fixture filter'});
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+" from public.memberships where school_id=$1 and status='approved' and user_id=any($2::uuid[])",[sid,ids]));
+    }
+    const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
+    if(!Number.isInteger(offset)||offset<0||offset>10000||!Number.isInteger(limit)||limit<1||limit>21)return send(400,{message:'Invalid fixture bounds'});
+    const conditions=[];const values=[sid];
+    for(const col of ['mention_handle','cohort_number','graduation_year']){
+     const value=u.searchParams.get(col);if(!value)continue;
+     const exact=value.slice(3);if(!value.startsWith('eq.')||!(col==='mention_handle'?/^[a-z0-9_]{3,30}$/.test(exact):/^\d{1,4}$/.test(exact)))return send(400,{message:'Invalid filter'});
+     values.push(col==='mention_handle'?exact:Number(exact));conditions.push(col+'=$'+values.length);
+    }
+    const or=u.searchParams.get('or');if(or){
+     const alternatives=[];
+     for(const part of or.slice(1,-1).split(',')){
+      const match=/^(display_name|city|profession)\.ilike\.%([\p{L}\p{N} ]{1,80})%$/u.exec(part);
+      const exact=/^(mention_handle|cohort_number|graduation_year)\.eq\.([a-z0-9_]+)$/.exec(part);
+      if(match){values.push('%'+match[2]+'%');alternatives.push(match[1]+' ilike $'+values.length);}
+      else if(exact){values.push(exact[1]==='mention_handle'?exact[2]:Number(exact[2]));alternatives.push(exact[1]+'=$'+values.length);}
+      else return send(400,{message:'Invalid fixture search'});
+     }
+     conditions.push('('+alternatives.join(' or ')+')');
+    }
+    values.push(limit,offset);
+    const sql='select '+columns+" from public.memberships where school_id=$1 and status='approved'"+(conditions.length?' and '+conditions.join(' and '):'')+' order by display_name,user_id limit $'+(values.length-1)+' offset $'+values.length;
+    return respondRows(req,send,await stage.asUser(x.id,sql,values));
    }
    if(route==='/rest/v1/posts'){
     const columns=projection(u,postColumns);
@@ -94,13 +153,15 @@ export async function startFixture(port=0) {
      const rows=await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and author_id=$2 and web_submission_id=$3',[eq(u.searchParams,'school_id'),eq(u.searchParams,'author_id'),eq(u.searchParams,'web_submission_id')]);
      return respondRows(req,send,rows);
     }
-    if(u.searchParams.has('id')){
-     const pid=eq(u.searchParams,'id'),sid=u.searchParams.has('school_id')?eq(u.searchParams,'school_id'):null;
-     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where id=$1 and ($2::uuid is null or school_id=$2) limit 1',[pid,sid]));
+    if(u.searchParams.get('id')?.startsWith('eq.')){
+     const pid=eq(u.searchParams,'id'),sid=u.searchParams.has('school_id')?eq(u.searchParams,'school_id'):null,author=u.searchParams.has('author_id')?eq(u.searchParams,'author_id'):null;
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where id=$1 and ($2::uuid is null or school_id=$2) and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) limit 1',[pid,sid,author,u.searchParams.get('is_repost')==='eq.false'?false:null]));
     }
-    const sid=eq(u.searchParams,'school_id'),limit=Number(u.searchParams.get('limit'));
-    if(!Number.isInteger(limit)||limit<1||limit>20)return send(400,{message:'Quota cap'});
-    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 order by created_at desc,id desc limit $2',[sid,limit]));
+    const sid=eq(u.searchParams,'school_id'),limit=Number(u.searchParams.get('limit')),offset=Number(u.searchParams.get('offset')||0);
+    const author=u.searchParams.has('author_id')?eq(u.searchParams,'author_id'):null;
+    if(!Number.isInteger(limit)||limit<1||limit>(author?21:20)||!Number.isInteger(offset)||offset<0||offset>10000)return send(400,{message:'Quota cap'});
+    const exclude=u.searchParams.get('id')?.startsWith('neq.')?u.searchParams.get('id').slice(4):null;
+    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) order by created_at desc,id desc limit $2 offset $7',[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset]));
    }
    if(route==='/rest/v1/post_likes'||route==='/rest/v1/post_bookmarks'){
     const table=route.endsWith('post_likes')?'post_likes':'post_bookmarks';
@@ -110,6 +171,12 @@ export async function startFixture(port=0) {
     }
     if(req.method==='DELETE'){
      await stage.asUser(x.id,'delete from public.'+table+' where post_id=$1 and user_id=$2',[eq(u.searchParams,'post_id'),eq(u.searchParams,'user_id')]);return send(200,[]);
+    }
+    if(req.method==='GET'&&table==='post_bookmarks'){
+     const uid=eq(u.searchParams,'user_id'),sid=eq(u.searchParams,'posts.school_id');
+     const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
+     if(!Number.isInteger(offset)||offset<0||offset>10000||!Number.isInteger(limit)||limit<1||limit>21)return send(400,{message:'Invalid fixture bounds'});
+     return send(200,await stage.asUser(x.id,"select b.post_id,b.created_at,jsonb_build_object('id',p.id,'author_id',p.author_id,'body',p.body,'created_at',p.created_at,'photo_attached',p.photo_attached,'is_public',p.is_public,'school_id',p.school_id) as posts from public.post_bookmarks b join public.posts p on p.id=b.post_id where b.user_id=$1 and p.school_id=$2 order by b.created_at desc,b.post_id limit $3 offset $4",[uid,sid,limit,offset]));
     }
     return send(405,{message:'Not allowed'});
    }

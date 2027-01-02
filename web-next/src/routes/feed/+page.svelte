@@ -8,7 +8,7 @@
  <aside><h2>FAMEDIA</h2><p class="muted">Pratinjau beranda · data sintetis</p><a class="nav-link" href="/feed">Beranda</a><p class="small muted">Fitur lain masih menggunakan versi resmi.</p><a href="https://famedia.web.id/?app=web">Buka aplikasi resmi ↗</a></aside>
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
- <p class="muted">Selamat datang, {data.name}.</p>
+ <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a></nav>
  {#if data.quotaMode<3}
  <form class="composer" method="POST" action="?/publish">
   <label for="post-text">Buat postingan</label>
@@ -22,7 +22,7 @@
  </form>
  {:else}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
  {#each data.posts as post (post.id)}
- <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><strong>{post.author}</strong><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a></article>
+ <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a></article>
  {:else}<p>Belum ada postingan.</p>{/each}
  {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>
  {:else if data.state==='maintenance'}<p class="notice">Komunitas sementara dibatasi untuk menjaga kuota.</p>
