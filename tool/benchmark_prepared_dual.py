@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import threading
 import time
+import traceback
 from urllib.parse import unquote, urlsplit
 import brotli
 from playwright.sync_api import sync_playwright
@@ -85,50 +86,71 @@ def new_page(p,chrome,desktop=False):
 
 def signed_out(p,chrome,url,manifest,wasm,encoding,desktop=False):
     browser,page,cdp=new_page(p,chrome,desktop)
-    requests={};encoded={};response_encoding={};errors=[]
-    page.on("pageerror",lambda error:errors.append(str(error)))
-    cdp.on("Network.requestWillBeSent",lambda e:requests.update({e["requestId"]:e["request"]["url"]}))
-    cdp.on("Network.loadingFinished",lambda e:encoded.update({e["requestId"]:e["encodedDataLength"]}))
-    cdp.on("Network.responseReceived",lambda e:response_encoding.update({e["requestId"]:
-        next((v for k,v in e["response"]["headers"].items() if k.lower()=="content-encoding"),"identity")}))
-    page.goto(url+"?app=web",wait_until="domcontentloaded",timeout=60000)
-    page.wait_for_function("performance.getEntriesByName('fam_flutter_first_frame').length===1",timeout=90000)
-    page.wait_for_function("performance.getEntriesByType('resource').some(x=>x.name.endsWith('/assets/assets/images/fam_logo_ui.png'))",timeout=30000)
-    info=page.evaluate("""() => ({first_frame:performance.getEntriesByName('fam_flutter_first_frame')[0].startTime,
-      visible:!!document.querySelector('flutter-view,flt-glass-pane')&&!document.getElementById('fam-app-loading')})""")
-    assert info["visible"] and not errors, errors
-    chosen=manifest["wasm"] if wasm else manifest["main"]
-    selected=[i for i,u in requests.items() if u==url+chosen]
-    assert selected and any(response_encoding.get(i)==encoding for i in selected),"No real compressed selected runtime"
-    other=manifest.get("main") if wasm else manifest.get("wasm")
-    assert not other or not any(u==url+other for u in requests.values()), "Both runtime targets requested"
-    assert url+manifest.get("asset_base","")+"assets/FontManifest.json" in requests.values()
-    assert not any("supabase.co/" in u for u in requests.values())
-    # Exercise a real rendered input on both viewport sizes, not just a canvas.
-    placeholders=page.locator("flt-semantics-placeholder")
-    if placeholders.count():
-        placeholders.first.evaluate("(e)=>e.click()")
-    email=page.locator('[aria-label="Email"]').first
-    email.wait_for(state="attached",timeout=15000)
-    rect=email.bounding_box()
-    assert rect and rect["width"]>0 and rect["height"]>0, "Email input not visible"
-    started=time.perf_counter()
-    page.mouse.click(rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2)
-    page.keyboard.type("fixture@example.invalid")
-    observed=False
-    for _ in range(20):
-        observed=page.locator("input").evaluate_all("(fields)=>fields.some(f=>f.value==='fixture@example.invalid')")
-        if observed: break
-        page.wait_for_timeout(100)
-    assert observed,"Actual Flutter login input did not accept synthetic text"
-    info["tapToInputMs"]=(time.perf_counter()-started)*1000
-    info["firstUsableInputFromNavMs"]=page.evaluate("performance.now()")
-    page.keyboard.press("Control+A")
-    page.keyboard.press("Backspace")
-    info.update({"encodedBytes":sum(encoded.values()),"encoding":encoding,"desktop":desktop,"backend":"wasm" if wasm else "js"})
-    print("PREPARED_DUAL_REAL_FRAME",json.dumps(info),flush=True)
-    browser.close()
-    return info
+    try:
+        requests={};encoded={};response_encoding={};errors=[]
+        page.on("pageerror",lambda error:errors.append(str(error)))
+        cdp.on("Network.requestWillBeSent",lambda e:requests.update({e["requestId"]:e["request"]["url"]}))
+        cdp.on("Network.loadingFinished",lambda e:encoded.update({e["requestId"]:e["encodedDataLength"]}))
+        cdp.on("Network.responseReceived",lambda e:response_encoding.update({e["requestId"]:
+            next((v for k,v in e["response"]["headers"].items() if k.lower()=="content-encoding"),"identity")}))
+        page.goto(url+"?app=web",wait_until="domcontentloaded",timeout=60000)
+        page.wait_for_function("performance.getEntriesByName('fam_flutter_first_frame').length===1",timeout=90000)
+        page.wait_for_function("performance.getEntriesByType('resource').some(x=>x.name.endsWith('/assets/assets/images/fam_logo_ui.png'))",timeout=30000)
+        info=page.evaluate("""() => ({first_frame:performance.getEntriesByName('fam_flutter_first_frame')[0].startTime,
+          visible:!!document.querySelector('flutter-view,flt-glass-pane')&&!document.getElementById('fam-app-loading')})""")
+        assert info["visible"] and not errors, errors
+        print("PREPARED_VISIBLE_FRAME_BEFORE_INPUT",json.dumps({**info,"desktop":desktop,"backend":"wasm" if wasm else "js","encoding":encoding}),flush=True)
+        chosen=manifest["wasm"] if wasm else manifest["main"]
+        selected=[i for i,u in requests.items() if u==url+chosen]
+        assert selected and any(response_encoding.get(i)==encoding for i in selected),"No real compressed selected runtime"
+        other=manifest.get("main") if wasm else manifest.get("wasm")
+        assert not other or not any(u==url+other for u in requests.values()), "Both runtime targets requested"
+        assert url+manifest.get("asset_base","")+"assets/FontManifest.json" in requests.values()
+        assert not any("supabase.co/" in u for u in requests.values())
+        # Exercise a real rendered input on both viewport sizes, not just a canvas.
+        placeholders=page.locator("flt-semantics-placeholder")
+        if placeholders.count():
+            placeholders.first.evaluate("(e)=>e.click()")
+        email=page.locator('[aria-label="Email"]').first
+        email.wait_for(state="attached",timeout=15000)
+        rect=email.bounding_box()
+        assert rect and rect["width"]>0 and rect["height"]>0, "Email input not visible"
+        started=time.perf_counter()
+        page.mouse.click(rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2)
+        # Actual desktop Flutter focus can be asynchronous. Wait for the editable
+        # element created by the physical click before sending actual key events.
+        # Never use fill()/script assignment because that would bypass user input.
+        focused=page.locator("input:focus,textarea:focus,[contenteditable=true]:focus").first
+        try:
+            focused.wait_for(state="attached",timeout=5000)
+        except Exception:
+            print("PREPARED_INPUT_FOCUS_DIAGNOSTIC",json.dumps({
+                "desktop":desktop,"backend":"wasm" if wasm else "js","rect":rect,
+                "inputs":page.locator("input,textarea,[contenteditable=true]").evaluate_all("(fields)=>fields.map(f=>({tag:f.tagName,role:f.getAttribute('role'),label:f.getAttribute('aria-label'),focused:f.matches(':focus'),value:f.value??f.textContent}))"),
+                "labels":page.locator("[aria-label]").evaluate_all("(fields)=>fields.map(f=>f.getAttribute('aria-label')).slice(0,80)")
+            }),flush=True)
+            raise AssertionError("Physical click did not focus the login input")
+        page.keyboard.type("fixture@example.invalid",delay=25)
+        observed=False
+        for _ in range(30):
+            observed=page.locator("input,textarea,[contenteditable=true]").evaluate_all("(fields)=>fields.some(f=>(f.value??f.textContent)==='fixture@example.invalid')")
+            if observed: break
+            page.wait_for_timeout(100)
+        if not observed:
+            print("PREPARED_INPUT_VALUE_DIAGNOSTIC",json.dumps({
+                "desktop":desktop,"backend":"wasm" if wasm else "js",
+                "inputs":page.locator("input,textarea,[contenteditable=true]").evaluate_all("(fields)=>fields.map(f=>({tag:f.tagName,role:f.getAttribute('role'),label:f.getAttribute('aria-label'),focused:f.matches(':focus'),value:f.value??f.textContent}))")
+            }),flush=True)
+            raise AssertionError("Actual physical keyboard did not enter synthetic login text")
+        info["tapToInputMs"]=(time.perf_counter()-started)*1000
+        info["firstUsableInputFromNavMs"]=page.evaluate("performance.now()")
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Backspace")
+        info.update({"encodedBytes":sum(encoded.values()),"encoding":encoding,"desktop":desktop,"backend":"wasm" if wasm else "js"})
+        print("PREPARED_DUAL_REAL_FRAME",json.dumps(info),flush=True)
+        return info
+    finally:
+        browser.close()
 
 def fallback_copy(source, destination):
     shutil.copytree(source,destination)
@@ -187,28 +209,45 @@ def main():
     assert chrome
     js=json.loads((args.js/"release.json").read_text())
     wasm=json.loads((args.wasm/"release.json").read_text())
+    failures=[]
+    def gate(label,callback):
+        try:
+            return callback()
+        except Exception as exc:
+            failures.append(label)
+            print("PREPARED_GATE_FAILURE",label,repr(exc),flush=True)
+            traceback.print_exc()
     with sync_playwright() as p,tempfile.TemporaryDirectory() as tmp:
-        # Same actual compression, CPU/network and browser, no preloading the second target.
+        # All independent gates run even if one fails; final CI remains red.
         for encoding in ("br","gzip"):
             a,u=serve(args.js,encoding);b,v=serve(args.wasm,encoding)
             try:
                 for index in range(2):
-                    signed_out(p,chrome,u,js,False,encoding)
-                    signed_out(p,chrome,v,wasm,True,encoding)
-                    if encoding=="br":
-                        print("PREPARED_LIGHTHOUSE_JS",index,json.dumps(lighthouse(chrome,u,Path(tmp)/f"js-{index}.json")),flush=True)
-                        print("PREPARED_LIGHTHOUSE_WASM",index,json.dumps(lighthouse(chrome,v,Path(tmp)/f"wasm-{index}.json")),flush=True)
+                    # Alternate order on the second run.
+                    pairs=((u,js,False,"js"),(v,wasm,True,"wasm"))
+                    if index: pairs=tuple(reversed(pairs))
+                    for url,manifest,dual,label in pairs:
+                        gate(f"{encoding} mobile {label} {index}",
+                            lambda: signed_out(p,chrome,url,manifest,dual,encoding))
+                        if encoding=="br":
+                            data=gate(f"Lighthouse {label} {index}",
+                                lambda: lighthouse(chrome,url,Path(tmp)/f"{label}-{index}.json"))
+                            print("PREPARED_LIGHTHOUSE_"+label.upper(),index,json.dumps(data),flush=True)
                 if encoding=="br":
-                    signed_out(p,chrome,u,js,False,encoding,desktop=True)
-                    signed_out(p,chrome,v,wasm,True,encoding,desktop=True)
-                    print("PREPARED_SYNTHETIC_APPROVED_INBOX_JS",json.dumps(member_probe(p,chrome,u,deferred=False)),flush=True)
-                    print("PREPARED_SYNTHETIC_APPROVED_INBOX_WASM",json.dumps(member_probe(p,chrome,v,deferred=False)),flush=True)
+                    gate("desktop JS",lambda:signed_out(p,chrome,u,js,False,encoding,desktop=True))
+                    gate("desktop Wasm",lambda:signed_out(p,chrome,v,wasm,True,encoding,desktop=True))
+                    data=gate("synthetic approved Inbox JS",lambda:member_probe(p,chrome,u,deferred=False))
+                    print("PREPARED_SYNTHETIC_APPROVED_INBOX_JS",json.dumps(data),flush=True)
+                    data=gate("synthetic approved Inbox Wasm",lambda:member_probe(p,chrome,v,deferred=False))
+                    print("PREPARED_SYNTHETIC_APPROVED_INBOX_WASM",json.dumps(data),flush=True)
             finally:
                 a.shutdown();b.shutdown()
         fallback=Path(tmp)/"fallback"
         manifest=fallback_copy(args.wasm,fallback)
         server,url=serve(fallback,"br")
-        try: signed_out(p,chrome,url,manifest,False,"br")
+        try: gate("dual CanvasKit fallback",lambda:signed_out(p,chrome,url,manifest,False,"br"))
         finally:server.shutdown()
-        replacement(p,chrome,args.js,args.wasm,Path(tmp))
+        gate("old-tab replacement",lambda:replacement(p,chrome,args.js,args.wasm,Path(tmp)))
+    if failures:
+        raise RuntimeError("Unpassed independent prepared release gates: "+", ".join(failures))
 if __name__=="__main__":main()
