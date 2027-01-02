@@ -1,6 +1,5 @@
 // Browser platform view uses YouTube's official privacy-enhanced embed.
-// ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'package:web/web.dart' as web;
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 
@@ -13,7 +12,7 @@ Widget buildYoutubePlayer(String id) {
       'fam-youtube-player',
       (int viewId, {Object? params}) {
         final videoId = params is String ? params : '';
-        final frame = html.IFrameElement()
+        final frame = web.HTMLIFrameElement()
           ..style.width = '100%'
           ..style.height = '100%'
           ..style.border = '0'

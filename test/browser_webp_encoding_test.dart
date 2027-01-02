@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:alumni_connect/image_webp_native.dart'
-    if (dart.library.html) 'package:alumni_connect/image_webp_browser.dart';
+    if (dart.library.js_interop) 'package:alumni_connect/image_webp_browser.dart';
 import 'package:alumni_connect/post_photo.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
