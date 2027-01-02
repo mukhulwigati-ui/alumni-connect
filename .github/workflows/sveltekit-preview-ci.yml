@@ -1,0 +1,28 @@
+name: FAMEDIA web candidate (isolated)
+on:
+  pull_request:
+    paths: ['web-next/**', '.github/workflows/sveltekit-preview-ci.yml']
+  push:
+    branches: ['web/sveltekit-safe-preview-20270102']
+    paths: ['web-next/**', '.github/workflows/sveltekit-preview-ci.yml']
+permissions:
+  contents: read
+jobs:
+  local-fixture:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npm run build
+        env:
+          FAM_BUILD_TARGET: cloudflare

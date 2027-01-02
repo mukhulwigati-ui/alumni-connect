@@ -1,0 +1,19 @@
+<script lang="ts">
+ let {data} = $props();
+</script>
+<svelte:head><title>Beranda uji | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
+<header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><form method="POST" action="/logout"><button class="secondary compact">Keluar</button></form></header>
+<main class="feed-shell">
+ <aside><h2>FAMEDIA</h2><p class="muted">Pratinjau beranda · data sintetis</p><a class="nav-link" href="/feed">Beranda</a><p class="small muted">Fitur lain masih menggunakan versi resmi.</p><a href="https://famedia.web.id/?app=web">Buka aplikasi resmi ↗</a></aside>
+ <section class="timeline"><h1>Beranda</h1>
+ {#if data.state==='approved'}
+ <p class="muted">Selamat datang, {data.name}.</p>
+ {#each data.posts as post (post.id)}
+ <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><strong>{post.author}</strong><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<p class="notice">Foto tersedia di versi resmi. Integrasi media privat masih diuji.</p>{/if}</article>
+ {:else}<p>Belum ada postingan.</p>{/each}
+ {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>
+ {:else if data.state==='maintenance'}<p class="notice">Komunitas sementara dibatasi untuk menjaga kuota.</p>
+ {:else}<p class="notice" role="alert">Beranda belum dapat dimuat. Silakan coba lagi.</p>{/if}
+ </section>
+ <aside class="right"><h2>FAM FAALUJA</h2><p class="muted">Silaturahmi · Jaringan bisnis · Kerjasama</p></aside>
+</main>
