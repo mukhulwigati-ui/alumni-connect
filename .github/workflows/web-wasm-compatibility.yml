@@ -37,6 +37,7 @@ jobs:
           if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
           flutter pub get --enforce-lockfile
           python3 -m pip install Pillow playwright brotli
+          if ! command -v tesseract >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr; fi
       - name: Test browser APIs using actual Dart Wasm
         run: |
           flutter test --no-pub --platform chrome --wasm --dart-define=MEDIA_API_URL=https://media.example.invalid test/browser_webp_encoding_test.dart test/fam_youtube_test.dart test/fam_auth_links_test.dart test/login_compatibility_test.dart
