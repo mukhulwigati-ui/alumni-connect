@@ -6,6 +6,10 @@ on:
         description: Exact commit already reviewed and tested on main
         required: true
         type: string
+      dual_target:
+        description: Explicitly approved WebAssembly plus CanvasKit fallback release
+        type: boolean
+        default: false
       smart_sharing:
         description: Activate the tested public Worker routes before publishing web
         type: boolean
@@ -30,8 +34,10 @@ jobs:
           RELEASE_COMMIT: ${{ inputs.release_commit }}
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
           SMART_SHARING: ${{ inputs.smart_sharing }}
+          DUAL_TARGET: ${{ inputs.dual_target }}
           PENDING_ABOUT_SITEMAP: ${{ inputs.allow_pending_about_sitemap }}
         run: |
+          if [ "$DUAL_TARGET" = "true" ]; then test "$SMART_SHARING" != "true"; fi
           if [ "$PENDING_ABOUT_SITEMAP" = "true" ]; then test "$SMART_SHARING" != "true"; fi
           test "$GITHUB_REF" = "refs/heads/main"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$RELEASE_COMMIT" = "$GITHUB_SHA"; fi
@@ -64,15 +70,22 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix cloudflare
       - run: supabase/tests/run-postgrest.sh --media
+      - name: Test approved dual-target web renderer
+        if: inputs.dual_target
+        run: flutter test --no-pub --platform chrome --wasm --dart-define=MEDIA_API_URL=https://media.example.invalid test/browser_webp_encoding_test.dart test/fam_youtube_test.dart test/fam_auth_links_test.dart test/login_compatibility_test.dart
       - name: Build production web
         env:
           MEDIA_API_URL: ${{ vars.MEDIA_API_URL }}
-        run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
+          DUAL_TARGET: ${{ inputs.dual_target }}
+        run: |
+          args=(--no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL")
+          if [ "$DUAL_TARGET" = "true" ]; then args+=(--wasm); fi
+          flutter build web "${args[@]}"
       - name: Prepare fingerprinted web release and retire legacy shell cache
         run: |
-          python3 -m unittest discover -s test -p test_web_release.py
+          python3 -m unittest discover -s test -p 'test_web_release*.py'
           python3 -m unittest discover -s test -p test_public_home_seo.py
-          python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
+          python3 tool/prepare_web_release.py build/web "$GITHUB_SHA" --retain-live
       - name: Prepare post link fallback and Android association
         env:
           FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}
