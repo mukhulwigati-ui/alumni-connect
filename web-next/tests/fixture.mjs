@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {randomBytes,createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {handleMedia} from '../../cloudflare/media.mjs';
+import {validPhoto,handleMedia} from '../../cloudflare/media.mjs';
 import {startStageDb,school,identities,managementIdentities,postId} from './stage-db.mjs';
 
 const password='synthetic-only';
@@ -48,7 +48,7 @@ export async function startFixture(port=0) {
   counts[route]=(counts[route]||0)+1;
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
-   let body={};if(req.method==='POST'||req.method==='PATCH'){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
+   let body={};if((req.method==='POST'||req.method==='PATCH')&&!(req.method==='POST'&&route.startsWith('/storage/v1/object/fam-avatars/'))){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
    if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/')||route.startsWith('/media/comment-photos/'))&&['GET','PUT'].includes(req.method)){
     let bytes;if(req.method==='PUT'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Exceeded cap'});chunks.push(chunk);}bytes=Buffer.concat(chunks);}
     const response=await handleMedia(new Request(url+req.url,{method:req.method,headers:{authorization:req.headers.authorization||'',...(bytes?{'content-type':req.headers['content-type']||'','content-length':String(bytes.length)}:{})},body:bytes}),{
@@ -97,6 +97,15 @@ export async function startFixture(port=0) {
    if(profileMedia){
     if(!uuid.test(profileMedia[1]))return send(404,{message:'Unavailable'});
     const path=profileMedia[1]+'/'+profileMedia[2];
+    if(req.method==='POST'){
+     if(req.headers['content-type']!=='image/webp'||req.headers['x-upsert']!=='true')return send(400,{message:'Invalid fixture upload'});
+     const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Too large'});chunks.push(chunk);}
+     const bytes=Buffer.concat(chunks);
+     if(!validPhoto(new Uint8Array(bytes),'image/webp'))return send(415,{message:'Invalid photo'});
+     const rows=await stage.asUser(x.id,"insert into storage.objects(bucket_id,name,metadata) values('fam-avatars',$1,$2::jsonb) on conflict(bucket_id,name) do update set metadata=excluded.metadata returning id",[path,JSON.stringify({size:String(size),mimetype:'image/webp'})]);
+     if(rows.length!==1)return send(403,{message:'Denied by storage policy'});
+     profiles.set(path,bytes);counts['storage.put']=(counts['storage.put']||0)+1;return send(200,{Id:rows[0].id,Key:'fam-avatars/'+path});
+    }
     const rows=await stage.asUser(x.id,"select id from storage.objects where bucket_id='fam-avatars' and name=$1",[path]);
     const bytes=profiles.get(path);if(!rows.length||!bytes)return send(404,{message:'Unavailable'});
     counts['storage.get']=(counts['storage.get']||0)+1;

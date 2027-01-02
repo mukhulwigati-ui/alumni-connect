@@ -537,3 +537,63 @@ test('post photo-only and comment photo reply through actual immutable media Wor
  await fixture.stage.asUser(memberId(1002),'select public.fam_act_comment_report($1,$2,$3)',[sid,report.id,'remove']);
  assert.equal((await a(photoPath)).status,404);
 });
+
+test('profile avatar/banner upload uses own fixed private Storage path, actual RLS and quota',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const portrait=await readFile(new URL('./media/portrait.webp',import.meta.url)),landscape=await readFile(new URL('./media/landscape.webp',import.meta.url)),square=await readFile(new URL('./media/square.webp',import.meta.url));
+ const a=client();await login(a,'approved@example.invalid');
+ const friend=client();await login(friend,'friend@example.invalid');
+ const blocked=client();await login(blocked,'second@example.invalid');
+ const path=(id,kind)=>'/media/profile/'+memberId(id)+'/'+kind;
+ const send=(c,path,body,headers={})=>c(path,{method:'PUT',headers:{origin,'content-type':'image/webp',...headers},body});
+ const before=fixture.counts['storage.put']||0;
+ assert.equal((await send(friend,path(11,'avatar'),portrait)).status,403);
+ assert.equal((await send(a,path(11,'avatar'),portrait,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await send(a,path(11,'other'),portrait)).status,404);
+ assert.equal((await send(a,path(11,'avatar'),Buffer.alloc(80))).status,415);
+ assert.equal((await send(a,path(11,'avatar'),Buffer.alloc(50001))).status,413);
+ assert.equal((await send(a,path(11,'avatar'),portrait,{'content-type':'text/html'})).status,415);
+ for(const [email,id] of [['pending@example.invalid',13],['outside@example.invalid',14]]){
+  const c=client();await login(c,email);assert.equal((await send(c,path(id,'avatar'),portrait)).status,403);
+ }
+ assert.equal(fixture.counts['storage.put']||0,before);
+ await fixture.stage.setStorageMode(3);
+ try{
+  assert.equal((await send(a,path(11,'avatar'),portrait)).status,409);
+  const old=await a(path(11,'avatar'));assert.equal(old.status,200);assert.deepEqual(Buffer.from(await old.arrayBuffer()),square);
+ }finally{await fixture.stage.setStorageMode(0);}
+ assert.equal((await send(a,path(11,'avatar'),portrait)).status,204);
+ assert.equal((await send(a,path(11,'banner'),landscape)).status,204);
+ for(const [kind,bytes] of [['avatar',portrait],['banner',landscape]]){
+  const r=await friend(path(11,kind));assert.equal(r.status,200);assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);assert.match(r.headers.get('cache-control'),/private, no-store/);
+  assert.equal((await blocked(path(11,kind))).status,404);
+  assert.equal((await client()(path(11,kind))).status,401);
+ }
+ const html=await(await a('/profile/'+memberId(11))).text();assert.match(html,/Edit foto profil/);assert.match(html,/Edit banner/);assert.doesNotMatch(html,/synthetic-discard-only|sb_publishable_fixture_test/);
+ assert.doesNotMatch(await(await friend('/profile/'+memberId(11))).text(),/Edit foto profil|Edit banner/);
+ await assert.rejects(fixture.stage.asUser(memberId(15),"update storage.objects set metadata='{}'::jsonb where bucket_id='fam-avatars' and name=$1 returning id",[memberId(11)+'/avatar']).then(rows=>{if(!rows.length)throw Error('RLS denied');return rows;}),/RLS denied|row-level security/);
+ const newOwner=client();await login(newOwner,'directory0@example.invalid');
+ assert.equal((await send(newOwner,path(1000,'avatar')+'?terms=yes',square)).status,204);
+ assert.equal((await newOwner(path(1000,'avatar'))).status,200);
+ const revoked=client();await login(revoked,'approved@example.invalid');fixture.revoke('approved@example.invalid');assert.equal((await send(revoked,path(11,'avatar'),square)).status,401);
+});
+
+test('profile inline discussion uses same real post and nested comment rules, no ordinary profile side fetch',async()=>{
+ const f=client();await login(f,'friend@example.invalid');
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',profile='/profile/'+memberId(11),postId=memberId(100),discussion=profile+'?discussion='+postId;
+ const before=fixture.counts['/rest/v1/post_comments']||0;
+ const home=await f(profile);assert.equal(home.status,200);assert.equal(fixture.counts['/rest/v1/post_comments']||0,before);
+ const d=await f(discussion);assert.equal(d.status,200);privateHeaders(d);assert.match(await d.text(),/Diskusi postingan/);
+ assert.equal((await f(profile+'?discussion='+memberId(200))).status,404);
+ const operation=op();
+ const r=await submit(f,profile+'?/inlineComment&discussion='+postId,{postId,operation,parent:'',body:'Komentar profil sintetis',terms:'yes'});
+ assert.equal(r.status,303);assert.match(r.headers.get('location'),new RegExp('^'+profile.replaceAll('/','\\/')+'\\?'));assert.match(r.headers.get('location'),/discussion=/);
+ const row=(await fixture.stage.asUser(memberId(15),'select id,post_id,body from public.post_comments where id=$1',[operation]))[0];assert.equal(row.post_id,postId);
+ assert.match(await(await f(discussion)).text(),/Komentar profil sintetis/);
+ const reply=op();assert.equal((await submit(f,profile+'?/inlineComment&discussion='+postId,{postId,operation:reply,parent:operation,body:'Balasan profil sintetis',terms:'yes'})).status,303);
+ assert.equal((await submit(f,profile+'?/inlineComment&discussion='+postId,{postId,operation:reply,parent:operation,body:'Balasan profil sintetis',terms:'yes'})).status,303);
+ assert.equal((await fixture.stage.asUser(memberId(15),'select id from public.post_comments where id=$1',[reply])).length,1);
+ assert.equal((await submit(f,profile+'?/inlineComment&discussion='+postId,{postId:memberId(200),operation:op(),parent:'',body:'Pemalsuan',terms:'yes'})).status,404);
+ assert.equal((await submit(f,profile+'?/inlineComment&discussion='+postId,{postId,operation:op(),parent:'',body:'CSRF',terms:'yes'},{origin:'https://bad.example.invalid'})).status,403);
+ const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await blocked(discussion)).status,404);assert.equal((await submit(blocked,profile+'?/inlineComment&discussion='+postId,{postId,operation:op(),parent:'',body:'blocked',terms:'yes'})).status,404);
+});

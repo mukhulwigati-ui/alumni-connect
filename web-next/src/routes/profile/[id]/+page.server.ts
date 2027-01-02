@@ -2,7 +2,9 @@ import {error,redirect,fail} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
 import {approvedAccess,profileFields,postFields,safeRole,availableProfileMedia} from '#lib/server/members.ts';
-import {uuid,termsVersion} from '#lib/server/write.ts';
+import {profileDiscussion} from '#lib/server/profile-discussion.ts';
+import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
+import {uuid,termsVersion,canWrite,validOperation,createComment} from '#lib/server/write.ts';
 const pageSize=20;
 export const load:PageServerLoad=async({locals,params,url})=>{
  const user=await locals.verifiedUser(),db=locals.supabase;
@@ -29,7 +31,14 @@ export const load:PageServerLoad=async({locals,params,url})=>{
   db.rpc('fam_media_quota_mode',{writing:false}),availableProfileMedia(db,[params.id+'/avatar',params.id+'/banner'])
  ]);
  if(posts.error||pinned.error)error(503,'Postingan profil belum dapat dimuat');
- return {profile:p,hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data,posts:(posts.data||[]).slice(0,pageSize),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
+ const discussionId=url.searchParams.get('discussion');
+ let discussion=null;
+ if(discussionId){
+  const r=await profileDiscussion(db,user,params.id,discussionId,url.searchParams.get('before'),url.searchParams.get('key'));
+  if(r.status!==200)error(r.status,'Diskusi tidak tersedia.');
+  discussion=r;
+ }
+ return {discussion,profile:p,hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data,posts:(posts.data||[]).slice(0,pageSize),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
 };
 function optionalNumber(value:string,min:number,max:number){
  if(!value)return null;
@@ -45,6 +54,25 @@ function whatsapp(value:string){
  return normalized;
 }
 export const actions:Actions={
+ inlineComment:async({locals,params,request,url})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData(),postId=String(f.get('postId')||''),parentId=String(f.get('parent')||'')||null,operation=String(f.get('operation')||''),text=String(f.get('body')||'').trim();
+  const photo=photoFromForm(f),body=text||(photo?'📷 Foto belum tersedia':'');
+  const draft={postId,parentId,operation,body:text};
+  const reject=(status:number,message:string,needsTerms=false)=>fail(status,{message,inlineError:true,inlineDraft:draft,needsTerms});
+  if(photo===false||!uuid.test(params.id)||!uuid.test(postId)||!validOperation(operation)||!body||body.length>4000||parentId&&!uuid.test(parentId))return reject(400,'Isi komentar tidak valid.');
+  const access=await canWrite(db,user,f.get('terms')==='yes');if(access.status!==200)return reject(access.status,access.error||'Akses ditolak.',access.needsTerms||false);
+  const post=await db.from('posts').select('id').eq('school_id',school).eq('author_id',params.id).eq('id',postId).maybeSingle();
+  if(post.error||!post.data)return reject(404,'Postingan profil tidak tersedia.');
+  if(photo&&!await checkPhotoQuota(db))return reject(429,'Pengiriman foto dibatasi sementara.');
+  const r=await createComment(db,user,{operation,postId,parentId,body});
+  if(!r.id)return reject(r.status||503,r.error||'Komentar belum terkonfirmasi.');
+  if(photo){const status=await uploadDiscussionPhoto(db,'comment',r.id,photo);if(status!==200&&status!==201)return reject(status===409?409:503,'Komentar tersimpan. Foto belum terkonfirmasi. Periksa sebelum mengirim ulang.');}
+  const tab=url.searchParams.get('tab')||'posts',page=url.searchParams.get('page')||'0';
+  const query=new URLSearchParams({tab:['posts','media','reposts'].includes(tab)?tab:'posts',page:/^\d{1,3}$/.test(page)?page:'0',discussion:postId});
+  redirect(303,'/profile/'+params.id+'?'+query+'#inline-comment-'+r.id);
+ },
+
  edit:async({locals,params,request})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;
   if(!user||!db)redirect(303,'/');

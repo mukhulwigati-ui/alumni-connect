@@ -62,7 +62,7 @@ export async function startStageDb(){
   await db.query("update public.memberships set city='Jepara',profession='Pendidik',bio='Bio uji',cohort_number=12,graduation_year=2020 where user_id=$1 and school_id=$2",[identities[0].id,school]);
   // Existing test bootstrap omits platform storage select grant; use the same
   // test-only grant as supabase/tests/fixtures.sql, not a policy change.
-  await db.exec('grant select on storage.objects to authenticated');
+  await db.exec('grant select,insert,update on storage.objects to authenticated; create unique index fixture_storage_path on storage.objects(bucket_id,name)');
   for(const x of identities.filter(x=>x.status==='approved')){
    for(const kind of ['avatar','banner'])await db.query("insert into storage.objects(bucket_id,name,metadata) values('fam-avatars',$1,$2::jsonb)",[x.id+'/'+kind,JSON.stringify({size:'3000',mimetype:'image/webp'})]);
   }
@@ -79,7 +79,7 @@ export async function startStageDb(){
   }
   await db.exec(`update fam_private.quota_metrics set used=1, observed_at=now(), source='provider', mode=0,
     reset_at=case when cadence='capacity' then null else now()+interval '1 day' end
-    where scope in ('database','egress','media_read','media_write')`);
+    where scope in ('database','storage','egress','media_read','media_write')`);
   // Only authenticated role, with verified synthetic identity injected as a
   // transaction-local JWT subject. No privileged connection reads on API paths.
   async function asUser(id,sql,args=[]){
@@ -91,6 +91,7 @@ export async function startStageDb(){
   }
   return {asUser,quotaSecret,migrationCount:migrations.length,
    setQuotaMode:mode=>db.query('update fam_private.quota_guard set manual_mode=$1',[mode]),
+   setStorageMode:mode=>db.query("update fam_private.quota_metrics set mode=$1 where metric='storage_bytes'",[mode]),
    setMediaMode:mode=>db.query("update fam_private.quota_metrics set mode=$1 where metric='worker_requests'",[mode]),
    reservations:async()=> (await db.query("select reserved_total from fam_private.quota_metrics where metric='r2_class_b'")).rows[0].reserved_total,
    close:()=>db.close()};

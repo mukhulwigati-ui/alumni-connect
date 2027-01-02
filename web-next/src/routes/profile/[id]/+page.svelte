@@ -1,4 +1,6 @@
 <script lang="ts">
+ import InlineDiscussion from '#lib/InlineDiscussion.svelte';
+ import ProfilePhotoEditor from '#lib/ProfilePhotoEditor.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form}=$props();
@@ -6,12 +8,15 @@
  let p=$derived(data.profile);
  let draft=$derived((form&&'draft' in form&&form.draft?form.draft:p) as Record<string,unknown>);
  const val=(v:unknown)=>v==null?'':String(v);
+ function discussionUrl(id:string){return '?'+new URLSearchParams({tab:data.tab,page:String(data.page),discussion:id});}
+ let inlineAction=$derived(data.discussion?'?/inlineComment&'+new URLSearchParams({tab:data.tab,page:String(data.page),discussion:data.discussion.id}):'');
  function pageUrl(page:number){return '?'+new URLSearchParams({tab:data.tab,page:String(page)});}
 </script>
 <svelte:head><title>Profil alumni | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/directory">Teman Alumni</a></header>
 <main class="feed-shell"><section class="timeline discussion profile-shell">
  <div class="profile-hero"><MemberPhoto id={p.user_id} kind="banner" label={p.display_name} available={data.hasBanner}/><div class="profile-avatar"><MemberPhoto id={p.user_id} kind="avatar" label={p.display_name} available={data.hasAvatar} large/></div></div>
+ {#if data.own}<div class="photo-controls"><ProfilePhotoEditor id={p.user_id} kind="avatar" disabled={data.quota>=3}/><ProfilePhotoEditor id={p.user_id} kind="banner" disabled={data.quota>=3}/></div>{/if}
  <div class="profile-details"><h1>{p.display_name}</h1>{#if data.role}<span class="role-badge">{data.role}</span>{/if}<p class="muted">@{p.mention_handle||'alumni'}{p.nickname?' · '+p.nickname:''}</p>
  {#if p.bio}<p class="post-body">{p.bio}</p>{/if}
  <p class="muted small">{[p.city,p.profession,p.cohort_number?'Angkatan '+p.cohort_number:null,p.graduation_year?'Lulus '+p.graduation_year:null].filter(Boolean).join(' · ')}</p>
@@ -37,9 +42,11 @@
  {#if form?.message&&!(form&&'editError' in form&&form.editError)}<p class="notice" role="alert">{form.message}</p>{/if}
  <nav class="profile-tabs">{#each [['posts','Postingan'],['media','Media'],['reposts','Repost']] as t}<a aria-current={data.tab===t[0]?'page':undefined} href={'?tab='+t[0]}>{t[1]}</a>{/each}</nav>
  {#snippet renderPost(post:Post,isPin:boolean)}
-  <article class="post">{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={'/post/'+post.id}>Komentar dan balasan</a>
+  <article class="post">{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={discussionUrl(post.id)+'#inline-'+post.id}>Komentar dan balasan</a>
+  {#if data.discussion&&data.discussion.id===post.id}<InlineDiscussion discussion={data.discussion} base={discussionUrl(post.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/>{/if}
   {#if data.own&&!post.is_repost}<form method="POST" action="?/pin"><input type="hidden" name="id" value={isPin?'':post.id}/><button class="secondary compact" disabled={!isPin&&data.quota>=3}>{isPin?'Lepas sematan':'Sematkan'}</button></form>{/if}</article>
  {/snippet}
+ {#if data.discussion&&data.pin?.id!==data.discussion.id&&!data.posts.some(p=>p.id===data.discussion?.id)}<article class="post"><p class="post-body">{data.discussion.body}</p><InlineDiscussion discussion={data.discussion} base={discussionUrl(data.discussion.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/></article>{/if}
  {#if data.pin}{@render renderPost(data.pin,true)}{/if}
  {#each data.posts as post (post.id)}{@render renderPost(post,false)}{:else}{#if !data.pin}<p class="muted">Belum ada postingan.</p>{/if}{/each}
  <nav class="page-links">{#if data.page>0}<a class="secondary" href={pageUrl(data.page-1)}>Sebelumnya</a>{/if}{#if data.more}<a class="secondary" href={pageUrl(data.page+1)}>Berikutnya</a>{/if}</nav>
