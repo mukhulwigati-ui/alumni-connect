@@ -46,14 +46,19 @@ class _FamInboxPageState extends State<FamInboxPage> {
     // before FutureBuilder subscribes on its next frame; never leave an
     // unhandled deferred-load exception in that window.
     try {
-      if (!mounted || !widget.isCurrent()) return false;
-      await widget.beforeModuleLoad?.call();
-      if (!mounted || !widget.isCurrent()) return false;
-      await inbox.loadLibrary();
-      return mounted && widget.isCurrent();
+      return await loadCurrent().timeout(const Duration(seconds: 15),
+        onTimeout: () => false);
     } catch (_) {
       return false;
     }
+  }
+
+  Future<bool> loadCurrent() async {
+    if (!mounted || !widget.isCurrent()) return false;
+    await widget.beforeModuleLoad?.call();
+    if (!mounted || !widget.isCurrent()) return false;
+    await inbox.loadLibrary();
+    return mounted && widget.isCurrent();
   }
 
   @override

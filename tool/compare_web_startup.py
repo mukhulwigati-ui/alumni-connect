@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 from playwright.sync_api import sync_playwright
+from synthetic_member_inbox_probe import probe as member_probe
 
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, format, *args): pass
@@ -59,7 +60,7 @@ def main():
     a=parser.parse_args()
     chrome=shutil.which("google-chrome") or shutil.which("google-chrome-stable")
     assert chrome
-    result={key:{"browser":[],"lighthouse":[]} for key in ("baseline","candidate")}
+    result={key:{"browser":[],"lighthouse":[],"approvedInbox":[]} for key in ("baseline","candidate")}
     servers={key:serve(path) for key,path in (("baseline",a.baseline),("candidate",a.candidate))}
     try:
         with sync_playwright() as p,tempfile.TemporaryDirectory() as d:
@@ -68,6 +69,7 @@ def main():
                     url=servers[key][1]+"?app=web"
                     result[key]["browser"].append(browser_probe(p,chrome,url))
                     result[key]["lighthouse"].append(lighthouse(chrome,url,Path(d)/f"{key}-{index}.json"))
+                    result[key]["approvedInbox"].append(member_probe(p,chrome,servers[key][1],deferred=(key=="candidate")))
     finally:
         for server,_ in servers.values(): server.shutdown()
     print("WEB_STARTUP_COMPARISON",json.dumps(result),flush=True)
@@ -75,5 +77,7 @@ def main():
         "firstFrame":statistics.median(r["firstFrame"] for r in v["browser"]),
         "mobileScore":statistics.median(r["score"] for r in v["lighthouse"]),
         "TBT":statistics.median(r["total-blocking-time"] for r in v["lighthouse"]),
-        "bytes":statistics.median(r["total-byte-weight"] for r in v["lighthouse"])} for k,v in result.items()}),flush=True)
+        "bytes":statistics.median(r["total-byte-weight"] for r in v["lighthouse"]),
+        "coldInboxTap":statistics.median(r["cold"]["tapToVisibleInboxMs"] for r in v["approvedInbox"]),
+        "warmInboxTap":statistics.median(r["warm"]["tapToVisibleInboxMs"] for r in v["approvedInbox"])} for k,v in result.items()}),flush=True)
 if __name__=="__main__": main()

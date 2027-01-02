@@ -47,4 +47,34 @@ void main() {
     expect(attempts, 2);
     expect(reads, 0);
   });
+
+  testWidgets('a stalled module has a bounded wait and explicit retry', (tester) async {
+    final requests = <Completer<void>>[];
+    var reads = 0;
+    await tester.pumpWidget(fixture(current: () => true, beforeLoad: () {
+      final pending = Completer<void>();
+      requests.add(pending);
+      return pending.future;
+    }, onRead: () => reads++));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    expect(find.text('Coba lagi'), findsOneWidget);
+    expect(find.textContaining('simpan draf'), findsOneWidget);
+    expect(reads, 0);
+    await tester.tap(find.text('Coba lagi'));
+    await tester.pump();
+    expect(requests.length, 2);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    expect(find.text('Coba lagi'), findsOneWidget);
+    expect(reads, 0);
+    // Late failure after retry/document navigation must not escape as an
+    // unhandled exception or trigger any user-data reads.
+    requests[0].completeError(StateError('late synthetic failure'));
+    requests[1].completeError(StateError('second late synthetic failure'));
+    await tester.pump();
+    expect(reads, 0);
+  });
 }

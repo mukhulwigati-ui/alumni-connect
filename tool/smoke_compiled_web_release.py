@@ -14,7 +14,8 @@ import subprocess
 import tempfile
 import threading
 from playwright.sync_api import sync_playwright
-from web_release_assets import bundle, digest
+from web_release_assets import bundle, digest, retain
+from urllib.parse import urlsplit
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -28,8 +29,10 @@ def server(root):
     return httpd, f"http://127.0.0.1:{httpd.server_port}/"
 
 
-def compiler_fixture(page, root, origin):
-    """Use the exact installed Dart compiler and its real generated part files."""
+def compiler_fixture(page, root):
+    """Use actual Dart outputs and simulate Pages replacing its served directory."""
+    manifests = {}
+    public = root / "live"
     for marker in ("old", "new"):
         source = root / marker
         source.mkdir()
@@ -43,25 +46,45 @@ def compiler_fixture(page, root, origin):
                         str(source/"main.dart")], check=True)
         prefix, files = bundle(source, (source/"main.dart.js").read_bytes(), None)
         assert any(name.endswith(".part.js") for name in files)
+        snapshot = root / f"{marker}-publish"
+        snapshot.mkdir()
         for name, data in files.items():
-            path = root / name
+            path = snapshot / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         main = next(name for name in files if name.endswith(".dart.js"))
-        (root/f"{marker}.html").write_text(
+        (snapshot/"index.html").write_text(
             f'<button id="load">Load</button><p id="result"></p><script defer src="/{main}"></script>')
-    old = page.context.new_page()
-    old.goto(origin+"old.html")
-    page.goto(origin+"new.html")
-    # Old and new compiler modules resolve from their own versioned directory.
-    # Keep old tab open, navigate new tab to new bundle, then load old module.
-    for tab, marker in ((page, "new"), (old, "old")):
-        with tab.expect_response(lambda r: r.url.endswith(".part.js")) as event:
-            tab.locator("#load").click()
-        assert event.value.status == 200
-        assert "/releases/" in event.value.url
-        tab.wait_for_function(f"document.querySelector('#result').textContent === '{marker}'")
-    old.close()
+        manifest = {"commit": ("a" if marker == "old" else "b") * 40,
+            "release_files": {name:{"sha256":digest(data),"size":len(data)} for name,data in files.items()}}
+        (snapshot/"release.json").write_text(json.dumps(manifest))
+        manifests[marker] = manifest
+    (root/"old-publish").rename(public)
+    httpd,origin=server(public)
+    try:
+        old=page.context.new_page()
+        old.goto(origin)
+        # Old tab loaded main JS; it has never attempted to load its module.
+        assert old.locator("#result").inner_text() == ""
+        def previous_fetch(url,limit):
+            data=(public/urlsplit(url).path.lstrip("/")).read_bytes()
+            assert len(data) <= limit
+            return data
+        replacement=root/"new-publish"
+        retain(replacement,manifests["new"],fetch=previous_fetch)
+        # Real serving directory replacement, not two simultaneously active roots.
+        public.rename(root/"retired")
+        replacement.rename(public)
+        page.goto(origin)
+        for tab,marker in ((page,"new"),(old,"old")):
+            with tab.expect_response(lambda response: response.url.endswith(".part.js")) as event:
+                tab.locator("#load").click()
+            assert event.value.status == 200
+            assert "/releases/" in event.value.url
+            tab.wait_for_function(f"document.querySelector('#result').textContent === '{marker}'")
+        old.close()
+    finally:
+        httpd.shutdown()
 
 
 def main():
@@ -105,13 +128,8 @@ def main():
             print("actual_compiled_signed_out_startup", json.dumps(metrics), flush=True)
         finally:
             httpd.shutdown()
-        fixture_root=Path(temporary)
-        httpd, origin=server(fixture_root)
-        try:
-            compiler_fixture(page, fixture_root, origin)
-            print("actual_dart_compiler_old_and_new_chunk_paths_passed", flush=True)
-        finally:
-            httpd.shutdown()
+        compiler_fixture(page, Path(temporary))
+        print("actual_dart_compiler_N_minus_1_open_tab_after_directory_replace_passed", flush=True)
         browser.close()
 
 if __name__ == "__main__":
