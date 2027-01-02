@@ -24,7 +24,12 @@ export async function startFixture(port=0) {
  const bucket={get:async(key)=>{
   counts['bucket.get']=(counts['bucket.get']||0)+1;
   const bytes=media.get(key);return bytes?{body:new Uint8Array(bytes),size:bytes.length,httpMetadata:{contentType:'image/webp'}}:null;
+ },put:async(key,bytes,opts)=>{
+   if(media.has(key))return null;
+   if(opts?.httpMetadata?.contentType!=='image/webp')return null;
+   counts['bucket.put']=(counts['bucket.put']||0)+1;media.set(key,Buffer.from(bytes));return {etag:'fixture'};
  }};
+
  function token(x){
   const header=b64({alg:'HS256',typ:'JWT'}), payload=b64({sub:x.id,email:x.email,role:'authenticated',aud:'authenticated',jti:randomBytes(16).toString('hex'),exp:Math.floor(Date.now()/1000)+3600,iat:Math.floor(Date.now()/1000)});
   const body=header+'.'+payload; const value=body+'.'+createHmac('sha256',secret).update(body).digest('base64url');
@@ -43,9 +48,10 @@ export async function startFixture(port=0) {
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
    let body={};if(req.method==='POST'||req.method==='PATCH'){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
-   if(route.startsWith('/media/photos/')&&req.method==='GET'){
-    const response=await handleMedia(new Request(url+route,{headers:{authorization:req.headers.authorization||''}}),{
-     MEDIA_BUCKET:bucket,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_test',MEDIA_QUOTA_SECRET:stage.quotaSecret,MEDIA_QUOTA_MODE:'normal'
+   if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/'))&&['GET','PUT'].includes(req.method)){
+    let bytes;if(req.method==='PUT'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Exceeded cap'});chunks.push(chunk);}bytes=Buffer.concat(chunks);}
+    const response=await handleMedia(new Request(url+req.url,{method:req.method,headers:{authorization:req.headers.authorization||'',...(bytes?{'content-type':req.headers['content-type']||'','content-length':String(bytes.length)}:{})},body:bytes}),{
+     MEDIA_BUCKET:bucket,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_test',MEDIA_QUOTA_SECRET:stage.quotaSecret,MEDIA_QUOTA_MODE:'normal',MEDIA_UPLOADS:'true'
     });
     res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
    }
@@ -60,7 +66,7 @@ export async function startFixture(port=0) {
    if(route==='/auth/v1/user')return send(200,user(x));
    if(route==='/auth/v1/logout'){sessions.delete(auth);return send(200,{});}
    if(route==='/rest/v1/rpc/fam_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_quota_mode() as value'))[0].value);
-   if(route==='/rest/v1/rpc/fam_media_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_media_quota_mode(false) as value'))[0].value);
+   if(route==='/rest/v1/rpc/fam_media_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_media_quota_mode($1::boolean) as value',[body.writing===true]))[0].value);
    if(route==='/rest/v1/rpc/fam_terms_receipt'){
     const rows=await stage.asUser(x.id,'select public.fam_terms_receipt($1::uuid,$2::text,$3::boolean) as value',[body.sid,body.version_id,body.accept_now]);
     return send(200,rows[0].value);
@@ -144,6 +150,40 @@ export async function startFixture(port=0) {
     const cols=projection(u,['id','registration_status','created_at','read_at']),offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
     if(!Number.isInteger(offset)||offset<0||offset>60000||!Number.isInteger(limit)||limit<1||limit>30)return send(400,{message:'Invalid paging'});
     return send(200,await stage.asUser(x.id,'select '+cols+' from public.fam_registration_notifications where school_id=$1 and ($4::boolean is false or read_at is null) order by created_at desc,id desc limit $2 offset $3',[sid,limit,offset,u.searchParams.get('read_at')==='is.null']));
+   }
+   const bulletinRpc={
+    fam_is_admin:['uuid',['sid']],
+    fam_reserve_bulletin_photo:['text,uuid,uuid',['kind','target_id','previous_key']],
+    fam_set_bulletin_photo:['text,uuid,uuid,uuid,text',['kind','target_id','new_key','previous_key','proof']]
+   };
+   if(Object.hasOwn(bulletinRpc,rpc)){
+    const [types,keys]=bulletinRpc[rpc],args=types.split(',').map((t,i)=>'$'+(i+1)+'::'+t).join(',');
+    const rows=await stage.asUser(x.id,'select public.'+rpc+'('+args+') as value',keys.map(k=>body[k]??null));return send(200,rows[0]?.value??null);
+   }
+   if(['/rest/v1/fam_announcements','/rest/v1/alumni_events'].includes(route)){
+    const table=route.endsWith('fam_announcements')?'fam_announcements':'alumni_events',agenda=table==='alumni_events';
+    const fields=['id','school_id','title','body','created_at','photo_key',...(agenda?['location','starts_at','ends_at']:[])],columns=projection(u,fields);
+    if(req.method==='POST'||req.method==='PATCH'){
+     const keys=Object.keys(body),allowed=['title','body',...(agenda?['location','starts_at','ends_at']:[]),...(req.method==='POST'?['school_id']:[])];
+     if(!keys.length||keys.some(k=>!allowed.includes(k)))return send(400,{message:'Invalid fields'});
+     let sql,args;
+     if(req.method==='POST'){sql='insert into public.'+table+'('+keys.join(',')+') values('+keys.map((k,i)=>'$'+(i+1)).join(',')+') returning '+columns;args=keys.map(k=>body[k]);}
+     else{sql='update public.'+table+' set '+keys.map((k,i)=>k+'=$'+(i+3)).join(',')+' where school_id=$1 and id=$2 returning '+columns;args=[eq(u.searchParams,'school_id'),eq(u.searchParams,'id'),...keys.map(k=>body[k])];}
+     const rows=await stage.asUser(x.id,sql,args);return respondRows(req,send,rows,req.method==='POST'?201:200);
+    }
+    if(req.method==='DELETE')return respondRows(req,send,await stage.asUser(x.id,'delete from public.'+table+' where school_id=$1 and id=$2 returning '+columns,[eq(u.searchParams,'school_id'),eq(u.searchParams,'id')]));
+    const sid=u.searchParams.has('school_id')?eq(u.searchParams,'school_id'):null;
+    if(u.searchParams.has('id'))return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.'+table+' where id=$1 and ($2::uuid is null or school_id=$2) limit 1',[eq(u.searchParams,'id'),sid]));
+    const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')),order=u.searchParams.get('order'),or=u.searchParams.get('or');
+    if(!Number.isInteger(offset)||offset<0||offset>20000||!Number.isInteger(limit)||limit<1||limit>21||!sid)return send(400,{message:'Invalid paging'});
+    let sql='select '+columns+' from public.'+table+' where school_id=$1',args=[sid,limit,offset];
+    if(agenda){
+     const m=/^\(ends_at\.(lt|gte)\.([^,]+),and\(ends_at\.is\.null,starts_at\.\1\.([^,]+)\)\)$/.exec(or||'');
+     if(!m||m[2]!==m[3]||!Number.isFinite(Date.parse(m[2])))return send(400,{message:'Invalid date filter'});
+     sql+=' and coalesce(ends_at,starts_at) '+(m[1]==='lt'?'<':'>=')+' $4::timestamptz';args.push(m[2]);
+    }
+    const direction=agenda&&order==='starts_at.asc,id.asc'?'asc':'desc',field=agenda?'starts_at':'created_at';
+    return respondRows(req,send,await stage.asUser(x.id,sql+' order by '+field+' '+direction+',id '+direction+' limit $2 offset $3',args));
    }
    if(route==='/rest/v1/rpc/fam_member_preferences'){
     return send(200,await stage.asUser(x.id,'select * from public.fam_member_preferences($1::uuid)',[body.sid]));

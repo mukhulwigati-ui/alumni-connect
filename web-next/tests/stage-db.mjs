@@ -42,6 +42,7 @@ export async function startStageDb(){
    await db.query('insert into auth.users (id,email,email_confirmed_at) values ($1,$2,now())',[x.id,x.email]);
    await db.query('insert into public.memberships (school_id,user_id,display_name,status) values ($1,$2,$3,$4)',[x.school,x.id,x.name,x.status]);
   }
+  await db.query("insert into public.fam_announcements(id,school_id,title,body,author_id) values($1,$2,'Pengumuman sekolah lain (uji)','Jangan tampil di FAM',$3)",[postId(8100),otherSchool,identities[3].id]);
   // Synthetic directory rows, no real alumni information. A single synthetic
   // profile has a server-assigned management badge for visibility tests.
   for(let i=0;i<24;i++){

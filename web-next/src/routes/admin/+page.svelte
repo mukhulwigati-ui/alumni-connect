@@ -9,7 +9,7 @@
 <svelte:head><title>{data.title} | FAMEDIA</title></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Kembali ke Beranda</a></header>
 <main class="admin-shell"><div class="admin-hero"><p>FAM FAALUJA · PENGELOLAAN</p><h1>{data.title}</h1><p>Kelola komunitas dengan aman. Hak akses telah diperiksa oleh server.</p></div>
-<nav class="profile-tabs admin-nav"><a href="/admin">Ringkasan</a>{#if canAdmin(data.role)}<a href="?view=pending">Pendaftaran</a><a href="?view=alerts">Notifikasi</a><a href="?view=roles">Jabatan</a>{/if}<a href="?view=posts">Moderasi</a><a href="?view=comments">Komentar</a><a href="?view=profiles">Profil</a><a href="?view=messages">Pesan dilaporkan</a>{#if data.role==='super_admin'}<a href="?view=audit">Audit</a>{/if}</nav>
+<nav class="profile-tabs admin-nav"><a href="/admin">Ringkasan</a>{#if canAdmin(data.role)}<a href="?view=pending">Pendaftaran</a><a href="?view=alerts">Notifikasi</a><a href="?view=roles">Jabatan</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a>{/if}<a href="?view=posts">Moderasi</a><a href="?view=comments">Komentar</a><a href="?view=profiles">Profil</a><a href="?view=messages">Pesan dilaporkan</a>{#if data.role==='super_admin'}<a href="?view=audit">Audit</a>{/if}</nav>
 {#if form?.message}<p class="notice" role="alert">{form.message}</p>{/if}
 <h2>{names[data.view]}</h2>
 {#if data.view==='summary'}

@@ -428,3 +428,62 @@ test('moderation only selected reported DM, cannot browse general Inbox or raw m
  assert.doesNotMatch(await(await m('/admin?view=messages')).text(),/Pesan bukti sintetik/);
  await assert.rejects(fixture.stage.asUser(memberId(1002),'select * from fam_private.direct_messages'),/permission denied/i);
 });
+
+test('bulletin and agenda scoped read/admin CRUD, validated WIB, terms and CSRF',async()=>{
+ const a=client();await login(a,'directory0@example.invalid');
+ const ordinary=client();await login(ordinary,'approved@example.invalid');
+ const mod=client();await login(mod,'directory2@example.invalid');
+ const form={title:'Pengumuman sintetis',body:'Isi pengumuman uji',terms:'yes'};
+ for(const c of [ordinary,mod])assert.equal((await submit(c,'/bulletin/announcement?/save',form)).status,403);
+ assert.equal((await submit(a,'/bulletin/announcement?/save',form,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(a,'/bulletin/announcement?/save',form)).status,303);
+ const s='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const rows=await fixture.stage.asUser(memberId(1000),"select id,title from public.fam_announcements where school_id=$1 and title=$2",[s,form.title]);
+ assert.equal(rows.length,1);const id=rows[0].id;
+ const visible=await ordinary('/bulletin/announcement');privateHeaders(visible);const visibleText=await visible.text();assert.match(visibleText,/Pengumuman sintetis/);assert.doesNotMatch(visibleText,/Pengumuman sekolah lain/);
+ assert.equal((await submit(a,'/bulletin/announcement?/save',{...form,id:memberId(8100),title:'forged cross-school'})).status,409);
+ for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await c('/bulletin/announcement')).status,403);}
+ assert.equal((await submit(ordinary,'/bulletin/announcement?/save',{...form,id,title:'forged'})).status,403);
+ assert.equal((await submit(mod,'/bulletin/announcement?/remove',{id,scope:'entry',confirm:'yes'})).status,403);
+ assert.equal((await submit(a,'/bulletin/announcement?/save',{...form,id,title:'Pengumuman diedit uji'})).status,303);
+ assert.match(await(await ordinary('/bulletin/announcement')).text(),/Pengumuman diedit uji/);
+ const event={title:'Agenda sintetis',body:'Agenda uji',location:'Jepara',starts_at:'2028-01-02T10:00',ends_at:'2028-01-02T11:30',terms:'yes'};
+ assert.equal((await submit(a,'/bulletin/agenda?/save',{...event,starts_at:'2028-02-31T10:00'})).status,400);
+ assert.equal((await submit(a,'/bulletin/agenda?/save',{...event,ends_at:'2028-01-02T09:00'})).status,400);
+ assert.equal((await submit(a,'/bulletin/agenda?/save',event)).status,303);
+ assert.match(await(await ordinary('/bulletin/agenda')).text(),/Agenda sintetis/);
+ assert.doesNotMatch(await(await ordinary('/bulletin/agenda?past=yes')).text(),/Agenda sintetis/);
+ assert.equal((await submit(a,'/bulletin/agenda?/save',{...event,title:'Agenda lampau uji',starts_at:'2020-01-01T08:00',ends_at:''})).status,303);
+ assert.match(await(await ordinary('/bulletin/agenda?past=yes')).text(),/Agenda lampau uji/);
+});
+test('bulletin private Worker photo upload, compare-and-swap, scoped read and deletion',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const a=client();await login(a,'directory0@example.invalid');
+ const u=client();await login(u,'approved@example.invalid');
+ const m=client();await login(m,'directory2@example.invalid');
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const rows=await fixture.stage.asUser(memberId(1000),"select id,photo_key from public.fam_announcements where school_id=$1 and title='Pengumuman diedit uji'",[sid]);
+ const id=rows[0].id,path='/media/bulletin/announcement/'+id;
+ const bytes=await readFile(new URL('./media/portrait.webp',import.meta.url));
+ const upload=(c,key='',headers={},body=bytes)=>c(path+'?previous='+key,{method:'PUT',headers:{origin,'content-type':'image/webp',...headers},body});
+ const putBefore=fixture.counts['bucket.put']||0;
+ await fixture.stage.setQuotaMode(3);try{assert.equal((await upload(a)).status,429);}finally{await fixture.stage.setQuotaMode(0);}
+ assert.equal((await upload(u)).status,403);assert.equal((await upload(m)).status,403);
+ assert.equal((await upload(a,'',{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await upload(a,'',{},Buffer.alloc(80))).status,415);
+ assert.equal(fixture.counts['bucket.put']||0,putBefore);
+ const r=await upload(a);assert.equal(r.status,201);
+ const getKey=async()=>(await fixture.stage.asUser(memberId(1000),"select photo_key from public.fam_announcements where id=$1",[id]))[0].photo_key;
+ const key=await getKey();assert.ok(key);assert.equal((await upload(a)).status,409);
+ const read=await u(path+'/'+key);assert.equal(read.status,200);assert.match(read.headers.get('cache-control'),/private, no-store/);assert.match(read.headers.get('x-robots-tag'),/noindex/);assert.equal(read.headers.get('content-type'),'image/webp');assert.deepEqual(Buffer.from(await read.arrayBuffer()),bytes);
+ assert.match(await(await u('/bulletin/announcement')).text(),new RegExp(path+'/'+key));
+ const outside=client();await login(outside,'outside@example.invalid');
+ assert.equal((await outside(path+'/'+key)).status,404);assert.equal((await client()(path+'/'+key)).status,401);
+ assert.equal((await submit(u,'/bulletin/announcement?/remove',{id,key,scope:'photo',confirm:'yes'})).status,403);
+ assert.equal((await upload(a,key)).status,201);const newer=await getKey();assert.notEqual(newer,key);assert.equal((await u(path+'/'+key)).status,404);
+ assert.equal((await submit(a,'/bulletin/announcement?/remove',{id,key,scope:'photo',confirm:'yes'})).status,409);
+ assert.equal((await submit(a,'/bulletin/announcement?/remove',{id,key:newer,scope:'photo',confirm:'yes'})).status,303);
+ assert.equal(await getKey(),null);assert.equal((await u(path+'/'+newer)).status,404);
+ assert.equal((await submit(a,'/bulletin/announcement?/remove',{id,scope:'entry',confirm:'yes'})).status,303);
+ assert.doesNotMatch(await(await u('/bulletin/announcement')).text(),/Pengumuman diedit uji/);
+});
