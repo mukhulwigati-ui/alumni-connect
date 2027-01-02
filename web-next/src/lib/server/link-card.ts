@@ -37,7 +37,7 @@ export async function readLinkCard(db:SupabaseClient,user:User,id:string){
  try{
   // Only the fixed configured Worker endpoint, UUID, no viewer credentials
   // or arbitrary URLs. The Worker revalidates public visibility per request.
-  const r=await fetch(new URL('/link-preview/'+id,config.url),{headers:{accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const r=await fetch(new URL('/link-preview/'+id,config.url),{headers:{accept:'application/json'},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!r.ok||!r.body||!/^application\/json(?:;|$)/i.test(r.headers.get('content-type')||'')||Number(r.headers.get('content-length'))>maxResponse){await r.body?.cancel();return {status:404};}
   const reader=r.body.getReader();let size=0;const chunks:Uint8Array[]=[];
   try{for(;;){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>maxResponse){await reader.cancel();return {status:404};}chunks.push(part.value);}}finally{reader.releaseLock();}

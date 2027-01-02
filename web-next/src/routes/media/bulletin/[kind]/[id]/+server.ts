@@ -30,7 +30,7 @@ export const PUT:RequestHandler=async({locals,params,url,request})=>{
   if(size<30)return respond(415);
   const bytes=new Uint8Array(size);let offset=0;for(const part of chunks){bytes.set(part,offset);offset+=part.length;}
   const up=new URL('/media/bulletin-photos/'+params.kind+'/'+params.id,config.url);up.searchParams.set('previous',previous);
-  const r=await fetch(up,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'image/webp'},body:bytes,redirect:'error',signal:AbortSignal.timeout(10000)});
+  const r=await fetch(up,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'image/webp'},body:bytes,redirect:'manual',signal:AbortSignal.timeout(10000)});
   await r.body?.cancel();
   return respond(r.status===201?201:[400,401,403,404,409,413,415,429,503].includes(r.status)?r.status:503);
  }catch{return respond(503);}

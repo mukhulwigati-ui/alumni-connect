@@ -24,7 +24,7 @@ export async function uploadDiscussionPhoto(db:SupabaseClient,kind:PhotoKind,id:
  try{
   const {data,error}=await db.auth.getSession(),token=data.session?.access_token;
   if(error||!token||!/^\S+$/.test(token))return 401;
-  const r=await fetch(new URL(urls[kind]+id,config.url),{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'image/webp'},body:blob,redirect:'error',signal:AbortSignal.timeout(10000)});
+  const r=await fetch(new URL(urls[kind]+id,config.url),{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'image/webp'},body:blob,redirect:'manual',signal:AbortSignal.timeout(10000)});
   await r.body?.cancel();return [200,201,400,401,403,404,409,413,415,429,503].includes(r.status)?r.status:503;
  }catch{return 503;}
 }
@@ -34,7 +34,7 @@ export async function readDiscussionPhoto(db:SupabaseClient|null,kind:PhotoKind,
   // Upstream Worker verifies identity, RLS and quota, not cookie claims.
   const {data,error}=await db.auth.getSession(),token=data.session?.access_token;
   if(error||!token||!/^\S+$/.test(token))return reply(401);
-  const response=await fetch(new URL(urls[kind]+id,config.url),{headers:{authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const response=await fetch(new URL(urls[kind]+id,config.url),{headers:{authorization:'Bearer '+token},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!response.ok){await response.body?.cancel();return reply(response.status===503||response.status===429?503:response.status===401?401:404);}
   const mime=response.headers.get('content-type')||'',length=Number(response.headers.get('content-length'));
   if(!['image/jpeg','image/png','image/webp'].includes(mime)||!Number.isInteger(length)||length<1||length>2*1024*1024||!response.body){await response.body?.cancel();return reply(404);}

@@ -17,7 +17,7 @@ export const GET:RequestHandler=async({locals,params})=>{
   const {data,error}=await locals.supabase.auth.getSession();
   const token=data.session?.access_token;
   if(error||!token||!/^\S+$/.test(token))return deny(401);
-  const r=await fetch(new URL('/storage/v1/object/fam-avatars/'+params.id+'/'+params.kind,config.url),{headers:{authorization:'Bearer '+token,apikey:config.key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const r=await fetch(new URL('/storage/v1/object/fam-avatars/'+params.id+'/'+params.kind,config.url),{headers:{authorization:'Bearer '+token,apikey:config.key},redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!r.ok){await r.body?.cancel();return deny(r.status===401?401:r.status===503||r.status===429?503:404);}
   const type=r.headers.get('content-type')||'',length=Number(r.headers.get('content-length'));
   if(!types.has(type)||!Number.isInteger(length)||length<1||length>maxBytes||!r.body){await r.body?.cancel();return deny();}

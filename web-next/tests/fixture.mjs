@@ -12,7 +12,7 @@ function user(x){return {id:x.id,email:x.email,aud:'authenticated',role:'authent
 export async function startFixture(port=0) {
  const stage=await startStageDb();
  const originalFetch=globalThis.fetch,originalCaches=globalThis.caches,publicCache=new Map();
- let linkMode='normal';
+ let linkMode='normal',redirectProxy=false;
  const syntheticPublisher='https://radio-public.example.org',syntheticDb='https://fixture-db.example.org';
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
  globalThis.caches={default:{match:async key=>publicCache.get(key.url)?.clone(),put:async(key,value)=>publicCache.set(key.url,value.clone())}};
@@ -83,6 +83,7 @@ export async function startFixture(port=0) {
   counts[route]=(counts[route]||0)+1;
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
+   if(redirectProxy&&(/^(?:\/media\/(?:photos|comment-photos|bulletin-photos)\/|\/storage\/v1\/object\/fam-avatars\/|\/link-preview\/)/.test(route))){res.writeHead(302,{location:url+'/redirect-target'});return res.end();}
    let body={};if((req.method==='POST'||req.method==='PATCH'||req.method==='PUT'&&route==='/auth/v1/user')&&!(req.method==='POST'&&route.startsWith('/storage/v1/object/fam-avatars/'))){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
    if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/')||route.startsWith('/media/comment-photos/'))&&['GET','PUT'].includes(req.method)){
     let bytes;if(req.method==='PUT'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Exceeded cap'});chunks.push(chunk);}bytes=Buffer.concat(chunks);}
@@ -481,7 +482,7 @@ export async function startFixture(port=0) {
   }
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
- return {url,counts,stage,setLinkMode:mode=>{linkMode=mode;},confirmation:email=>confirmations.get(email)?.code,pkce:email=>{const v=confirmations.get(email)?.pkce;return v?{code:v.code,flowId:v.flowId}:null;},expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
+ return {url,counts,stage,setProxyRedirect:value=>{redirectProxy=value;},setLinkMode:mode=>{linkMode=mode;},confirmation:email=>confirmations.get(email)?.code,pkce:email=>{const v=confirmations.get(email)?.pkce;return v?{code:v.code,flowId:v.flowId}:null;},expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
   if(!email.endsWith('@example.invalid')||newAccounts.has(email))throw Error('Invalid fixture invitation');
   const x={id:postId(nextAccount++),email,password:randomBytes(32).toString('hex'),confirmed:false};newAccounts.set(email,x);await stage.createAuth(x.id,x.email);return createConfirmation(x,'invite');
  },failPassword:email=>passwordFailures.add(email),activeSessions:email=>[...sessions.values()].filter(x=>x.email===email).length,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}};

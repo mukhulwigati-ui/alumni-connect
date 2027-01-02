@@ -1242,3 +1242,16 @@ test('approved navigation exposes verified own admin center only, mobile profile
  const r=await member('/profile/me');assert.equal(r.status,303);assert.equal(r.headers.get('location'),profilePath(11));
  assert.equal((await client()('/profile/me')).headers.get('location'),'/');
 });
+
+test('manual upstream redirect is denied without forwarding a private token or following location',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const opId=op();assert.equal((await submit(c,'/feed?/publish',{operation:opId,body:'https://radio-public.example.org/news',audience:'public',publicConsent:'yes',terms:'yes'})).status,303);
+ const id=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[opId]))[0].id;
+ const calls=fixture.counts['/redirect-target']||0;
+ fixture.setProxyRedirect(true);
+ try{
+  for(const url of [path(100),profilePhoto(11,'avatar'),'/api/link-preview/'+id]){const r=await c(url);assert.ok(r.status>=400&&r.status<600);assert.doesNotMatch(await r.text(),/redirect-target/);}
+  assert.equal(fixture.counts['/redirect-target']||0,calls);
+ }finally{fixture.setProxyRedirect(false);}
+ assert.equal((await c(path(100))).status,200);
+});
