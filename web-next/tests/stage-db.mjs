@@ -38,6 +38,7 @@ export async function startStageDb(){
   await db.exec(await readFile(new URL('../draft-migrations/003_web_konsul_bounded.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../draft-migrations/004_web_promotion_cas.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../draft-migrations/005_web_notifications.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../draft-migrations/006_web_mention_search.sql',import.meta.url),'utf8'));
   const quotaSecret=randomBytes(32).toString('hex');
   await db.query("insert into vault.decrypted_secrets(name,decrypted_secret) values ('fam_r2_quota_secret',$1)",[quotaSecret]);
   await db.exec("insert into public.schools(id,name) values ('"+otherSchool+"','Other school fixture')");

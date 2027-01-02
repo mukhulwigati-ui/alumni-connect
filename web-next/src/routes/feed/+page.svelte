@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MentionEditor from '#lib/MentionEditor.svelte';
  import {enhance} from '$app/forms';
  import {notificationLabel} from '#lib/notifications.ts';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
@@ -26,8 +27,7 @@
  {#if data.term}<p class="muted">Hasil untuk “{data.term}” · <a href="/feed">Hapus pencarian</a></p>{:else if data.rankingFailed}<p class="notice">Peringkat belum tersedia. Menampilkan postingan terbaru.</p>{/if}
  {#if data.quotaMode<3&&!data.term}
  <form class="composer" method="POST" enctype="multipart/form-data" action="?/publish" use:enhance={preparePhotoForm(text=>photoError=text)}>
-  <label for="post-text">Buat postingan</label>
-  <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" rows="3" value={form?.draft?.body??''}></textarea>
+  <MentionEditor id="post-text" label="Buat postingan" placeholder="Apa kabar, Alumni?" maxlength={2000} rows={3} value={form?.draft?.body??''}/>
   <input type="hidden" name="operation" value={form?.draft?.operation??data.operation}/>
   <label>Foto (opsional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>{#if photoError}<p class="notice" role="alert">{photoError}</p>{/if}
   <details open={Boolean(form?.draft?.pollOptions?.some(x=>x))}><summary>Buat polling (opsional)</summary><p class="small muted">Tuliskan pertanyaan pada isi postingan, minimal dua pilihan.</p>{#each [1,2,3,4] as n}<label>Pilihan {n}<input name={'option'+n} maxlength="60" value={form?.draft?.pollOptions?.[n-1]??''}/></label>{/each}<label>Durasi<select name="pollHours" value={form?.draft?.pollHours??'24'}><option value="1">1 jam</option><option value="24">1 hari</option><option value="72">3 hari</option><option value="168">7 hari</option></select></label></details>

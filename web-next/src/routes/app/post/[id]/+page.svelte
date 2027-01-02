@@ -1,4 +1,5 @@
 <script lang="ts">
+ import MentionEditor from '#lib/MentionEditor.svelte';
  import {enhance} from '$app/forms';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import DiscussionPhotoUpload from '#lib/DiscussionPhotoUpload.svelte';
@@ -36,13 +37,13 @@
  {#if form&&'shareError' in form&&form.shareError}<p class="notice" role="alert">{form.shareError}</p>{/if}
  <form method="POST" action="?/share"><input type="hidden" name="operation" value={form&&'shareDraft' in form&&form.shareDraft?.kind==='repost'?form.shareDraft.operation:data.repostOperation}/>
  {#if form&&'shareDraft' in form&&form.shareDraft?.kind==='repost'&&form.shareTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}<button class="secondary compact" name="kind" value="repost" disabled={data.quotaMode>=3}>Repost</button></form>
- <form method="POST" action="?/share"><input type="hidden" name="operation" value={form&&'shareDraft' in form&&form.shareDraft?.kind==='quote'?form.shareDraft.operation:data.quoteOperation}/><label>Kutip postingan<textarea name="body" maxlength="2000" rows="3" required value={form&&'shareDraft' in form?form.shareDraft?.body??'':''}></textarea></label>
+ <form method="POST" action="?/share"><input type="hidden" name="operation" value={form&&'shareDraft' in form&&form.shareDraft?.kind==='quote'?form.shareDraft.operation:data.quoteOperation}/><MentionEditor label="Kutip postingan" maxlength={2000} rows={3} required value={form&&'shareDraft' in form?form.shareDraft?.body??'':''}/>
  {#if form&&'shareDraft' in form&&form.shareDraft?.kind==='quote'&&form.shareTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}<button name="kind" value="quote" class="secondary compact" disabled={data.quotaMode>=3}>Kutip postingan</button></form>
  </details>{/if}
  {#if form&&'manageError' in form&&form.manageError}<p class="notice" role="alert">{form.message}</p>{/if}
  {#if form&&'manageSuccess' in form}<p class="notice" role="status">{form.manageSuccess}</p>{/if}
  {#if data.post.own&&!data.post.is_repost&&!data.post.original_post_id&&!data.post.body.startsWith('[UMKM FAM]')}
- <details open={Boolean(form&&'editDraft' in form&&form.editDraft!==undefined)}><summary>Edit postingan</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="edit"/><label>Isi postingan<textarea name="body" required maxlength="5000" rows="4" value={form&&'editDraft' in form&&form.editDraft!==undefined?form.editDraft:data.post.body}></textarea></label>
+ <details open={Boolean(form&&'editDraft' in form&&form.editDraft!==undefined)}><summary>Edit postingan</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="edit"/><MentionEditor label="Isi postingan" required maxlength={5000} rows={4} value={form&&'editDraft' in form&&form.editDraft!==undefined?form.editDraft:data.post.body}/>
  {#if form&&'manageTerms' in form&&form.manageTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}
  <button class="secondary compact" disabled={data.quotaMode>=3}>Simpan perubahan</button></form></details>
  <details open={Boolean(form&&'manageTerms' in form&&form.manageTerms&&!('editDraft' in form&&form.editDraft!==undefined))}><summary>Ubah audiens</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="visibility"/>
@@ -62,7 +63,7 @@
    <form class="reply-form" method="POST" enctype="multipart/form-data" action={data.actionUrl} use:enhance={preparePhotoForm(text=>photoErrors[operation]=text)}>
     <input type="hidden" name="operation" value={form?.draft?.parentId===parent?form.draft.operation:operation}/>
     <input type="hidden" name="parent" value={parent??''}/>
-    <label class="small">{parent?'Tulis balasan':'Tulis komentar'}<textarea name="body" maxlength="4000" rows="2" placeholder={parent?'Balas komentar…':'Tulis komentar…'} value={form?.draft?.parentId===parent?form.draft.body:''}></textarea></label>
+    <MentionEditor label={parent?'Tulis balasan':'Tulis komentar'} maxlength={4000} rows={2} placeholder={parent?'Balas komentar…':'Tulis komentar…'} value={form?.draft?.parentId===parent?form.draft.body:''}/>
     <label class="small">Foto (opsional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>{#if photoErrors[operation]}<p class="notice" role="alert">{photoErrors[operation]}</p>{/if}
     {#if form?.draft?.parentId===parent&&'needsTerms' in form&&form.needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}
     {#if form?.draft?.parentId===parent&&form.message}<p class="notice" role="alert">{form.message}</p>{/if}

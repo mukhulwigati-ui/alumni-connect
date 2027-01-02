@@ -1,5 +1,6 @@
 <script lang="ts">
  import type {ProfileDiscussion} from '#lib/server/profile-discussion.ts';
+ import MentionEditor from '#lib/MentionEditor.svelte';
  import {enhance} from '$app/forms';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
@@ -18,7 +19,7 @@
  {#snippet editor(parent:string|null,operation:string)}
  <form class="reply-form" method="POST" enctype="multipart/form-data" action={action} use:enhance={preparePhotoForm(text=>errors[operation]=text)}>
   <input type="hidden" name="postId" value={discussion.id}/><input type="hidden" name="parent" value={parent??''}/><input type="hidden" name="operation" value={match(parent)?draft?.operation:operation}/>
-  <label>{parent?'Tulis balasan':'Tulis komentar'}<textarea name="body" rows="2" maxlength="4000" value={match(parent)?draft?.body:''}></textarea></label>
+  <MentionEditor label={parent?'Tulis balasan':'Tulis komentar'} rows={2} maxlength={4000} value={match(parent)?draft?.body??'':''}/>
   <label>Foto (opsional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>
   {#if errors[operation]}<p class="notice" role="alert">{errors[operation]}</p>{/if}
   {#if match(parent)&&needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya setuju dengan <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}

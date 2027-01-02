@@ -108,6 +108,9 @@ export async function startFixture(port=0) {
     if(Object.keys(body).length)return send(400,{message:'No claim arguments allowed'});
     return send(200,(await stage.asUser(x.id,'select public.fam_claim_imported_alumni() as value'))[0].value);
    }
+   if(route==='/rest/v1/rpc/fam_web_mention_search'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_web_mention_search($1::uuid,$2::text)',[body.sid,body.query_text]));
+   }
    if(route==='/rest/v1/rpc/fam_web_notifications'){
     return send(200,(await stage.asUser(x.id,'select public.fam_web_notifications($1::uuid,$2::integer,$3::boolean) as value',[body.sid,body.page_offset??0,body.badge_only??false]))[0].value);
    }

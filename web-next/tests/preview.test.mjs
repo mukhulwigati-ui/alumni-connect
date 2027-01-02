@@ -1018,3 +1018,23 @@ test('registration alerts are generic, scoped to owner and live administrator ro
  try{assert.equal((await get(1001)).rows.filter(n=>n.kind==='registration').length,0);assert.equal((await submit(admin,'/notifications?/open',{kind:'registration',id:own.id})).status,404);}
  finally{assert.equal((await submit(superAdmin,'/admin?/act',{kind:'roles',id:memberId(1001),decision:'admin',reason:'Pulihkan hak sintetis uji',confirm:'yes'})).status,303);}
 });
+
+test('mention search is explicit, minimal projected, recipient scoped and capped',async()=>{
+ const owner=client(),friend=client(),pending=client(),outside=client();
+ await login(owner,'approved@example.invalid');await login(friend,'friend@example.invalid');await login(pending,'pending@example.invalid');await login(outside,'outside@example.invalid');
+ const before=fixture.counts['/rest/v1/rpc/fam_web_mention_search']||0;
+ assert.equal((await client()('/api/mentions?q=alumni')).status,401);
+ assert.equal((await pending('/api/mentions?q=alumni')).status,403);
+ assert.equal((await outside('/api/mentions?q=alumni')).status,403);
+ for(const q of ['x','%25','abc&q=other','abc%2Cfoo','%00'])assert.equal((await owner('/api/mentions?q='+q)).status,400);
+ assert.equal(fixture.counts['/rest/v1/rpc/fam_web_mention_search']||0,before);
+ const r=await owner('/api/mentions?q=Alumni');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);const result=await r.json();
+ assert.equal(result.rows.length,20);assert.ok(result.rows.every(row=>Object.keys(row).sort().join(',')==='handle,name'));
+ const denied=await(await owner('/api/mentions?q=Salim')).json();assert.equal(denied.rows.length,0);
+ const visible=await(await friend('/api/mentions?q=Salim')).json();assert.ok(visible.rows.some(n=>n.name.includes('Salim')));
+ const own=await(await owner('/api/mentions?q=amin_baru')).json();assert.equal(own.rows.length,0);
+ const other=await(await friend('/api/mentions?q=%40amin_baru')).json();assert.ok(other.rows.some(n=>n.handle==='amin_baru'));
+ await fixture.stage.setQuotaMode(3);
+ try{assert.equal((await owner('/api/mentions?q=Alumni')).status,429);}finally{await fixture.stage.setQuotaMode(0);}
+ fixture.revoke('friend@example.invalid');assert.equal((await friend('/api/mentions?q=Alumni')).status,401);
+});
