@@ -17,6 +17,7 @@
  <p class="muted small">{[p.city,p.profession,p.cohort_number?'Angkatan '+p.cohort_number:null,p.graduation_year?'Lulus '+p.graduation_year:null].filter(Boolean).join(' · ')}</p>
  {#if p.whatsapp_number}<p class="small">WhatsApp (khusus anggota): {p.whatsapp_number}</p>{/if}
  {#if !data.own}<a class="secondary compact" href={"/inbox/"+p.user_id}>Kirim pesan</a>{/if}
+ {#if data.own&&data.role}<p><a class="secondary compact" href="/admin">Pusat Pengelolaan FAM</a></p>{/if}
  {#if data.own}<details open={Boolean(form&&'editError' in form&&form.editError)}><summary>Edit profil</summary>
   <form class="profile-edit" method="POST" action="?/edit">
    <label>Nama lengkap<input name="display_name" value={val(draft.display_name)} required minlength="2" maxlength="100"/></label>

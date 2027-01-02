@@ -13,6 +13,11 @@ export const identities=[
  {id:'00000000-0000-4000-8000-000000000015',email:'friend@example.invalid',name:'Ukasyah (uji)',status:'approved',school,readerOnly:true}
 ];
 export const postId=(i)=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
+export const managementIdentities=[
+ {id:postId(1000),email:'directory0@example.invalid',name:'Alumni 00 (uji)',status:'approved',school},
+ {id:postId(1001),email:'directory1@example.invalid',name:'Alumni 01 (uji)',status:'approved',school},
+ {id:postId(1002),email:'directory2@example.invalid',name:'Alumni 02 (uji)',status:'approved',school}
+];
 const dir=new URL('../../supabase/',import.meta.url);
 const read=p=>readFile(new URL(p,dir),'utf8');
 
@@ -45,6 +50,14 @@ export async function startStageDb(){
    await db.query('insert into public.memberships(school_id,user_id,display_name,status,city,profession,cohort_number,graduation_year) values($1,$2,$3,$4,$5,$6,$7,$8)',[school,id,name,'approved',i%2?'Banyumas':'Jepara','Profesi uji',12,2020]);
   }
   await db.query("insert into public.fam_admins(school_id,user_id,management_role) values($1,$2,'super_admin')",[school,postId(1000)]);
+  await db.query("insert into public.fam_admins(school_id,user_id,management_role) values($1,$2,'admin'),($1,$3,'moderator')",[school,postId(1001),postId(1002)]);
+  // Genuine self-claim trigger in isolated database, not a real signup or push.
+  const applicant=postId(1099);
+  await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[applicant,'applicant@example.invalid']);
+  await db.transaction(async tx=>{
+   await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[applicant]);
+   await tx.query("insert into public.memberships(school_id,user_id,display_name,status) values($1,$2,'Calon alumni uji','pending')",[school,applicant]);
+  });
   await db.query("update public.memberships set city='Jepara',profession='Pendidik',bio='Bio uji',cohort_number=12,graduation_year=2020 where user_id=$1 and school_id=$2",[identities[0].id,school]);
   // Existing test bootstrap omits platform storage select grant; use the same
   // test-only grant as supabase/tests/fixtures.sql, not a policy change.

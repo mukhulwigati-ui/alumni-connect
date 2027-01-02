@@ -367,3 +367,64 @@ test('chat quota, rate, block/unblock and session revocation enforce existing po
  for(let i=0;i<21;i++){const r=await inboxSend(after,15,'Rate '+i);if(r.status===429)break;assert.equal(r.status,303);sent++;}
  assert.ok(sent<21);assert.ok((await directRead(11,15)).length<=before+20);
 });
+
+test('management gate, summary cards and direct route/action denial',async()=>{
+ const s='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ for(const email of ['approved@example.invalid','pending@example.invalid','outside@example.invalid']){
+  const c=client();await login(c,email);
+  assert.equal((await c('/admin?view=pending')).status,403);
+  assert.equal((await submit(c,'/admin?/act',{kind:'roles',id:memberId(11),decision:'super_admin',reason:'forged role attempt',confirm:'yes',role:'super_admin'})).status,403);
+ }
+ const m=client();await login(m,'directory2@example.invalid');
+ const summary=await m('/admin');privateHeaders(summary);assert.equal(summary.status,200);
+ const html=await summary.text();assert.match(html,/Moderator Center/);assert.doesNotMatch(html,/href="\?view=pending"|href="\?view=roles"|href="\?view=approved"/);
+ for(const view of ['pending','approved','recent','audit','roles','alerts'])assert.equal((await m('/admin?view='+view)).status,403);
+ assert.equal((await submit(m,'/admin?/act',{kind:'pending',id:memberId(1099),decision:'approved',confirm:'yes'})).status,403);
+ const a=client();await login(a,'directory0@example.invalid');const r=await a('/admin');assert.equal(r.status,200);privateHeaders(r);
+ const page=await r.text();assert.match(page,/Super Admin Center/);assert.match(page,/href="\?view=pending"/);assert.match(page,/href="\?view=approved"/);assert.match(page,/href="\?view=recent"/);
+ assert.match(await (await a('/profile/'+memberId(1000))).text(),/Pusat Pengelolaan FAM/);
+ for(const view of ['pending','approved','recent','roles','resolved','audit','alerts','posts','comments','profiles','messages'])assert.equal((await a('/admin?view='+view)).status,200,view);
+ assert.equal((await a('/admin?view=roles&page=99999')).status,400);
+ assert.equal((await submit(a,'/admin?/act',{kind:'pending',id:memberId(1099),decision:'approved',confirm:'yes'},{origin:'https://bad.example.invalid'})).status,403);
+ await assert.rejects(fixture.stage.asUser(memberId(1000),'select public.fam_management_summary($1::uuid)',['10000000-0000-0000-0000-000000000002']),/Forbidden/);
+ await assert.rejects(fixture.stage.asUser(memberId(11),'select * from public.fam_pending($1::uuid,0)',[s]),/Forbidden/);
+});
+test('management registration alerts and decision isolated to approved administrator',async()=>{
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const a=client();await login(a,'directory0@example.invalid');
+ const admin=client();await login(admin,'directory1@example.invalid');
+ const readAlerts=id=>fixture.stage.asUser(memberId(id),'select id,read_at,registration_status from public.fam_registration_notifications where school_id=$1',[sid]);
+ const alerts=await readAlerts(1000),other=await readAlerts(1001);
+ assert.equal(alerts.length,1);assert.equal(other.length,1);assert.equal((await readAlerts(1002)).length,0);
+ const html=await(await a('/admin?view=alerts')).text();assert.match(html,/Pendaftaran menunggu pemeriksaan/);assert.doesNotMatch(html,/applicant_id|applicant@example.invalid/);
+ assert.equal((await submit(a,'/admin?/act',{kind:'alerts',id:other[0].id,decision:'read',confirm:'yes'})).status,303);assert.equal((await readAlerts(1001))[0].read_at,null);
+ assert.equal((await submit(a,'/admin?/act',{kind:'alerts',id:alerts[0].id,decision:'read',confirm:'yes'})).status,303);assert.ok((await readAlerts(1000))[0].read_at);
+ assert.match(await(await admin('/admin?view=pending')).text(),/Calon alumni uji/);
+ assert.equal((await submit(admin,'/admin?/act',{kind:'pending',id:memberId(1099),decision:'approved',confirm:'yes'})).status,303);
+ assert.doesNotMatch(await(await admin('/admin?view=pending')).text(),/Calon alumni uji/);
+ const membership=await fixture.stage.asUser(memberId(1099),'select status from public.memberships where school_id=$1 and user_id=$2',[sid,memberId(1099)]);assert.equal(membership[0].status,'approved');
+});
+test('role change audit: admin cannot escalate; super admin scoped actions',async()=>{
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const a=client();await login(a,'directory0@example.invalid');
+ const admin=client();await login(admin,'directory1@example.invalid');assert.equal((await admin('/admin?view=audit')).status,403);
+ const role=async(id)=>(await fixture.stage.asUser(memberId(id),'select public.fam_management_role($1) as role',[sid]))[0].role;
+ const form={kind:'roles',id:memberId(1003),decision:'super_admin',reason:'Skenario izin sintetis',confirm:'yes'};
+ assert.equal((await submit(admin,'/admin?/act',form)).status,403);assert.equal(await role(1003),null);
+ assert.equal((await submit(a,'/admin?/act',{...form,id:memberId(1000),decision:'member'})).status,403);
+ assert.equal((await submit(a,'/admin?/act',{...form,decision:'moderator'})).status,303);assert.equal(await role(1003),'moderator');
+ assert.match(await(await a('/admin?view=audit')).text(),/Skenario izin sintetis/);
+ assert.equal((await submit(a,'/admin?/act',{...form,decision:'member'})).status,303);assert.equal(await role(1003),null);
+});
+test('moderation only selected reported DM, cannot browse general Inbox or raw messages',async()=>{
+ const s='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const m=client();await login(m,'directory2@example.invalid');
+ const result=await m('/admin?view=messages');assert.equal(result.status,200);privateHeaders(result);const html=await result.text();
+ assert.match(html,/Pesan bukti sintetik/);assert.doesNotMatch(html,/Belum dibaca uji|Hapus untuk saya saja uji/);
+ const reports=(await fixture.stage.asUser(memberId(1002),'select public.fam_dm_reports_pending($1) as value',[s]))[0].value;
+ const id=reports.find(r=>r.body==='Pesan bukti sintetik').id;
+ assert.equal((await submit(m,'/admin?/act',{kind:'messages',id:String(id),decision:'remove',confirm:'yes'})).status,400);
+ assert.equal((await submit(m,'/admin?/act',{kind:'messages',id:String(id),decision:'resolve',confirm:'yes'})).status,303);
+ assert.doesNotMatch(await(await m('/admin?view=messages')).text(),/Pesan bukti sintetik/);
+ await assert.rejects(fixture.stage.asUser(memberId(1002),'select * from fam_private.direct_messages'),/permission denied/i);
+});

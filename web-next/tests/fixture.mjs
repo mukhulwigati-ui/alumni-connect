@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes,createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {handleMedia} from '../../cloudflare/media.mjs';
-import {startStageDb,school,identities,postId} from './stage-db.mjs';
+import {startStageDb,school,identities,managementIdentities,postId} from './stage-db.mjs';
 
 const password='synthetic-only';
 const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -50,7 +50,7 @@ export async function startFixture(port=0) {
     res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
    }
    if(route==='/auth/v1/token'&&u.searchParams.get('grant_type')==='password') {
-    const x=identities.find(x=>x.email===body.email);
+    const x=[...identities,...managementIdentities].find(x=>x.email===body.email);
     if(!x||body.password!==password) return send(400,{error:'invalid_grant',message:'Invalid login credentials'});
     return send(200,{access_token:token(x),refresh_token:randomBytes(24).toString('hex'),expires_in:3600,token_type:'bearer',user:user(x)});
    }
@@ -110,6 +110,40 @@ export async function startFixture(port=0) {
    if(Object.hasOwn(dmRpc,rpc)){
     const [sql,keys]=dmRpc[rpc];const rows=await stage.asUser(x.id,sql,keys.map(k=>body[k]??null));
     return send(200,rows[0]?.value??null);
+   }
+   const managementRpc={
+    fam_management_role:['uuid',['sid'],true],
+    fam_management_summary:['uuid',['sid'],true],
+    fam_pending:['uuid,int',['sid','page_offset']],
+    fam_management_members:['uuid,int',['sid','page_offset']],
+    fam_management_audit:['uuid,bigint',['sid','before_id']],
+    fam_my_resolved_reports:['uuid,int',['sid','page_offset']],
+    fam_reports_pending:['uuid',['sid']],
+    fam_pending_comment_reports:['uuid',['sid']],
+    fam_pending_profile_reports:['uuid',['sid']],
+    fam_dm_reports_pending:['uuid',['sid'],true],
+    fam_decide:['uuid,uuid,text',['sid','target','decision'],true],
+    fam_change_management_role:['uuid,uuid,text,text',['sid','target_id','requested_role','reason'],true],
+    fam_resolve_report:['uuid,bigint',['sid','rid'],true],
+    fam_remove_reported_post:['uuid,bigint',['sid','rid'],true],
+    fam_act_comment_report:['uuid,bigint,text',['sid','rid','decision'],true],
+    fam_resolve_profile_report:['uuid,bigint',['sid','rid'],true],
+    fam_dm_resolve_report:['uuid,bigint',['sid','rid'],true],
+   };
+   if(Object.hasOwn(managementRpc,rpc)){
+    const [types,keys,scalar]=managementRpc[rpc],args=types.split(',').map((t,i)=>'$'+(i+1)+'::'+t).join(',');
+    const rows=await stage.asUser(x.id,scalar?'select public.'+rpc+'('+args+') as value':'select * from public.'+rpc+'('+args+')',keys.map(k=>body[k]??null));
+    return send(200,scalar?rows[0]?.value??null:rows);
+   }
+   if(route==='/rest/v1/fam_registration_notifications'){
+    const sid=eq(u.searchParams,'school_id');
+    if(req.method==='PATCH'){
+     if(Object.keys(body).join(',')!=='read_at'||!Number.isFinite(Date.parse(body.read_at)))return send(400,{message:'Invalid update'});
+     await stage.asUser(x.id,'update public.fam_registration_notifications set read_at=$1 where school_id=$2 and id=$3 and read_at is null',[body.read_at,sid,eq(u.searchParams,'id')]);return send(200,[]);
+    }
+    const cols=projection(u,['id','registration_status','created_at','read_at']),offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
+    if(!Number.isInteger(offset)||offset<0||offset>60000||!Number.isInteger(limit)||limit<1||limit>30)return send(400,{message:'Invalid paging'});
+    return send(200,await stage.asUser(x.id,'select '+cols+' from public.fam_registration_notifications where school_id=$1 and ($4::boolean is false or read_at is null) order by created_at desc,id desc limit $2 offset $3',[sid,limit,offset,u.searchParams.get('read_at')==='is.null']));
    }
    if(route==='/rest/v1/rpc/fam_member_preferences'){
     return send(200,await stage.asUser(x.id,'select * from public.fam_member_preferences($1::uuid)',[body.sid]));
@@ -191,7 +225,7 @@ export async function startFixture(port=0) {
     const author=u.searchParams.has('author_id')?eq(u.searchParams,'author_id'):null;
     if(!Number.isInteger(limit)||limit<1||limit>(author?21:20)||!Number.isInteger(offset)||offset<0||offset>10000)return send(400,{message:'Quota cap'});
     const exclude=u.searchParams.get('id')?.startsWith('neq.')?u.searchParams.get('id').slice(4):null;
-    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) order by created_at desc,id desc limit $2 offset $7',[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset]));
+    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) and ($8::timestamptz is null or created_at>=$8) and ($9::timestamptz is null or created_at<=$9) order by created_at desc,id desc limit $2 offset $7',[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset,u.searchParams.get('created_at')?.startsWith('gte.')?u.searchParams.get('created_at').slice(4):null,u.searchParams.getAll('created_at').find(t=>t.startsWith('lte.'))?.slice(4)??null]));
    }
    if(route==='/rest/v1/post_likes'||route==='/rest/v1/post_bookmarks'){
     const table=route.endsWith('post_likes')?'post_likes':'post_bookmarks';
