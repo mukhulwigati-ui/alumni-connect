@@ -18,15 +18,17 @@ export async function canWrite(db:SupabaseClient,user:User,acceptTerms:boolean){
  if(terms.data!==true)return {status:428,error:'Setujui ketentuan layanan sebelum mengirim.',needsTerms:true};
  return {status:200};
 }
-export async function createTextPost(db:SupabaseClient,user:User,input:{operation:string;body:string;isPublic:boolean}){
- const row={school_id:school,body:input.body,is_public:input.isPublic,web_submission_id:input.operation};
+export async function createTextPost(db:SupabaseClient,user:User,input:{operation:string;body:string;isPublic:boolean;poll?:{options:string[];hours:number}|null}){
+ const row={school_id:school,body:input.body,is_public:input.isPublic,web_submission_id:input.operation,...(input.poll?{poll_options:input.poll.options,poll_closes_at:new Date(Date.now()+input.poll.hours*3600000).toISOString()}:{})};
  const inserted=await db.from('posts').insert(row).select('id').single();
  if(!inserted.error&&inserted.data?.id)return {id:inserted.data.id};
  if(inserted.error?.code==='23505'){
   // Author/operation scoped. Never retry insert with a different ID, and
   // reject reuse of an operation key with altered content or audience.
-  const saved=await db.from('posts').select('id,body,is_public').eq('school_id',school).eq('author_id',user.id).eq('web_submission_id',input.operation).maybeSingle();
-  if(!saved.error&&saved.data&&saved.data.body===input.body&&saved.data.is_public===input.isPublic)return {id:saved.data.id};
+  const saved=await db.from('posts').select('id,body,is_public,poll_options,poll_closes_at,created_at,original_post_id,is_repost').eq('school_id',school).eq('author_id',user.id).eq('web_submission_id',input.operation).maybeSingle();
+  const p=saved.data;
+  const samePoll=input.poll?Array.isArray(p?.poll_options)&&JSON.stringify(p.poll_options)===JSON.stringify(input.poll.options)&&Math.abs(Date.parse(p.poll_closes_at)-Date.parse(p.created_at)-input.poll.hours*3600000)<60000:p?.poll_options==null;
+  if(!saved.error&&p&&p.body===input.body&&p.is_public===input.isPublic&&!p.is_repost&&!p.original_post_id&&samePoll)return {id:p.id};
   return {status:409,error:'Pengiriman ini sudah dipakai. Muat ulang sebelum membuat postingan baru.'};
  }
  return {status:503,error:'Belum dapat memastikan postingan terkirim. Coba lagi dengan draf yang sama.'};

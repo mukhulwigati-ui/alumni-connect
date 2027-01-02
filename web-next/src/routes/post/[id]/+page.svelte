@@ -2,6 +2,8 @@
  import {enhance} from '$app/forms';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import DiscussionPhotoUpload from '#lib/DiscussionPhotoUpload.svelte';
+ import PollCard from '#lib/PollCard.svelte';
+ import OriginalCard from '#lib/OriginalCard.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form}=$props();
  let photoErrors=$state<Record<string,string>>({});
@@ -20,7 +22,7 @@
 <svelte:head><title>Diskusi | FAMEDIA uji</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><a href="/feed">Kembali ke Beranda</a></header>
 <main class="feed-shell"><section class="timeline discussion"><p class="eyebrow">POSTINGAN</p><h1>Diskusi alumni</h1>
- <article class="post"><div class="post-head"><span class="avatar">{data.post.author.slice(0,1)}</span><div><strong>{data.post.author}</strong><time datetime={data.post.created_at}>{data.post.created_at.slice(0,10)}</time></div></div><p class="post-body">{data.post.body}</p>{#if data.post.photo_attached}<PrivatePhoto id={data.post.id} manual={data.mediaMode>=4}/>{/if}{#if data.post.own&&!data.post.is_repost&&!data.post.photo_attached&&data.quotaMode<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="post" id={data.post.id}/></details>{/if}<p class="small muted">{data.post.is_public?'Publik (uji)':'Khusus FAM'}</p></article>
+ <article class="post"><div class="post-head"><span class="avatar">{data.post.author.slice(0,1)}</span><div><strong>{data.post.author}</strong><time datetime={data.post.created_at}>{data.post.created_at.slice(0,10)}</time></div></div>{#if data.post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<p class="post-body">{data.post.body}</p>{/if}{#if data.post.reference}<OriginalCard original={data.post.original} manual={data.mediaMode>=4}/>{/if}{#if data.post.poll}<div id="poll"><PollCard poll={data.post.poll} id={data.post.id} action="?/vote" disabled={data.quotaMode>=3}/>{#if form&&'voteError' in form&&form.voteError}<p class="notice" role="alert">{form.voteError}</p>{/if}</div>{/if}{#if data.post.photo_attached}<PrivatePhoto id={data.post.id} manual={data.mediaMode>=4}/>{/if}{#if data.post.own&&!data.post.is_repost&&!data.post.photo_attached&&data.quotaMode<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="post" id={data.post.id}/></details>{/if}<p class="small muted">{data.post.is_public?'Publik (uji)':'Khusus FAM'}</p></article>
  {#if data.interactions}
  <div class="reactions" aria-label="Interaksi postingan">
   <form method="POST" action="?/reaction"><input type="hidden" name="kind" value="like"/><input type="hidden" name="desired" value={data.interactions.liked?'no':'yes'}/><button class="secondary compact" type="submit" aria-pressed={data.interactions.liked} disabled={data.quotaMode>=3&&!data.interactions.liked}>{data.interactions.liked?'♥ Disukai':'♡ Suka'} · {data.interactions.likes}</button></form>
@@ -28,6 +30,13 @@
  </div>
  {/if}
  <section class="post-options" id="post-options"><h2>Opsi postingan</h2>
+ {#if !data.post.is_repost||data.post.original}<details open={Boolean(form&&'shareError' in form&&form.shareError)}><summary>Repost atau kutip</summary>
+ {#if form&&'shareError' in form&&form.shareError}<p class="notice" role="alert">{form.shareError}</p>{/if}
+ <form method="POST" action="?/share"><input type="hidden" name="operation" value={form&&'shareDraft' in form&&form.shareDraft?.kind==='repost'?form.shareDraft.operation:data.repostOperation}/>
+ {#if form&&'shareDraft' in form&&form.shareDraft?.kind==='repost'&&form.shareTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}<button class="secondary compact" name="kind" value="repost" disabled={data.quotaMode>=3}>Repost</button></form>
+ <form method="POST" action="?/share"><input type="hidden" name="operation" value={form&&'shareDraft' in form&&form.shareDraft?.kind==='quote'?form.shareDraft.operation:data.quoteOperation}/><label>Kutip postingan<textarea name="body" maxlength="2000" rows="3" required value={form&&'shareDraft' in form?form.shareDraft?.body??'':''}></textarea></label>
+ {#if form&&'shareDraft' in form&&form.shareDraft?.kind==='quote'&&form.shareTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}<button name="kind" value="quote" class="secondary compact" disabled={data.quotaMode>=3}>Kutip postingan</button></form>
+ </details>{/if}
  {#if form&&'manageError' in form&&form.manageError}<p class="notice" role="alert">{form.message}</p>{/if}
  {#if form&&'manageSuccess' in form}<p class="notice" role="status">{form.manageSuccess}</p>{/if}
  {#if data.post.own&&!data.post.is_repost&&!data.post.original_post_id&&!data.post.body.startsWith('[UMKM FAM]')}

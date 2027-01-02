@@ -91,6 +91,7 @@ export async function startStageDb(){
   }
   return {asUser,quotaSecret,migrationCount:migrations.length,
    setQuotaMode:mode=>db.query('update fam_private.quota_guard set manual_mode=$1',[mode]),
+   expirePoll:id=>db.query("update public.posts set poll_closes_at=now()-interval '1 minute' where id=$1 and poll_options is not null",[id]),
    setStorageMode:mode=>db.query("update fam_private.quota_metrics set mode=$1 where metric='storage_bytes'",[mode]),
    setMediaMode:mode=>db.query("update fam_private.quota_metrics set mode=$1 where metric='worker_requests'",[mode]),
    reservations:async()=> (await db.query("select reserved_total from fam_private.quota_metrics where metric='r2_class_b'")).rows[0].reserved_total,

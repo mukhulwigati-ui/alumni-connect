@@ -38,7 +38,7 @@ export async function startFixture(port=0) {
  }
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
- const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','school_id','web_submission_id'];
+ const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id'];
  const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
@@ -71,6 +71,14 @@ export async function startFixture(port=0) {
    if(route==='/rest/v1/rpc/fam_terms_receipt'){
     const rows=await stage.asUser(x.id,'select public.fam_terms_receipt($1::uuid,$2::text,$3::boolean) as value',[body.sid,body.version_id,body.accept_now]);
     return send(200,rows[0].value);
+   }
+   if(route==='/rest/v1/rpc/fam_poll_results'){
+    if(!Array.isArray(body.ids)||body.ids.length>30||body.ids.some(id=>!uuid.test(id)))return send(400,{message:'Invalid poll IDs'});
+    return send(200,await stage.asUser(x.id,'select * from public.fam_poll_results($1::uuid[])',[body.ids]));
+   }
+   if(route==='/rest/v1/post_poll_votes'&&req.method==='POST'){
+    if(Object.keys(body).some(k=>!['post_id','choice'].includes(k)))return send(400,{message:'Invalid vote'});
+    await stage.asUser(x.id,'insert into public.post_poll_votes(post_id,choice) values($1,$2)',[body.post_id,body.choice]);return send(201,[]);
    }
    if(route==='/rest/v1/rpc/fam_post_metrics'){
     if(!Array.isArray(body.ids)||body.ids.length>30||body.ids.some(id=>!uuid.test(id)))return send(400,{message:'Invalid metric IDs'});
@@ -261,8 +269,8 @@ export async function startFixture(port=0) {
    if(route==='/rest/v1/posts'){
     const columns=projection(u,postColumns);
     if(req.method==='POST'){
-     if(Object.keys(body).some(k=>!['school_id','body','is_public','web_submission_id'].includes(k)))return send(400,{message:'Unsupported fixture field'});
-     const rows=await stage.asUser(x.id,'insert into public.posts(school_id,body,is_public,web_submission_id) values($1,$2,$3,$4) returning '+columns,[body.school_id,body.body,body.is_public??false,body.web_submission_id??null]);
+     if(Object.keys(body).some(k=>!['school_id','body','is_public','web_submission_id','is_repost','original_post_id','poll_options','poll_closes_at'].includes(k)))return send(400,{message:'Unsupported fixture field'});
+     const rows=await stage.asUser(x.id,'insert into public.posts(school_id,body,is_public,web_submission_id,is_repost,original_post_id,poll_options,poll_closes_at) values($1,$2,$3,$4,$5,$6,$7::text[],$8::timestamptz) returning '+columns,[body.school_id,body.body,body.is_public??false,body.web_submission_id??null,body.is_repost??false,body.original_post_id??null,body.poll_options??null,body.poll_closes_at??null]);
      return respondRows(req,send,rows,201);
     }
     if(req.method==='PATCH'){
@@ -271,6 +279,15 @@ export async function startFixture(port=0) {
      }
      if(Object.keys(body).join(',')!=='photo_attached'||body.photo_attached!==true)return send(400,{message:'Invalid attachment'});
      return respondRows(req,send,await stage.asUser(x.id,'update public.posts set photo_attached=true where id=$1 returning '+columns,[eq(u.searchParams,'id')]));
+    }
+    const idFilter=u.searchParams.get('id')||'';
+    if(idFilter.startsWith('in.(')&&idFilter.endsWith(')')){
+     const ids=idFilter.slice(4,-1).split(',');
+     if(!ids.length||ids.length>30||ids.some(v=>!uuid.test(v)))return send(400,{message:'Invalid original IDs'});
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and not is_repost and id=any($2::uuid[]) limit 30',[eq(u.searchParams,'school_id'),ids]));
+    }
+    if(u.searchParams.has('original_post_id')&&u.searchParams.get('is_repost')==='eq.true'){
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and author_id=$2 and original_post_id=$3 and is_repost',[eq(u.searchParams,'school_id'),eq(u.searchParams,'author_id'),eq(u.searchParams,'original_post_id')]));
     }
     if(u.searchParams.has('web_submission_id')){
      const rows=await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and author_id=$2 and web_submission_id=$3',[eq(u.searchParams,'school_id'),eq(u.searchParams,'author_id'),eq(u.searchParams,'web_submission_id')]);
@@ -308,7 +325,7 @@ export async function startFixture(port=0) {
      const uid=eq(u.searchParams,'user_id'),sid=eq(u.searchParams,'posts.school_id');
      const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit'));
      if(!Number.isInteger(offset)||offset<0||offset>10000||!Number.isInteger(limit)||limit<1||limit>21)return send(400,{message:'Invalid fixture bounds'});
-     return send(200,await stage.asUser(x.id,"select b.post_id,b.created_at,jsonb_build_object('id',p.id,'author_id',p.author_id,'body',p.body,'created_at',p.created_at,'photo_attached',p.photo_attached,'is_public',p.is_public,'school_id',p.school_id) as posts from public.post_bookmarks b join public.posts p on p.id=b.post_id where b.user_id=$1 and p.school_id=$2 order by b.created_at desc,b.post_id limit $3 offset $4",[uid,sid,limit,offset]));
+     return send(200,await stage.asUser(x.id,"select b.post_id,b.created_at,jsonb_build_object('id',p.id,'author_id',p.author_id,'body',p.body,'created_at',p.created_at,'photo_attached',p.photo_attached,'is_public',p.is_public,'school_id',p.school_id,'is_repost',p.is_repost,'original_post_id',p.original_post_id,'poll_options',p.poll_options,'poll_closes_at',p.poll_closes_at) as posts from public.post_bookmarks b join public.posts p on p.id=b.post_id where b.user_id=$1 and p.school_id=$2 order by b.created_at desc,b.post_id limit $3 offset $4",[uid,sid,limit,offset]));
     }
     return send(405,{message:'Not allowed'});
    }

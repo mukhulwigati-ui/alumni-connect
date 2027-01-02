@@ -2,6 +2,7 @@ import {error,redirect,fail} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
 import {approvedAccess,profileFields,postFields,safeRole,availableProfileMedia} from '#lib/server/members.ts';
+import {loadExtras,votePoll} from '#lib/server/interactions.ts';
 import {profileDiscussion} from '#lib/server/profile-discussion.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
 import {uuid,termsVersion,canWrite,validOperation,createComment} from '#lib/server/write.ts';
@@ -38,7 +39,9 @@ export const load:PageServerLoad=async({locals,params,url})=>{
   if(r.status!==200)error(r.status,'Diskusi tidak tersedia.');
   discussion=r;
  }
- return {discussion,profile:p,hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data,posts:(posts.data||[]).slice(0,pageSize),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
+ const pagePosts=(posts.data||[]).slice(0,pageSize),extra=await loadExtras(db,[...pagePosts,...(pinned.data?[pinned.data]:[])]);
+ const present=(x:any)=>({id:x.id,body:x.body,created_at:x.created_at,photo_attached:x.photo_attached,is_public:x.is_public,is_repost:x.is_repost,...extra[x.id]});
+ return {discussion,profile:p,hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data?present(pinned.data):null,posts:pagePosts.map(present),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
 };
 function optionalNumber(value:string,min:number,max:number){
  if(!value)return null;
@@ -54,6 +57,17 @@ function whatsapp(value:string){
  return normalized;
 }
 export const actions:Actions={
+ vote:async({locals,params,request,url})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData(),id=String(f.get('postId')||'');
+  if(!uuid.test(id)||!uuid.test(params.id))return fail(400,{message:'Postingan tidak valid.'});
+  const post=await db.from('posts').select('id').eq('school_id',school).eq('author_id',params.id).eq('id',id).maybeSingle();
+  if(post.error||!post.data)return fail(404,{message:'Postingan tidak tersedia.'});
+  const r=await votePoll(db,user,id,Number(f.get('choice')));if(r.status!==200)return fail(r.status,{message:r.message});
+  const tab=url.searchParams.get('tab')||'posts',page=url.searchParams.get('page')||'0';
+  redirect(303,'/profile/'+params.id+'?'+new URLSearchParams({tab:['posts','media','reposts'].includes(tab)?tab:'posts',page:/^\d{1,3}$/.test(page)?page:'0'})+'#profile-post-'+id);
+ },
+
  inlineComment:async({locals,params,request,url})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const f=await request.formData(),postId=String(f.get('postId')||''),parentId=String(f.get('parent')||'')||null,operation=String(f.get('operation')||''),text=String(f.get('body')||'').trim();

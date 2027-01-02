@@ -2,9 +2,10 @@ import {redirect,fail,error} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
+import {loadExtras,votePoll,createReference} from '#lib/server/interactions.ts';
 import {uuid,validOperation,canWrite,createComment} from '#lib/server/write.ts';
 const pageSize=30;
-const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id';
+const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at';
 export const load:PageServerLoad=async({locals,params,url})=>{
  const user=await locals.verifiedUser();const db=locals.supabase;
  if(!user||!db)redirect(303,'/');
@@ -22,7 +23,7 @@ export const load:PageServerLoad=async({locals,params,url})=>{
   if(!before||!key||!uuid.test(key)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(before)||!Number.isFinite(Date.parse(before)))error(400,'Halaman tidak valid');
   q=q.lte('created_at',before).or('created_at.lt.'+before+',and(created_at.eq.'+before+',id.lt.'+key+')');
  }
- const [comments,media,metrics,role]=await Promise.all([q.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize),db.rpc('fam_media_quota_mode',{writing:false}),db.rpc('fam_post_metrics',{ids:[params.id]}),found.data.author_id===user.id?Promise.resolve({data:null,error:null}):db.rpc('fam_management_role',{sid:school})]);
+ const [comments,media,metrics,role,extras]=await Promise.all([q.order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize),db.rpc('fam_media_quota_mode',{writing:false}),db.rpc('fam_post_metrics',{ids:[params.id]}),found.data.author_id===user.id?Promise.resolve({data:null,error:null}):db.rpc('fam_management_role',{sid:school}),loadExtras(db,[found.data])]);
  if(comments.error)error(503,'Komentar belum dapat dimuat');
  const rows=comments.data||[];
  const ids=[...new Set([found.data.author_id,...rows.map(c=>c.author_id)])];
@@ -34,7 +35,7 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  const last=rows.at(-1);
  const metric=metrics.error?null:metrics.data?.[0];
  const interactions=metric?{liked:metric.liked===true,bookmarked:metric.bookmarked===true,likes:Number(metric.likes)||0,comments:Number(metric.comments)||0}:null;
- return {interactions,canDelete:found.data.author_id===user.id||!role.error&&['super_admin','admin'].includes(role.data),post:{id:found.data.id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,own:found.data.author_id===user.id,is_repost:found.data.is_repost,original_post_id:found.data.original_post_id,author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
+ return {interactions,repostOperation:crypto.randomUUID(),quoteOperation:crypto.randomUUID(),canDelete:found.data.author_id===user.id||!role.error&&['super_admin','admin'].includes(role.data),post:{id:found.data.id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,own:found.data.author_id===user.id,is_repost:found.data.is_repost,original_post_id:found.data.original_post_id?true:null,...extras[found.data.id],author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
   comments:rows.map(c=>({id:c.id,parent_id:c.parent_id,body:c.body,own:c.author_id===user.id,author:name(c.author_id),created_at:timestamps(c.created_at),photo_attached:c.photo_attached})),
   mediaMode:!media.error&&typeof media.data==='number'?media.data:4,quotaMode:quota.data,
   operation:crypto.randomUUID(),actionUrl:before&&key?'?/comment&'+new URLSearchParams({before,key}):'?/comment',replyOperations:Object.fromEntries(rows.map(c=>[c.id,crypto.randomUUID()])),
@@ -42,6 +43,20 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  };
 };
 export const actions:Actions={
+ vote:async({locals,params,request})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData(),r=await votePoll(db,user,params.id,Number(f.get('choice')));
+  if(r.status!==200)return fail(r.status,{voteError:r.message});
+  redirect(303,'/post/'+params.id+'#poll');
+ },
+ share:async({locals,params,request})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData(),operation=String(f.get('operation')||''),kind=String(f.get('kind')||''),body=String(f.get('body')||'').trim();
+  const r=await createReference(db,user,params.id,operation,kind,body,f.get('terms')==='yes');
+  if(r.status!==200)return fail(r.status,{shareError:r.message,shareDraft:{operation,kind,body},shareTerms:r.needsTerms||false});
+  redirect(303,'/post/'+r.id);
+ },
+
  manage:async({locals,params,request})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const reject=(status:number,message:string,terms=false,editDraft?:string)=>fail(status,{message,manageError:true,manageTerms:terms,editDraft});

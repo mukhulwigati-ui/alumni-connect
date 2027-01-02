@@ -1,9 +1,15 @@
 <script lang="ts">
  import {enhance} from '$app/forms';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
+ import PollCard from '#lib/PollCard.svelte';
+ import OriginalCard from '#lib/OriginalCard.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form} = $props();
  let photoError=$state('');
+ import {page} from '$app/state';
+ let actionQuery=$derived.by(()=>{const q=new URLSearchParams();for(const key of ['mode','q','before','key']){const value=page.url.searchParams.get(key);if(value)q.set(key,value);}return q.size?'&'+q.toString():'';});
+ let voteAction=$derived('?/vote'+actionQuery);
+ let reactionAction=$derived('?/react'+actionQuery);
 </script>
 <svelte:head><title>Beranda uji | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><form method="POST" action="/logout"><button class="secondary compact">Keluar</button></form></header>
@@ -21,6 +27,7 @@
   <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" rows="3" value={form?.draft?.body??''}></textarea>
   <input type="hidden" name="operation" value={form?.draft?.operation??data.operation}/>
   <label>Foto (opsional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>{#if photoError}<p class="notice" role="alert">{photoError}</p>{/if}
+  <details open={Boolean(form?.draft?.pollOptions?.some(x=>x))}><summary>Buat polling (opsional)</summary><p class="small muted">Tuliskan pertanyaan pada isi postingan, minimal dua pilihan.</p>{#each [1,2,3,4] as n}<label>Pilihan {n}<input name={'option'+n} maxlength="60" value={form?.draft?.pollOptions?.[n-1]??''}/></label>{/each}<label>Durasi<select name="pollHours" value={form?.draft?.pollHours??'24'}><option value="1">1 jam</option><option value="24">1 hari</option><option value="72">3 hari</option><option value="168">7 hari</option></select></label></details>
   <label for="audience">Audiens</label><select id="audience" name="audience" value={form?.draft?.isPublic?'public':'private'}><option value="private">Khusus FAM</option><option value="public">Publik</option></select>
   <label class="check-label"><input type="checkbox" name="publicConsent" value="yes"/> Jika memilih Publik, saya memahami siapa pun dapat melihat isi postingan dan mesin pencari dapat menyimpannya.</label>
   {#if form&&'needsTerms' in form&&form.needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}
@@ -28,8 +35,12 @@
   <button class="primary compact" type="submit">Posting (uji)</button>
  </form>
  {:else if data.quotaMode>=3}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
+ {#if form&&'voteError' in form&&form.voteError}<p role="alert" class="notice">{form.voteError}</p>{/if}
  {#each data.posts as post (post.id)}
- <article class="post" data-post-id={post.id}><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a> <a class="post-action" href={"/post/"+post.id+"#post-options"}>Opsi</a></article>
+ <article class="post" data-post-id={post.id} id={'post-'+post.id}><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div>{#if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<p class="post-body">{post.body}</p>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={voteAction} disabled={data.quotaMode>=3}/>{/if}{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><div class="feed-actions">{#if post.metric}
+ <form method="POST" action={reactionAction}><input type="hidden" name="postId" value={post.id}/><input type="hidden" name="kind" value="like"/><input type="hidden" name="desired" value={post.metric.liked?'no':'yes'}/><button class="feed-action" aria-label={post.metric.liked?"Batalkan suka":"Suka"} aria-pressed={post.metric.liked} disabled={data.quotaMode>=3&&!post.metric.liked}>{post.metric.liked?'♥':'♡'} {post.metric.likes}</button></form>
+ <form method="POST" action={reactionAction}><input type="hidden" name="postId" value={post.id}/><input type="hidden" name="kind" value="bookmark"/><input type="hidden" name="desired" value={post.metric.bookmarked?'no':'yes'}/><button class="feed-action" aria-pressed={post.metric.bookmarked} disabled={data.quotaMode>=3&&!post.metric.bookmarked}>{post.metric.bookmarked?'Tersimpan':'Simpan'}</button></form>{/if}
+ <a class="post-action" aria-label="Komentar dan balasan" href={"/post/"+post.id}>Komentar dan balasan{post.metric?' · '+post.metric.comments:''}</a><a class="post-action" href={"/post/"+post.id+"#post-options"}>Opsi</a></div></article>
  {:else}<p>{data.term?"Tidak ditemukan postingan yang cocok.":"Belum ada postingan."}</p>{/each}
  {#if data.more}<a class="secondary page-links" href={data.more}>Muat postingan lebih lama</a>{/if}
  {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>

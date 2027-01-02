@@ -3,7 +3,7 @@ import {school} from '#lib/server/feed.ts';
 export const memberFields='user_id,display_name,nickname,mention_handle,graduation_year,cohort_number,city,profession,bio,pinned_post_id';
 export const profileFields='user_id,display_name,nickname,mention_handle,graduation_year,cohort_number,city,profession,bio,pinned_post_id,gender,whatsapp_number';
 export const listFields='user_id,display_name,mention_handle,graduation_year,cohort_number,city,profession';
-export const postFields='id,body,created_at,photo_attached,is_public,is_repost';
+export const postFields='id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at';
 export const safeRole=(value:unknown)=>value==='super_admin'?'Super Admin':value==='admin'?'Admin':value==='moderator'?'Moderator':null;
 
 export async function approvedAccess(db:SupabaseClient,user:User){
