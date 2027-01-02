@@ -12,7 +12,10 @@
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
  <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
- {#if data.quotaMode<3}
+ <nav class="profile-tabs feed-sort"><a href="/feed?mode=ranked" aria-current={data.mode==='ranked'&&!data.term?'page':undefined}>Untuk Anda</a><a href="/feed" aria-current={data.mode==='latest'&&!data.term?'page':undefined}>Terbaru</a></nav>
+ <form method="GET" action="/feed" class="feed-search"><label for="post-search" class="small">Cari postingan atau #tagar</label><div><input id="post-search" name="q" maxlength="100" value={data.term} placeholder="Cari di FAMEDIA"/><button class="secondary compact" type="submit">Cari</button></div></form>
+ {#if data.term}<p class="muted">Hasil untuk “{data.term}” · <a href="/feed">Hapus pencarian</a></p>{:else if data.rankingFailed}<p class="notice">Peringkat belum tersedia. Menampilkan postingan terbaru.</p>{/if}
+ {#if data.quotaMode<3&&!data.term}
  <form class="composer" method="POST" enctype="multipart/form-data" action="?/publish" use:enhance={preparePhotoForm(text=>photoError=text)}>
   <label for="post-text">Buat postingan</label>
   <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" rows="3" value={form?.draft?.body??''}></textarea>
@@ -24,10 +27,11 @@
   {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}{#if form&&"existingId" in form&&form.existingId}<a href={"/post/"+form.existingId}>Buka postingan yang tersimpan</a>{/if}
   <button class="primary compact" type="submit">Posting (uji)</button>
  </form>
- {:else}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
+ {:else if data.quotaMode>=3}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
  {#each data.posts as post (post.id)}
- <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a></article>
- {:else}<p>Belum ada postingan.</p>{/each}
+ <article class="post" data-post-id={post.id}><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><a href={"/profile/"+post.authorId}><strong>{post.author}</strong></a><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a> <a class="post-action" href={"/post/"+post.id+"#post-options"}>Opsi</a></article>
+ {:else}<p>{data.term?"Tidak ditemukan postingan yang cocok.":"Belum ada postingan."}</p>{/each}
+ {#if data.more}<a class="secondary page-links" href={data.more}>Muat postingan lebih lama</a>{/if}
  {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>
  {:else if data.state==='maintenance'}<p class="notice">Komunitas sementara dibatasi untuk menjaga kuota.</p>
  {:else}<p class="notice" role="alert">Beranda belum dapat dimuat. Silakan coba lagi.</p>{/if}

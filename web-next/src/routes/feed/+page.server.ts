@@ -1,12 +1,13 @@
-import {redirect,fail} from '@sveltejs/kit';
+import {redirect,fail,error} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
-import {loadFeed} from '#lib/server/feed.ts';
+import {loadFeed,feedParams} from '#lib/server/feed.ts';
 import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
 import {canWrite,createTextPost,validOperation} from '#lib/server/write.ts';
-export const load: PageServerLoad = async ({locals}) => {
+export const load: PageServerLoad = async ({locals,url}) => {
  const user = await locals.verifiedUser();
  if (!user || !locals.supabase) redirect(303,'/');
- try { return {...await loadFeed(locals.supabase,user),operation:crypto.randomUUID()}; }
+ const params=feedParams(url);if(!params)error(400,'Halaman atau pencarian tidak valid.');
+ try { return {...await loadFeed(locals.supabase,user,params),operation:crypto.randomUUID()}; }
  catch { return {state:'unavailable' as const,operation:crypto.randomUUID()}; }
 };
 export const actions:Actions={

@@ -38,7 +38,7 @@ export async function startFixture(port=0) {
  }
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
- const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','school_id','web_submission_id'];
+ const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','school_id','web_submission_id'];
  const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
@@ -129,6 +129,8 @@ export async function startFixture(port=0) {
    }
    const managementRpc={
     fam_management_role:['uuid',['sid'],true],
+    fam_manage_post:['uuid,text,text',['pid','action','new_body'],true],
+    fam_report_post:['uuid,text',['pid','why'],true],
     fam_management_summary:['uuid',['sid'],true],
     fam_pending:['uuid,int',['sid','page_offset']],
     fam_management_members:['uuid,int',['sid','page_offset']],
@@ -264,6 +266,9 @@ export async function startFixture(port=0) {
      return respondRows(req,send,rows,201);
     }
     if(req.method==='PATCH'){
+     if(Object.keys(body).join(',')==='is_public'&&typeof body.is_public==='boolean'){
+      return respondRows(req,send,await stage.asUser(x.id,'update public.posts set is_public=$1 where id=$2 and school_id=$3 and author_id=$4 and not is_repost returning '+columns,[body.is_public,eq(u.searchParams,'id'),eq(u.searchParams,'school_id'),eq(u.searchParams,'author_id')]));
+     }
      if(Object.keys(body).join(',')!=='photo_attached'||body.photo_attached!==true)return send(400,{message:'Invalid attachment'});
      return respondRows(req,send,await stage.asUser(x.id,'update public.posts set photo_attached=true where id=$1 returning '+columns,[eq(u.searchParams,'id')]));
     }
@@ -279,7 +284,16 @@ export async function startFixture(port=0) {
     const author=u.searchParams.has('author_id')?eq(u.searchParams,'author_id'):null;
     if(!Number.isInteger(limit)||limit<1||limit>(author?21:20)||!Number.isInteger(offset)||offset<0||offset>10000)return send(400,{message:'Quota cap'});
     const exclude=u.searchParams.get('id')?.startsWith('neq.')?u.searchParams.get('id').slice(4):null;
-    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) and ($8::timestamptz is null or created_at>=$8) and ($9::timestamptz is null or created_at<=$9) order by created_at desc,id desc limit $2 offset $7',[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset,u.searchParams.get('created_at')?.startsWith('gte.')?u.searchParams.get('created_at').slice(4):null,u.searchParams.getAll('created_at').find(t=>t.startsWith('lte.'))?.slice(4)??null]));
+    let time=null,key=null,term=null,tag=null;
+    if(u.searchParams.has('or')){
+     const m=/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([0-9a-f-]+)\)\)$/.exec(u.searchParams.get('or'));
+     if(!m||m[1]!==m[2]||!uuid.test(m[3])||u.searchParams.get('created_at')!=='lte.'+m[1]||!Number.isFinite(Date.parse(m[1])))return send(400,{message:'Invalid feed cursor'});time=m[1];key=m[3];
+    }
+    const q=u.searchParams.get('body'),ht=u.searchParams.get('hashtags');
+    if(q){if(!q.startsWith('ilike.%')||!q.endsWith('%')||q.length>108)return send(400,{message:'Invalid search'});term=q.slice(6);}
+    if(ht){const m=/^cs\.\{([\p{L}\p{N}_]{1,64})\}$/u.exec(ht);if(!m)return send(400,{message:'Invalid hashtag'});tag=m[1];}
+    const args=[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset,u.searchParams.get('created_at')?.startsWith('gte.')?u.searchParams.get('created_at').slice(4):null,u.searchParams.getAll('created_at').find(t=>t.startsWith('lte.'))?.slice(4)??null,time,key,term,tag];
+    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) and ($8::timestamptz is null or created_at>=$8) and ($9::timestamptz is null or created_at<=$9) and ($10::timestamptz is null or created_at<$10 or (created_at=$10 and id<$11::uuid)) and ($12::text is null or body ilike $12) and ($13::text is null or hashtags @> array[$13::text]) order by created_at desc,id desc limit $2 offset $7',args));
    }
    if(route==='/rest/v1/post_likes'||route==='/rest/v1/post_bookmarks'){
     const table=route.endsWith('post_likes')?'post_likes':'post_bookmarks';

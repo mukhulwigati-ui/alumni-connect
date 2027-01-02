@@ -27,6 +27,22 @@
   <form method="POST" action="?/reaction"><input type="hidden" name="kind" value="bookmark"/><input type="hidden" name="desired" value={data.interactions.bookmarked?'no':'yes'}/><button class="secondary compact" type="submit" aria-pressed={data.interactions.bookmarked} disabled={data.quotaMode>=3&&!data.interactions.bookmarked}>{data.interactions.bookmarked?'Tersimpan':'Simpan'}</button></form>
  </div>
  {/if}
+ <section class="post-options" id="post-options"><h2>Opsi postingan</h2>
+ {#if form&&'manageError' in form&&form.manageError}<p class="notice" role="alert">{form.message}</p>{/if}
+ {#if form&&'manageSuccess' in form}<p class="notice" role="status">{form.manageSuccess}</p>{/if}
+ {#if data.post.own&&!data.post.is_repost&&!data.post.original_post_id&&!data.post.body.startsWith('[UMKM FAM]')}
+ <details open={Boolean(form&&'editDraft' in form&&form.editDraft!==undefined)}><summary>Edit postingan</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="edit"/><label>Isi postingan<textarea name="body" required maxlength="5000" rows="4" value={form&&'editDraft' in form&&form.editDraft!==undefined?form.editDraft:data.post.body}></textarea></label>
+ {#if form&&'manageTerms' in form&&form.manageTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}
+ <button class="secondary compact" disabled={data.quotaMode>=3}>Simpan perubahan</button></form></details>
+ <details open={Boolean(form&&'manageTerms' in form&&form.manageTerms&&!('editDraft' in form&&form.editDraft!==undefined))}><summary>Ubah audiens</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="visibility"/>
+ {#if data.post.is_public}<input type="hidden" name="audience" value="private"/><p class="small muted">Postingan akan kembali khusus FAM. Salinan yang sudah disimpan orang lain mungkin tetap ada.</p><button class="secondary compact">Jadikan khusus FAM</button>
+ {:else}<input type="hidden" name="audience" value="public"/><label class="check-label"><input type="checkbox" name="publicConsent" value="yes" required/> Saya memiliki izin untuk mempublikasikan username, isi dan foto. Siapa saja dapat melihatnya dan layanan lain dapat menyimpan salinannya.</label>
+ {#if form&&'manageTerms' in form&&form.manageTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui ketentuan layanan.</label>{/if}
+ <button class="secondary compact" disabled={data.quotaMode>=3}>Jadikan publik</button>{/if}</form></details>
+ {/if}
+ {#if data.canDelete}<details><summary>Hapus postingan</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="delete"/><label class="check-label"><input type="checkbox" name="confirm" value="yes" required/> Hapus postingan ini secara permanen.</label><button class="secondary compact">Hapus postingan</button></form></details>{/if}
+ {#if !data.post.own}<details><summary>Laporkan postingan</summary><form method="POST" action="?/manage"><input type="hidden" name="kind" value="report"/><label>Alasan<textarea name="reason" maxlength="500" required rows="2"></textarea></label><button class="secondary compact">Kirim laporan</button></form></details>{/if}
+ </section>
  {#if form&&'reactionError' in form&&form.reactionError}<p role="alert" class="notice">{form.message}</p>{/if}
  {#if form?.message&&!form.draft&&!("reactionError" in form)}<p class="notice" role="alert">{form.message}</p>{/if}
  <h2>Komentar</h2>
