@@ -70,9 +70,9 @@ jobs:
         run: flutter build web --no-pub --release --base-href / --dart-define="MEDIA_API_URL=$MEDIA_API_URL"
       - name: Prepare fingerprinted web release and retire legacy shell cache
         run: |
-          python3 -m unittest discover -s test -p test_web_release.py
+          python3 -m unittest discover -s test -p test_web_release*.py
           python3 -m unittest discover -s test -p test_public_home_seo.py
-          python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
+          python3 tool/prepare_web_release.py build/web "$GITHUB_SHA" --retain-live
       - name: Prepare post link fallback and Android association
         env:
           FAM_ANDROID_CERT_SHA256: ${{ vars.FAM_ANDROID_CERT_SHA256 }}

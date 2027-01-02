@@ -13,7 +13,7 @@ concurrency:
 jobs:
   flutter-web:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -28,11 +28,35 @@ jobs:
       - run: flutter analyze --no-pub lib test
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid
       - run: flutter test --no-pub --dart-define=MEDIA_API_URL=https://media.example.invalid --platform chrome
-      - run: flutter build web --no-pub --release --base-href /
-      - run: python3 -m unittest discover -s test -p test_web_release.py
+      - run: flutter build web --no-pub --release --base-href / --dart-define=SUPABASE_URL=https://synthetic.example.invalid --dart-define=SUPABASE_PUBLISHABLE_KEY=synthetic-key --dart-define=MEDIA_API_URL=https://media.example.invalid
+      - run: python3 -m unittest discover -s test -p test_web_release*.py
       - run: python3 -m unittest discover -s test -p test_public_home_seo.py
       - run: python3 -m unittest discover -s test -p test_public_policies.py
       - run: python3 tool/prepare_web_release.py build/web "$GITHUB_SHA"
+      - name: Verify actual compiled startup and versioned lazy Dart chunks
+        run: |
+          python3 -m pip install Pillow playwright
+          if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null; then python3 -m playwright install chromium; fi
+          python3 tool/install_web_branding.py --web build/web
+          python3 tool/public_home_seo.py build/web
+          python3 tool/smoke_compiled_web_release.py build/web
+      - name: Cold mobile benchmark against previously deployed code
+        if: github.head_ref == 'perf/versioned-web-lazy-inbox-20270102'
+        run: |
+          # This baseline is the known deployed commit, not a different test runner.
+          git fetch --depth=1 origin df8f76c5943b1239c612d8ef8191e4d712af6c96
+          BASE="$(mktemp -d)"
+          git archive FETCH_HEAD | tar -x -C "$BASE"
+          (
+            cd "$BASE"
+            flutter create . --platforms web --org id.alumniconnect --project-name alumni_connect --no-pub
+            flutter pub get --enforce-lockfile
+            flutter build web --no-pub --release --base-href / --dart-define=SUPABASE_URL=https://synthetic.example.invalid --dart-define=SUPABASE_PUBLISHABLE_KEY=synthetic-key --dart-define=MEDIA_API_URL=https://media.example.invalid
+            python3 tool/install_web_branding.py --web build/web
+            python3 tool/prepare_web_release.py build/web df8f76c5943b1239c612d8ef8191e4d712af6c96
+            python3 tool/public_home_seo.py build/web
+          )
+          python3 tool/compare_web_startup.py "$BASE/build/web" build/web
   database-worker:
     runs-on: ubuntu-latest
     timeout-minutes: 10

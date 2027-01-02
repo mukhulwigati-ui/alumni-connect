@@ -6,7 +6,7 @@ import 'fam_egress.dart';
 import 'fam_quota_forecast.dart';
 import 'fam_role_directory.dart';
 import 'fam_konsul.dart';
-import 'fam_inbox.dart';
+import 'fam_inbox_entry.dart';
 import 'fam_emoji.dart';
 import 'fam_youtube.dart';
 import 'fam_link_preview.dart';
