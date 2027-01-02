@@ -87,7 +87,10 @@ def probe(p, chrome, origin, deferred):
                 "sessionPresent":page.evaluate("localStorage.getItem('sb-synthetic-auth-token')!==null")
             }),flush=True)
             raise
-        assert not any(path=="/rest/v1/memberships" for path in rpc), "Approved fixture did not load"
+        assert any(path=="/rest/v1/memberships" for path in rpc), "Approved fixture did not load"
+        labels=page.locator("[aria-label]").evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")
+        assert not any("Super Admin Center" in label for label in labels if label), "Ordinary approved user exposed admin entry"
+        print("SYNTHETIC_APPROVED_SESSION_READY",json.dumps({"membershipReads":rpc.count("/rest/v1/memberships"),"ordinaryUser":True,"inboxNav":True}),flush=True)
         assert not any("supabase.co/" in url for url in requests), "Real production API request"
         assert not any(url.endswith(".part.js") for url in requests), "Module preloaded before user action"
         result={}
