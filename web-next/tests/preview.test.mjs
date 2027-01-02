@@ -291,3 +291,79 @@ test('saved view lists only own visible bookmarks; removal hides bookmark again'
  assert.doesNotMatch(await(await c('/saved')).text(),/Data khusus pengujian Amin/);
  const pending=client();await login(pending,'pending@example.invalid');assert.equal((await pending('/saved')).status,403);
 });
+
+const room=n=>'/inbox/'+memberId(n);
+const inboxSend=(c,n,body,operation=op(),fields={},headers={})=>submit(c,room(n)+'?/send',{body,operation,terms:'yes',...fields},headers);
+const directRead=async(id,peer,before=null)=>(await fixture.stage.asUser(memberId(id),'select public.fam_dm_read($1::uuid,$2::uuid,$3::bigint) as value',['7612b62c-9db4-46a8-8fb2-77be080e25d1',memberId(peer),before]))[0].value;
+test('private direct messages: text/emoji, duplicate-safe, no preview leaks, sender scoped',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ const operation=op(),msg='Pesan pribadi sintetis 😀 <script>alert(1)</script>';
+ const r=await inboxSend(a,15,msg,operation,{sender_id:memberId(12),recipient_id:memberId(12)});
+ assert.equal(r.status,303);assert.equal(r.headers.get('location'),room(15));
+ for(const retry of await Promise.all([inboxSend(a,15,msg,operation),inboxSend(a,15,msg,operation)]))assert.equal(retry.status,303);
+ assert.equal((await inboxSend(a,15,'berbeda',operation)).status,409);
+ const records=await directRead(11,15);assert.equal(records.filter(x=>x.body===msg).length,1);assert.equal(records[0].sender_id,memberId(11));
+ const thread=await a(room(15));assert.equal(thread.status,200);privateHeaders(thread);
+ const html=await thread.text();assert.match(html,/Pesan pribadi sintetis 😀/);assert.doesNotMatch(html,/<script>alert\(1\)<\/script>|access_token|refresh_token/);
+ assert.doesNotMatch(await(await a('/inbox')).text(),/Pesan pribadi sintetis/);
+ const friend=client();await login(friend,'friend@example.invalid');const received=await friend(room(11));assert.equal(received.status,200);assert.match(await received.text(),/Pesan pribadi sintetis 😀/);
+ const other=client();await login(other,'second@example.invalid');const unrelated=await other(room(15));assert.equal(unrelated.status,200);assert.doesNotMatch(await unrelated.text(),/Pesan pribadi sintetis/);
+ assert.equal((await other(room(11))).status,404);
+ assert.equal((await inboxSend(other,11,'blocked')).status,404);
+ for(const email of ['pending@example.invalid','outside@example.invalid']){
+  const denied=client();await login(denied,email);assert.equal((await denied('/inbox')).status,403);assert.equal((await denied(room(11))).status,404);
+  assert.equal((await inboxSend(denied,11,'denied')).status,404);
+ }
+ assert.equal((await inboxSend(a,15,'data:image/png;base64,sample')).status,400);
+ assert.equal((await inboxSend(a,15,'x'.repeat(2001))).status,400);
+ assert.equal((await inboxSend(a,15,'CSRF',op(),{},{origin:'https://bad.example.invalid'})).status,403);
+ await assert.rejects(fixture.stage.asUser(memberId(1000),'select * from fam_private.direct_messages'),/permission denied/i);
+});
+test('unread count is recipient scoped; no read mutation on GET, valid read acknowledgment only',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ await inboxSend(a,15,'Belum dibaca uji');
+ const records=await directRead(11,15);const newest=records[0].id;
+ const friend=client();await login(friend,'friend@example.invalid');
+ const unread=async()=>Number((await fixture.stage.asUser(memberId(15),"select public.fam_dm_unread('7612b62c-9db4-46a8-8fb2-77be080e25d1') as value"))[0].value);
+ const before=await unread();assert.ok(before>=1);
+ await friend(room(11));assert.equal(await unread(),before);
+ assert.equal((await submit(friend,room(11)+'/read',{through:String(newest)},{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(friend,room(11)+'/read',{through:'999999'})).status,400);
+ assert.equal((await submit(friend,room(11)+'/read',{through:String(newest)})).status,204);assert.equal(await unread(),0);
+ const list=await(await friend('/inbox')).text();assert.match(list,/0 pesan belum dibaca/);
+});
+test('deletion for self vs everyone, report only selected incoming evidence, sender-only withdrawal',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ const friend=client();await login(friend,'friend@example.invalid');
+ await inboxSend(a,15,'Hapus untuk saya saja uji');
+ let mid=(await directRead(11,15))[0].id;
+ assert.equal((await submit(friend,room(11)+'?/remove',{mid:String(mid),scope:'all',confirm:'yes'})).status,403);
+ assert.equal((await submit(friend,room(11)+'?/remove',{mid:String(mid),scope:'self',confirm:'yes'})).status,303);
+ assert.ok(!(await directRead(15,11)).some(x=>x.id===mid));assert.ok((await directRead(11,15)).some(x=>x.id===mid));
+ const operation=op();await inboxSend(a,15,'Pesan bukti sintetik',operation);
+ mid=(await directRead(11,15))[0].id;
+ assert.equal((await submit(a,room(15)+'?/report',{mid:String(mid),reason:'Alasan laporan uji'})).status,403);
+ const report=await submit(friend,room(11)+'?/report',{mid:String(mid),reason:'Alasan laporan uji sintetis'});assert.equal(report.status,200);
+ assert.equal((await submit(a,room(15)+'?/remove',{mid:String(mid),scope:'all',confirm:'yes'})).status,303);
+ for(const [id,peer] of [[11,15],[15,11]]){const m=(await directRead(id,peer)).find(r=>r.id===mid);assert.equal(m.body,'Pesan telah dihapus');assert.equal(m.deleted_for_all,true);}
+ assert.equal((await inboxSend(a,15,'Pesan bukti sintetik',operation)).status,409);
+ const reports=(await fixture.stage.asUser(memberId(1000),"select public.fam_dm_reports_pending('7612b62c-9db4-46a8-8fb2-77be080e25d1') as value"))[0].value;
+ assert.ok(reports.some(r=>r.body==='Pesan bukti sintetik'));assert.ok(reports.every(r=>r.body!=='Belum dibaca uji'));
+});
+test('chat quota, rate, block/unblock and session revocation enforce existing policies',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ await fixture.stage.setQuotaMode(3);
+ try{assert.equal((await inboxSend(a,15,'Quota denied')).status,429);}finally{await fixture.stage.setQuotaMode(0);}
+ assert.equal((await submit(a,room(15)+'?/block',{confirm:'yes'})).status,303);
+ const prefs=await(await a('/inbox/preferences')).text();assert.match(prefs,/Ukasyah/);
+ assert.equal((await a(room(15))).status,404);
+ const friend=client();await login(friend,'friend@example.invalid');assert.equal((await friend(room(11))).status,404);
+ assert.equal((await submit(a,'/inbox/preferences?/remove',{target:memberId(15),kind:'block'})).status,303);
+ assert.equal((await a(room(15))).status,200);
+ fixture.revoke('approved@example.invalid');assert.equal((await a(room(15))).status,303);
+ const after=client();await login(after,'approved@example.invalid');
+ const before=(await directRead(11,15)).length;
+ let sent=0;
+ for(let i=0;i<21;i++){const r=await inboxSend(after,15,'Rate '+i);if(r.status===429)break;assert.equal(r.status,303);sent++;}
+ assert.ok(sent<21);assert.ok((await directRead(11,15)).length<=before+20);
+});

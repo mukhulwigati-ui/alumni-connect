@@ -8,7 +8,7 @@
  <aside><h2>FAMEDIA</h2><p class="muted">Pratinjau beranda · data sintetis</p><a class="nav-link" href="/feed">Beranda</a><p class="small muted">Fitur lain masih menggunakan versi resmi.</p><a href="https://famedia.web.id/?app=web">Buka aplikasi resmi ↗</a></aside>
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
- <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a></nav>
+ <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a></nav>
  {#if data.quotaMode<3}
  <form class="composer" method="POST" action="?/publish">
   <label for="post-text">Buat postingan</label>

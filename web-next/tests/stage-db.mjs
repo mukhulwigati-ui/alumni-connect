@@ -29,6 +29,7 @@ export async function startStageDb(){
   }
   // Separately apply draft candidate migration in the isolated database only.
   await db.exec(await readFile(new URL('../draft-migrations/001_web_text_submission_id.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../draft-migrations/002_web_dm_submission_id.sql',import.meta.url),'utf8'));
   const quotaSecret=randomBytes(32).toString('hex');
   await db.query("insert into vault.decrypted_secrets(name,decrypted_secret) values ('fam_r2_quota_secret',$1)",[quotaSecret]);
   await db.exec("insert into public.schools(id,name) values ('"+otherSchool+"','Other school fixture')");

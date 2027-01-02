@@ -80,7 +80,7 @@ export async function startFixture(port=0) {
    }
    if(route==='/storage/v1/object/sign/fam-avatars'){
     const paths=body.paths;
-    if(!Array.isArray(paths)||paths.length>21||paths.some(p=>typeof p!=='string'||!/^([0-9a-f-]+)\/(avatar|banner)$/.test(p)))return send(400,{message:'Invalid fixture path'});
+    if(!Array.isArray(paths)||paths.length>50||paths.some(p=>typeof p!=='string'||!/^([0-9a-f-]+)\/(avatar|banner)$/.test(p)))return send(400,{message:'Invalid fixture path'});
     const rows=await stage.asUser(x.id,"select name from storage.objects where bucket_id='fam-avatars' and name=any($1::text[])",[paths]);
     const allowed=new Set(rows.map(row=>row.name));
     // No real signed URLs are issued in fixture. Mimic availability contract only.
@@ -94,6 +94,36 @@ export async function startFixture(port=0) {
     const bytes=profiles.get(path);if(!rows.length||!bytes)return send(404,{message:'Unavailable'});
     counts['storage.get']=(counts['storage.get']||0)+1;
     res.writeHead(200,{'content-type':'image/webp','content-length':bytes.length,'cache-control':'no-store'});return res.end(bytes);
+   }
+   const dmRpc={
+    'fam_dm_threads':['select public.fam_dm_threads($1::uuid,$2::int) as value',['sid','page_offset']],
+    'fam_dm_unread':['select public.fam_dm_unread($1::uuid) as value',['sid']],
+    'fam_dm_read':['select public.fam_dm_read($1::uuid,$2::uuid,$3::bigint) as value',['sid','peer','before_id']],
+    'fam_dm_mark_read':['select public.fam_dm_mark_read($1::uuid,$2::uuid,$3::bigint) as value',['sid','peer','through_id']],
+    'fam_dm_send_web':['select public.fam_dm_send_web($1::uuid,$2::uuid,$3::text,$4::uuid) as value',['sid','peer','message_text','submission_id']],
+    'fam_dm_send':['select public.fam_dm_send($1::uuid,$2::uuid,$3::text) as value',['sid','peer','message_text']],
+    'fam_dm_delete':['select public.fam_dm_delete($1::uuid,$2::uuid,$3::bigint,$4::boolean) as value',['sid','peer','mid','for_all']],
+    'fam_dm_report':['select public.fam_dm_report($1::uuid,$2::bigint,$3::text) as value',['sid','mid','why']],
+    'fam_dm_removed':['select public.fam_dm_removed($1::uuid,$2::uuid,$3::bigint[]) as value',['sid','peer','mids']]
+   };
+   const rpc=route.startsWith('/rest/v1/rpc/')?route.slice(13):'';
+   if(Object.hasOwn(dmRpc,rpc)){
+    const [sql,keys]=dmRpc[rpc];const rows=await stage.asUser(x.id,sql,keys.map(k=>body[k]??null));
+    return send(200,rows[0]?.value??null);
+   }
+   if(route==='/rest/v1/rpc/fam_member_preferences'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_member_preferences($1::uuid)',[body.sid]));
+   }
+   if(route==='/rest/v1/member_preferences'){
+    if(req.method==='POST'){
+     if(Object.keys(body).some(k=>!['school_id','target_id','kind'].includes(k)))return send(400,{message:'Invalid fixture field'});
+     await stage.asUser(x.id,'insert into public.member_preferences(school_id,target_id,kind) values($1,$2,$3)',[body.school_id,body.target_id,body.kind]);return send(201,[]);
+    }
+    if(req.method==='DELETE'){
+     const kind=u.searchParams.get('kind')?.slice(3);
+     await stage.asUser(x.id,'delete from public.member_preferences where school_id=$1 and user_id=$2 and target_id=$3 and kind=$4',[eq(u.searchParams,'school_id'),eq(u.searchParams,'user_id'),eq(u.searchParams,'target_id'),kind]);return send(200,[]);
+    }
+    return send(405,{message:'Not allowed'});
    }
    if(route==='/rest/v1/rpc/fam_reserve_r2'){
     const rows=await stage.asUser(x.id,'select public.fam_reserve_r2($1::integer,$2::bigint,$3::text) as value',[body.bytes,body.sent_at,body.signature]);
