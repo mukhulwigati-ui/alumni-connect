@@ -753,3 +753,58 @@ test('feed reactions use same bounded page metrics and desired-state writes',asy
  assert.equal((await submit(a,'/feed?/react',{...fields,desired:'no'})).status,303);
  assert.equal((await fixture.stage.asUser(memberId(11),'select * from public.fam_post_metrics($1::uuid[])',[[id]]))[0].liked,false);
 });
+
+test('Konsul normalizes kabupaten but keeps Kota distinct, every bounded query obeys actual RLS',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const response=await a('/konsul');assert.equal(response.status,200);privateHeaders(response);
+ const html=await response.text();assert.match(html,/Konsul Anda/);assert.match(html,/Kota Jepara/);assert.match(html,/Banyumas/);assert.doesNotMatch(html,/Kabupaten Jepara|Kab\. Banyumas|example\.invalid/);
+ const groups=await fixture.stage.asUser(memberId(11),'select * from public.fam_web_konsul_groups($1,$2,0)',[sid,'']);assert.equal(groups[0].city_key,'jepara');assert.equal(groups[0].own,true);
+ const members=await fixture.stage.asUser(memberId(11),'select * from public.fam_web_konsul_members($1,$2,0)',[sid,'jepara']);
+ assert.ok(members.some(m=>m.user_id===memberId(1002)));assert.ok(!members.some(m=>[memberId(12),memberId(13),memberId(14),memberId(1004)].includes(m.user_id)));
+ assert.equal(Number(groups.find(g=>g.city_key==='jepara').total),members.length);
+ assert.match(await(await a('/konsul?city=jepara&tab=members')).text(),/Amin/);
+ const city=await(await a('/konsul?city=jepara&tab=members')).text();assert.doesNotMatch(city,/Salim \(uji\)|Hasan \(uji\)|Fulan \(uji\)/);
+ const discussion=await a('/konsul?city=jepara&tab=discussion');assert.equal(discussion.status,200);assert.doesNotMatch(await discussion.text(),/Data khusus pengujian Salim/);
+ assert.equal((await a('/konsul?city=jepara&tab=agenda')).status,200);
+ assert.equal((await a('/konsul?city=jepara&tab=umkm')).status,200);
+ assert.equal((await a('/konsul?page=99999')).status,400);
+ for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await c('/konsul')).status,403);}
+ await assert.rejects(fixture.stage.asUser(memberId(11),'select * from public.fam_web_konsul_groups($1,$2,0)',['10000000-0000-0000-0000-000000000002','']),/Forbidden/);
+});
+test('UMKM private contact consent, native format, owner CAS edit/status and blocked photo',async()=>{
+ const {readFile}=await import('node:fs/promises'),{createHash}=await import('node:crypto');
+ const a=client();await login(a,'approved@example.invalid');
+ const friend=client();await login(friend,'friend@example.invalid');
+ const blocked=client();await login(blocked,'second@example.invalid');
+ const operation=op(),fields={operation,name:'Produk uji sintetis',price:'Rp50.000',category:'Kuliner',status:'Tersedia',description:'Deskripsi dagangan uji',number:'+1 202 555 0123',contactConsent:'yes',terms:'yes'};
+ for(const invalid of [{...fields,contactConsent:''},{...fields,category:'Tidak valid'},{...fields,number:'https://evil.invalid'},{...fields,audience:'public'}])assert.equal((await submit(a,'/umkm?/create',invalid)).status,400);
+ const bytes=await readFile(new URL('./media/landscape.webp',import.meta.url));
+ const form=new FormData();for(const [k,v] of Object.entries(fields))form.set(k,v);form.set('photo',new Blob([bytes],{type:'image/webp'}),'foto.webp');
+ assert.equal((await a('/umkm?/create',{method:'POST',headers:{origin},body:form})).status,303);
+ assert.equal((await submit(a,'/umkm?/create',fields)).status,303);
+ const rows=await fixture.stage.asUser(memberId(11),'select id,body,is_public,photo_attached from public.posts where web_submission_id=$1',[operation]);assert.equal(rows.length,1);const id=rows[0].id;
+ assert.match(rows[0].body,/^\[UMKM FAM\]\nProduk uji sintetis\nHarga: Rp50.000\nKategori: Kuliner\nStatus: Tersedia\n/);assert.match(rows[0].body,/WhatsApp: https:\/\/wa.me\/12025550123$/);assert.equal(rows[0].is_public,false);assert.equal(rows[0].photo_attached,true);
+ const page=await friend('/umkm?category=Kuliner');assert.equal(page.status,200);privateHeaders(page);const html=await page.text();assert.match(html,/Produk uji sintetis/);assert.match(html,/https:\/\/wa.me\/12025550123/);assert.match(html,new RegExp('/media/photo/'+id));assert.doesNotMatch(html,/Kelola promosi/);
+ assert.doesNotMatch(await(await friend('/umkm?category=Busana')).text(),/Produk uji sintetis/);
+ assert.doesNotMatch(await(await blocked('/umkm')).text(),/Produk uji sintetis|12025550123/);
+ assert.equal((await blocked('/media/photo/'+id)).status,404);
+ const version=createHash('sha256').update(rows[0].body).digest('hex');
+ const denied=await fixture.stage.asUser(memberId(15),'select public.fam_web_update_promotion($1,$2,$3,$4) as value',['7612b62c-9db4-46a8-8fb2-77be080e25d1',id,version,rows[0].body.replace('Status: Tersedia','Status: Habis')]);assert.equal(denied[0].value,false);
+ await fixture.stage.setQuotaMode(3);try{assert.equal((await submit(a,'/umkm?/create',{...fields,operation:op()})).status,429);}finally{await fixture.stage.setQuotaMode(0);}
+ const update={id,version,kind:'status',status:'Habis',confirm:'yes',terms:'yes'};
+ assert.equal((await submit(friend,'/umkm?/update',update)).status,403);
+ assert.equal((await submit(a,'/umkm?/update',update,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(a,'/umkm?/update',{...update,confirm:''})).status,400);
+ assert.equal((await submit(a,'/umkm?/update',update)).status,303);
+ assert.equal((await submit(a,'/umkm?/update',{...update,status:'Tersedia'})).status,409);
+ const current=(await fixture.stage.asUser(memberId(11),'select body from public.posts where id=$1',[id]))[0].body;
+ assert.match(current,/Status: Habis/);
+ const newVersion=createHash('sha256').update(current).digest('hex');
+ assert.equal((await submit(a,'/umkm?/update',{...fields,id,version:newVersion,kind:'edit',price:'Rp75.000',status:'Tersedia'})).status,303);
+ assert.match(await(await friend('/umkm')).text(),/Rp75.000/);
+ assert.equal((await fixture.stage.asUser(memberId(15),'select * from public.fam_public_story($1,null)',[id])).length,0);
+ assert.match(await(await friend('/konsul?city=jepara&tab=umkm')).text(),/Produk uji sintetis/);
+ assert.equal((await submit(a,'/post/'+id+'?/manage',{kind:'visibility',audience:'public',publicConsent:'yes'})).status,403);
+ for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await c('/umkm')).status,403);}
+});

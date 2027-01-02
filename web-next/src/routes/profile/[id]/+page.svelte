@@ -4,6 +4,8 @@
  import InlineDiscussion from '#lib/InlineDiscussion.svelte';
  import ProfilePhotoEditor from '#lib/ProfilePhotoEditor.svelte';
  import MemberPhoto from '#lib/MemberPhoto.svelte';
+ import {parsePromotion,promotionPrefix} from '#lib/promotion.ts';
+ import PromotionCard from '#lib/PromotionCard.svelte';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form}=$props();
  type Post=(typeof data.posts)[number];
@@ -44,7 +46,7 @@
  {#if form?.message&&!(form&&'editError' in form&&form.editError)}<p class="notice" role="alert">{form.message}</p>{/if}
  <nav class="profile-tabs">{#each [['posts','Postingan'],['media','Media'],['reposts','Repost']] as t}<a aria-current={data.tab===t[0]?'page':undefined} href={'?tab='+t[0]}>{t[1]}</a>{/each}</nav>
  {#snippet renderPost(post:Post,isPin:boolean)}
-  <article class="post" id={'profile-post-'+post.id}>{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div>{#if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<p class="post-body">{post.body}</p>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={'?/vote&'+new URLSearchParams({tab:data.tab,page:String(data.page)})} disabled={data.quota>=3}/>{/if}{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={discussionUrl(post.id)+'#inline-'+post.id}>Komentar dan balasan</a>
+  <article class="post" id={'profile-post-'+post.id}>{#if isPin}<p class="small muted">📌 Disematkan</p>{/if}<div class="small muted">{new Date(post.created_at).toISOString().slice(0,10)} · {post.is_public?'Publik (uji)':'Khusus FAM'}</div>{#if post.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(post.body)} id={post.id} body={post.body} photo={post.photo_attached} manual={data.mediaMode>=4}/>{:else if post.is_repost}<p class="small muted">Memposting ulang</p>{:else}<p class="post-body">{post.body}</p>{/if}{#if post.reference}<OriginalCard original={post.original} manual={data.mediaMode>=4}/>{/if}{#if post.poll}<PollCard poll={post.poll} id={post.id} action={'?/vote&'+new URLSearchParams({tab:data.tab,page:String(data.page)})} disabled={data.quota>=3}/>{/if}{#if post.photo_attached&&!post.body.startsWith(promotionPrefix)}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<a class="post-action" href={discussionUrl(post.id)+'#inline-'+post.id}>Komentar dan balasan</a>
   {#if data.discussion&&data.discussion.id===post.id}<InlineDiscussion discussion={data.discussion} base={discussionUrl(post.id)} action={inlineAction} close={pageUrl(data.page)} quota={data.quota} mediaMode={data.mediaMode} draft={form&&'inlineDraft' in form?form.inlineDraft:null} message={form&&'inlineError' in form&&form.inlineError?form.message:undefined} needsTerms={form&&'needsTerms' in form?form.needsTerms:false}/>{/if}
   {#if data.own&&!post.is_repost}<form method="POST" action="?/pin"><input type="hidden" name="id" value={isPin?'':post.id}/><button class="secondary compact" disabled={!isPin&&data.quota>=3}>{isPin?'Lepas sematan':'Sematkan'}</button></form>{/if}</article>
  {/snippet}

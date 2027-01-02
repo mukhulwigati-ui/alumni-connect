@@ -35,6 +35,8 @@ export async function startStageDb(){
   // Separately apply draft candidate migration in the isolated database only.
   await db.exec(await readFile(new URL('../draft-migrations/001_web_text_submission_id.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../draft-migrations/002_web_dm_submission_id.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../draft-migrations/003_web_konsul_bounded.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../draft-migrations/004_web_promotion_cas.sql',import.meta.url),'utf8'));
   const quotaSecret=randomBytes(32).toString('hex');
   await db.query("insert into vault.decrypted_secrets(name,decrypted_secret) values ('fam_r2_quota_secret',$1)",[quotaSecret]);
   await db.exec("insert into public.schools(id,name) values ('"+otherSchool+"','Other school fixture')");
@@ -48,7 +50,7 @@ export async function startStageDb(){
   for(let i=0;i<24;i++){
    const id=postId(1000+i),name='Alumni '+String(i).padStart(2,'0')+' (uji)';
    await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,'directory'+i+'@example.invalid']);
-   await db.query('insert into public.memberships(school_id,user_id,display_name,status,city,profession,cohort_number,graduation_year) values($1,$2,$3,$4,$5,$6,$7,$8)',[school,id,name,'approved',i%2?'Banyumas':'Jepara','Profesi uji',12,2020]);
+   await db.query('insert into public.memberships(school_id,user_id,display_name,status,city,profession,cohort_number,graduation_year) values($1,$2,$3,$4,$5,$6,$7,$8)',[school,id,name,'approved',i===1?'Kab. Banyumas':i===2?'Kabupaten Jepara':i===4?'Kota Jepara':i%2?'Banyumas':'Jepara','Profesi uji',12,2020]);
   }
   await db.query("insert into public.fam_admins(school_id,user_id,management_role) values($1,$2,'super_admin')",[school,postId(1000)]);
   await db.query("insert into public.fam_admins(school_id,user_id,management_role) values($1,$2,'admin'),($1,$3,'moderator')",[school,postId(1001),postId(1002)]);
@@ -60,6 +62,7 @@ export async function startStageDb(){
    await tx.query("insert into public.memberships(school_id,user_id,display_name,status) values($1,$2,'Calon alumni uji','pending')",[school,applicant]);
   });
   await db.query("update public.memberships set city='Jepara',profession='Pendidik',bio='Bio uji',cohort_number=12,graduation_year=2020 where user_id=$1 and school_id=$2",[identities[0].id,school]);
+  await db.query("update public.memberships set city='Jepara' where user_id=any($1::uuid[])",[[identities[1].id,identities[2].id,identities[3].id]]);
   // Existing test bootstrap omits platform storage select grant; use the same
   // test-only grant as supabase/tests/fixtures.sql, not a policy change.
   await db.exec('grant select,insert,update on storage.objects to authenticated; create unique index fixture_storage_path on storage.objects(bucket_id,name)');

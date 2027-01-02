@@ -137,6 +137,10 @@ export async function startFixture(port=0) {
    }
    const managementRpc={
     fam_management_role:['uuid',['sid'],true],
+    fam_web_konsul_groups:['uuid,text,int',['sid','search_term','page_offset']],
+    fam_web_update_promotion:['uuid,uuid,text,text',['sid','pid','expected_hash','new_body'],true],
+    fam_web_konsul_members:['uuid,text,int',['sid','city_key','page_offset']],
+    fam_web_konsul_posts:['uuid,text,text,timestamptz,uuid',['sid','city_key','kind','before_time','before_id']],
     fam_manage_post:['uuid,text,text',['pid','action','new_body'],true],
     fam_report_post:['uuid,text',['pid','why'],true],
     fam_management_summary:['uuid',['sid'],true],
@@ -307,10 +311,14 @@ export async function startFixture(port=0) {
      if(!m||m[1]!==m[2]||!uuid.test(m[3])||u.searchParams.get('created_at')!=='lte.'+m[1]||!Number.isFinite(Date.parse(m[1])))return send(400,{message:'Invalid feed cursor'});time=m[1];key=m[3];
     }
     const q=u.searchParams.get('body'),ht=u.searchParams.get('hashtags');
-    if(q){if(!q.startsWith('ilike.%')||!q.endsWith('%')||q.length>108)return send(400,{message:'Invalid search'});term=q.slice(6);}
+    let promotion=null;
+    if(q){
+     if(q.startsWith('like.[UMKM FAM]%')){promotion=q.slice(5);if(!/^\[UMKM FAM\]%(?:\nKategori: (?:Kuliner|Busana|Jasa|Kesehatan|Pendidikan|Lainnya)\nStatus: %)?$/.test(promotion))return send(400,{message:'Invalid promotion filter'});}
+     else{if(!q.startsWith('ilike.%')||!q.endsWith('%')||q.length>108)return send(400,{message:'Invalid search'});term=q.slice(6);}
+    }
     if(ht){const m=/^cs\.\{([\p{L}\p{N}_]{1,64})\}$/u.exec(ht);if(!m)return send(400,{message:'Invalid hashtag'});tag=m[1];}
-    const args=[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset,u.searchParams.get('created_at')?.startsWith('gte.')?u.searchParams.get('created_at').slice(4):null,u.searchParams.getAll('created_at').find(t=>t.startsWith('lte.'))?.slice(4)??null,time,key,term,tag];
-    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) and ($8::timestamptz is null or created_at>=$8) and ($9::timestamptz is null or created_at<=$9) and ($10::timestamptz is null or created_at<$10 or (created_at=$10 and id<$11::uuid)) and ($12::text is null or body ilike $12) and ($13::text is null or hashtags @> array[$13::text]) order by created_at desc,id desc limit $2 offset $7',args));
+    const args=[sid,limit,author,u.searchParams.get('is_repost')==='eq.false'?false:u.searchParams.get('is_repost')==='eq.true'?true:null,u.searchParams.get('photo_attached')==='eq.true'?true:null,exclude,offset,u.searchParams.get('created_at')?.startsWith('gte.')?u.searchParams.get('created_at').slice(4):null,u.searchParams.getAll('created_at').find(t=>t.startsWith('lte.'))?.slice(4)??null,time,key,term,tag,promotion];
+    return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and ($3::uuid is null or author_id=$3) and ($4::boolean is null or is_repost=$4) and ($5::boolean is null or photo_attached=$5) and ($6::uuid is null or id<>$6) and ($8::timestamptz is null or created_at>=$8) and ($9::timestamptz is null or created_at<=$9) and ($10::timestamptz is null or created_at<$10 or (created_at=$10 and id<$11::uuid)) and ($12::text is null or body ilike $12) and ($13::text is null or hashtags @> array[$13::text]) and ($14::text is null or body like $14) order by created_at desc,id desc limit $2 offset $7',args));
    }
    if(route==='/rest/v1/post_likes'||route==='/rest/v1/post_bookmarks'){
     const table=route.endsWith('post_likes')?'post_likes':'post_bookmarks';
