@@ -21,13 +21,14 @@ export async function startFixture(port=0) {
  }
  for(const x of identities.filter(x=>x.status==='approved'))for(const [kind,name] of [['avatar','square'],['banner','landscape']])profiles.set(x.id+'/'+kind,await readFile(new URL('./media/'+name+'.webp',import.meta.url)));
  let url='';
- const bucket={get:async(key)=>{
+ const metadata=new Map();
+ const bucket={head:async key=>media.has(key)?{customMetadata:metadata.get(key)||{}}:null,get:async(key)=>{
   counts['bucket.get']=(counts['bucket.get']||0)+1;
   const bytes=media.get(key);return bytes?{body:new Uint8Array(bytes),size:bytes.length,httpMetadata:{contentType:'image/webp'}}:null;
  },put:async(key,bytes,opts)=>{
    if(media.has(key))return null;
    if(opts?.httpMetadata?.contentType!=='image/webp')return null;
-   counts['bucket.put']=(counts['bucket.put']||0)+1;media.set(key,Buffer.from(bytes));return {etag:'fixture'};
+   counts['bucket.put']=(counts['bucket.put']||0)+1;media.set(key,Buffer.from(bytes));metadata.set(key,opts.customMetadata||{});return {etag:'fixture'};
  }};
 
  function token(x){
@@ -38,7 +39,7 @@ export async function startFixture(port=0) {
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
  const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','school_id','web_submission_id'];
- const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached'];
+ const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
  const eq=(p,key)=>{const v=p.get(key);if(!v?.startsWith('eq.')||!uuid.test(v.slice(3)))throw Error('Invalid fixture filter');return v.slice(3)};
@@ -48,7 +49,7 @@ export async function startFixture(port=0) {
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
    let body={};if(req.method==='POST'||req.method==='PATCH'){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
-   if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/'))&&['GET','PUT'].includes(req.method)){
+   if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/')||route.startsWith('/media/comment-photos/'))&&['GET','PUT'].includes(req.method)){
     let bytes;if(req.method==='PUT'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Exceeded cap'});chunks.push(chunk);}bytes=Buffer.concat(chunks);}
     const response=await handleMedia(new Request(url+req.url,{method:req.method,headers:{authorization:req.headers.authorization||'',...(bytes?{'content-type':req.headers['content-type']||'','content-length':String(bytes.length)}:{})},body:bytes}),{
      MEDIA_BUCKET:bucket,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_test',MEDIA_QUOTA_SECRET:stage.quotaSecret,MEDIA_QUOTA_MODE:'normal',MEDIA_UPLOADS:'true'
@@ -253,6 +254,10 @@ export async function startFixture(port=0) {
      const rows=await stage.asUser(x.id,'insert into public.posts(school_id,body,is_public,web_submission_id) values($1,$2,$3,$4) returning '+columns,[body.school_id,body.body,body.is_public??false,body.web_submission_id??null]);
      return respondRows(req,send,rows,201);
     }
+    if(req.method==='PATCH'){
+     if(Object.keys(body).join(',')!=='photo_attached'||body.photo_attached!==true)return send(400,{message:'Invalid attachment'});
+     return respondRows(req,send,await stage.asUser(x.id,'update public.posts set photo_attached=true where id=$1 returning '+columns,[eq(u.searchParams,'id')]));
+    }
     if(u.searchParams.has('web_submission_id')){
      const rows=await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and author_id=$2 and web_submission_id=$3',[eq(u.searchParams,'school_id'),eq(u.searchParams,'author_id'),eq(u.searchParams,'web_submission_id')]);
      return respondRows(req,send,rows);
@@ -290,10 +295,14 @@ export async function startFixture(port=0) {
      if(Object.keys(body).some(k=>!['id','post_id','parent_id','body'].includes(k)))return send(400,{message:'Unsupported fixture field'});
      return respondRows(req,send,await stage.asUser(x.id,'insert into public.post_comments(id,post_id,parent_id,body) values($1,$2,$3,$4) returning '+columns,[body.id,body.post_id,body.parent_id,body.body]),201);
     }
-    const pid=eq(u.searchParams,'post_id');
+    if(req.method==='PATCH'){
+     if(Object.keys(body).join(',')!=='photo_attached'||body.photo_attached!==true)return send(400,{message:'Invalid attachment'});
+     return respondRows(req,send,await stage.asUser(x.id,'update public.post_comments set photo_attached=true where id=$1 and photo_key=$2 returning '+columns,[eq(u.searchParams,'id'),eq(u.searchParams,'photo_key')]));
+    }
+    const pid=u.searchParams.has('post_id')?eq(u.searchParams,'post_id'):null;
     if(u.searchParams.has('id')){
      const author=u.searchParams.has('author_id')?eq(u.searchParams,'author_id'):null;
-     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.post_comments where post_id=$1 and id=$2 and ($3::uuid is null or author_id=$3)',[pid,eq(u.searchParams,'id'),author]));
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.post_comments where ($1::uuid is null or post_id=$1) and id=$2 and ($3::uuid is null or author_id=$3)',[pid,eq(u.searchParams,'id'),author]));
     }
     const limit=Number(u.searchParams.get('limit'));if(!Number.isInteger(limit)||limit<1||limit>30)return send(400,{message:'Quota cap'});
     let time=null,key=null;

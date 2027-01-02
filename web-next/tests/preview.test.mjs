@@ -487,3 +487,53 @@ test('bulletin private Worker photo upload, compare-and-swap, scoped read and de
  assert.equal((await submit(a,'/bulletin/announcement?/remove',{id,scope:'entry',confirm:'yes'})).status,303);
  assert.doesNotMatch(await(await u('/bulletin/announcement')).text(),/Pengumuman diedit uji/);
 });
+
+test('post photo-only and comment photo reply through actual immutable media Worker; retries safe',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const a=client();await login(a,'approved@example.invalid');
+ const friend=client();await login(friend,'friend@example.invalid');
+ const blocked=client();await login(blocked,'second@example.invalid');
+ const bytes=await readFile(new URL('./media/portrait.webp',import.meta.url));
+ const otherPhoto=await readFile(new URL('./media/square.webp',import.meta.url));
+ const postOp=op(),sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const multipart=(c,path,fields,photo=bytes)=>{const f=new FormData();for(const [k,v] of Object.entries(fields))f.set(k,v);f.set('photo',new Blob([photo],{type:'image/webp'}),'test.webp');return c(path,{method:'POST',headers:{origin},body:f});};
+ const fields={operation:postOp,body:'',audience:'private',terms:'yes'};
+ const before=fixture.counts['bucket.put']||0;
+ assert.equal((await multipart(a,'/feed?/publish',fields)).status,303);
+ const posts=await fixture.stage.asUser(memberId(11),'select id,body,photo_attached from public.posts where web_submission_id=$1',[postOp]);
+ assert.equal(posts.length,1);assert.equal(posts[0].body,'Foto');assert.equal(posts[0].photo_attached,true);const id=posts[0].id;
+ assert.equal((await multipart(a,'/feed?/publish',fields)).status,303);assert.equal(fixture.counts['bucket.put'],before+1);
+ assert.equal((await multipart(a,'/feed?/publish',fields,otherPhoto)).status,409);assert.equal(fixture.counts['bucket.put'],before+1);
+ const media='/media/photo/'+id;
+ const read=await friend(media);assert.equal(read.status,200);assert.deepEqual(Buffer.from(await read.arrayBuffer()),bytes);assert.match(read.headers.get('cache-control'),/private, no-store/);
+ assert.equal((await blocked(media)).status,404);
+ const put=(c,path,data=bytes,headers={})=>c(path,{method:'PUT',headers:{origin,'content-type':'image/webp',...headers},body:data});
+ assert.equal((await put(friend,media)).status,403);
+ assert.equal((await put(a,media,bytes,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await put(a,media,Buffer.alloc(80))).status,415);
+ assert.equal((await put(a,media,Buffer.alloc(401*1024))).status,413);
+ assert.equal((await put(a,media,otherPhoto)).status,409);
+ await fixture.stage.setQuotaMode(3);try{assert.equal((await put(a,media)).status,429);}finally{await fixture.stage.setQuotaMode(0);}
+ const parent=op(),comment=op();
+ assert.equal((await submit(a,'/post/'+id+'?/comment',{operation:parent,parent:'',body:'Komentar induk uji',terms:'yes'})).status,303);
+ const commentFields={operation:comment,parent,body:'',terms:'yes'};
+ const cBefore=fixture.counts['bucket.put'];
+ assert.equal((await multipart(friend,'/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
+ assert.equal((await multipart(friend,'/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
+ assert.equal(fixture.counts['bucket.put'],cBefore+1);
+ const cRow=(await fixture.stage.asUser(memberId(15),'select id,parent_id,body,photo_attached from public.post_comments where id=$1',[comment]))[0];
+ assert.equal(cRow.parent_id,parent);assert.equal(cRow.body,'📷 Foto belum tersedia');assert.equal(cRow.photo_attached,true);
+ const photoPath='/media/comment/'+comment;assert.equal((await blocked(photoPath)).status,404);
+ const cr=await a(photoPath);assert.equal(cr.status,200);assert.deepEqual(Buffer.from(await cr.arrayBuffer()),otherPhoto);
+ assert.equal((await put(a,photoPath,otherPhoto)).status,403);
+ const html=await(await a('/post/'+id)).text();assert.match(html,new RegExp(photoPath));assert.doesNotMatch(html,/Foto komentar masih dalam tahap integrasi/);
+ const pending=client();await login(pending,'pending@example.invalid');assert.equal((await pending(photoPath)).status,404);
+ const outside=client();await login(outside,'outside@example.invalid');assert.equal((await outside(photoPath)).status,404);
+ assert.equal((await client()(photoPath)).status,401);
+ // Moderation tombstones an existing comment and hides attachment through real RLS/Worker.
+ await fixture.stage.asUser(memberId(11),'select public.fam_report_comment($1,$2)',[comment,'Foto komentar uji dilaporkan']);
+ const reports=await fixture.stage.asUser(memberId(1002),'select * from public.fam_pending_comment_reports($1)',[sid]);
+ const report=reports.find(r=>r.comment_id===comment);assert.ok(report);
+ await fixture.stage.asUser(memberId(1002),'select public.fam_act_comment_report($1,$2,$3)',[sid,report.id,'remove']);
+ assert.equal((await a(photoPath)).status,404);
+});

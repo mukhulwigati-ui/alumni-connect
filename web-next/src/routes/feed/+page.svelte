@@ -1,6 +1,9 @@
 <script lang="ts">
+ import {enhance} from '$app/forms';
+ import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
  let {data,form} = $props();
+ let photoError=$state('');
 </script>
 <svelte:head><title>Beranda uji | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><form method="POST" action="/logout"><button class="secondary compact">Keluar</button></form></header>
@@ -10,14 +13,15 @@
  {#if data.state==='approved'}
  <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
  {#if data.quotaMode<3}
- <form class="composer" method="POST" action="?/publish">
+ <form class="composer" method="POST" enctype="multipart/form-data" action="?/publish" use:enhance={preparePhotoForm(text=>photoError=text)}>
   <label for="post-text">Buat postingan</label>
-  <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" required rows="3" value={form?.draft?.body??''}></textarea>
+  <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" rows="3" value={form?.draft?.body??''}></textarea>
   <input type="hidden" name="operation" value={form?.draft?.operation??data.operation}/>
+  <label>Foto (opsional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>{#if photoError}<p class="notice" role="alert">{photoError}</p>{/if}
   <label for="audience">Audiens</label><select id="audience" name="audience" value={form?.draft?.isPublic?'public':'private'}><option value="private">Khusus FAM</option><option value="public">Publik</option></select>
   <label class="check-label"><input type="checkbox" name="publicConsent" value="yes"/> Jika memilih Publik, saya memahami siapa pun dapat melihat isi postingan dan mesin pencari dapat menyimpannya.</label>
   {#if form&&'needsTerms' in form&&form.needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}
-  {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}
+  {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}{#if form&&"existingId" in form&&form.existingId}<a href={"/post/"+form.existingId}>Buka postingan yang tersimpan</a>{/if}
   <button class="primary compact" type="submit">Posting (uji)</button>
  </form>
  {:else}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}

@@ -1,9 +1,10 @@
 import {redirect,fail,error} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
+import {photoFromForm,checkPhotoQuota,uploadDiscussionPhoto} from '#lib/server/discussion-photo.ts';
 import {uuid,validOperation,canWrite,createComment} from '#lib/server/write.ts';
 const pageSize=30;
-const postFields='id,author_id,body,created_at,photo_attached,is_public';
+const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost';
 export const load:PageServerLoad=async({locals,params,url})=>{
  const user=await locals.verifiedUser();const db=locals.supabase;
  if(!user||!db)redirect(303,'/');
@@ -33,8 +34,8 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  const last=rows.at(-1);
  const metric=metrics.error?null:metrics.data?.[0];
  const interactions=metric?{liked:metric.liked===true,bookmarked:metric.bookmarked===true,likes:Number(metric.likes)||0,comments:Number(metric.comments)||0}:null;
- return {interactions,post:{id:found.data.id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
-  comments:rows.map(c=>({id:c.id,parent_id:c.parent_id,body:c.body,author:name(c.author_id),created_at:timestamps(c.created_at),photo_attached:c.photo_attached})),
+ return {interactions,post:{id:found.data.id,body:found.data.body,photo_attached:found.data.photo_attached,is_public:found.data.is_public,own:found.data.author_id===user.id,is_repost:found.data.is_repost,author:name(found.data.author_id),created_at:timestamps(found.data.created_at)},
+  comments:rows.map(c=>({id:c.id,parent_id:c.parent_id,body:c.body,own:c.author_id===user.id,author:name(c.author_id),created_at:timestamps(c.created_at),photo_attached:c.photo_attached})),
   mediaMode:!media.error&&typeof media.data==='number'?media.data:4,quotaMode:quota.data,
   operation:crypto.randomUUID(),actionUrl:before&&key?'?/comment&'+new URLSearchParams({before,key}):'?/comment',replyOperations:Object.fromEntries(rows.map(c=>[c.id,crypto.randomUUID()])),
   more:rows.length===pageSize&&last?'?'+new URLSearchParams({before:timestamps(last.created_at),key:last.id}):null
@@ -72,16 +73,19 @@ export const actions:Actions={
   if(!user||!db)redirect(303,'/');
   if(!uuid.test(params.id))error(404,'Postingan tidak tersedia');
   let f:FormData;try{f=await request.formData();}catch{return fail(400,{message:'Formulir tidak valid.'});}
-  const body=String(f.get('body')||'').trim(),operation=String(f.get('operation')||''),parentId=String(f.get('parent')||'')||null;
-  const draft={body,operation,parentId};
+  const photo=photoFromForm(f);if(photo===false)return fail(400,{message:'Pilih foto WebP yang valid (maksimal 400 KB).'});
+  const text=String(f.get('body')||'').trim(),body=text||(photo?'📷 Foto belum tersedia':''),operation=String(f.get('operation')||''),parentId=String(f.get('parent')||'')||null;
+  const draft={body:text,operation,parentId};
   if(!validOperation(operation)||!body||body.length>4000||(parentId&&!uuid.test(parentId)))return fail(400,{message:'Isi komentar tidak valid (maksimal 4.000 karakter).',draft});
   let id:string;
   try{
    const access=await canWrite(db,user,f.get('terms')==='yes');
    if(access.status!==200)return fail(access.status,{message:access.error,draft,needsTerms:access.needsTerms||false});
+   if(photo&&!await checkPhotoQuota(db))return fail(429,{message:'Pengiriman foto dibatasi sementara.',draft});
    const result=await createComment(db,user,{operation,postId:params.id,parentId,body});
    if(!result.id)return fail(result.status||503,{message:result.error,draft});
    id=result.id;
+   if(photo){const status=await uploadDiscussionPhoto(db,'comment',id,photo);if(status!==200&&status!==201)return fail(status===409?409:503,{message:'Komentar tersimpan. Periksa foto atau unggah kembali pada komentar yang sama.',draft,existingId:id});}
   }catch{return fail(503,{message:'Belum dapat memastikan pengiriman. Coba lagi dengan draf yang sama.',draft});}
   redirect(303,'/post/'+params.id+'#comment-'+id);
  }
