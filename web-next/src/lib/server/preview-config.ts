@@ -6,7 +6,8 @@ export function fixtureConfig() {
  const url = FAM_PREVIEW_SUPABASE_URL;
  const key = FAM_PREVIEW_SUPABASE_KEY;
  if (!url || !key) return null;
- const parsed = new URL(url);
+ let parsed: URL;
+ try { parsed = new URL(url); } catch { return null; }
  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash || !key.startsWith('sb_publishable_fixture_')) return null;
  return { url: parsed.origin, key };
 }

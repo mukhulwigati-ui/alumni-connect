@@ -26,6 +26,7 @@
     "ws": "8.23.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@sveltejs/adapter-cloudflare": "10.1.0",
     "@sveltejs/adapter-node": "6.0.9",
     "@sveltejs/vite-plugin-svelte": "7.4.0",

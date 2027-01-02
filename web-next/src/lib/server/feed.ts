@@ -1,6 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-// Fixed fixture community, not the live FAM database.
-export const school = '00000000-0000-4000-8000-000000000010';
+// Existing FAM school identifier inside the isolated fixture database only.
+export const school = '7612b62c-9db4-46a8-8fb2-77be080e25d1';
 export const pageSize = 20;
 type Row = {id:string; author_id:string; body:string; created_at:string; photo_attached:boolean};
 export async function loadFeed(db: SupabaseClient,user:User) {
@@ -13,12 +13,13 @@ export async function loadFeed(db: SupabaseClient,user:User) {
  if(membership.error) return {state:'unavailable' as const};
  if(membership.data?.status!=='approved') return {state:'pending' as const};
  // Strict bounded field/row selection; database authorization remains the primary check.
- const posts = await db.from('posts').select('id,author_id,body,created_at,photo_attached').eq('school_id',school).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
+ const [mediaQuota,posts] = await Promise.all([db.rpc('fam_media_quota_mode',{writing:false}),db.from('posts').select('id,author_id,body,created_at,photo_attached').eq('school_id',school).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize)]);
  if(posts.error) return {state:'unavailable' as const};
  const rows = (posts.data || []) as Row[];
  const ids = [...new Set(rows.map(r=>r.author_id))];
  const authors = ids.length ? await db.from('memberships').select('user_id,display_name').eq('school_id',school).eq('status','approved').in('user_id',ids) : {data:[],error:null};
  if(authors.error) return {state:'unavailable' as const};
  const names = new Map(authors.data?.map(a=>[a.user_id,a.display_name]));
- return {state:'approved' as const,name:membership.data.display_name,posts:rows.map(r=>({id:r.id, body:r.body,created_at:r.created_at,photo_attached:r.photo_attached,author:names.get(r.author_id)||'Alumni'}))};
+ const mediaMode = !mediaQuota.error && typeof mediaQuota.data === 'number' && Number.isInteger(mediaQuota.data) && mediaQuota.data >= 0 && mediaQuota.data <= 4 ? mediaQuota.data : 4;
+ return {state:'approved' as const,mediaMode,name:membership.data.display_name,posts:rows.map(r=>({id:r.id, body:r.body,created_at:r.created_at,photo_attached:r.photo_attached,author:names.get(r.author_id)||'Alumni'}))};
 }

@@ -49,3 +49,67 @@ test('fake cookie cannot grant access',async()=>{
 test('logout clears session and restricts feed',async()=>{
  const c=client();await login(c,'approved@example.invalid');const l=await c('/logout',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:''});assert.equal(l.status,303);assert.equal((await c('/feed')).status,303);
 });
+
+test('migrate real schema, cross-school and escaped content',async()=>{
+ assert.ok(fixture.stage.migrationCount>=40);
+ const outside=client();await login(outside,'outside@example.invalid');
+ const outsidePage=await (await outside('/feed')).text();assert.match(outsidePage,/belum terverifikasi/);assert.doesNotMatch(outsidePage,/Data khusus pengujian/);
+ const c=client();await login(c,'approved@example.invalid');const feed=await (await c('/feed')).text();
+ assert.match(feed,/Contoh &lt;script>alert\(1\)&lt;\/script> &amp; teks/);
+ assert.doesNotMatch(feed,/<script>alert\(1\)<\/script>/);
+ assert.equal((feed.match(/class="post"/g)||[]).length,20);
+ assert.doesNotMatch(feed,/Data khusus pengujian Fulan/);
+});
+const path=(id)=>'/media/photo/00000000-0000-4000-8000-'+String(id).padStart(12,'0');
+test('private photo: anonymous, pending, cross-school, blocked and unknown denied without R2 access',async()=>{
+ const count=fixture.counts['bucket.get']||0;
+ assert.equal((await client()(path(100))).status,401);
+ for(const email of ['pending@example.invalid','outside@example.invalid','second@example.invalid']){
+  const c=client();await login(c,email);assert.equal((await c(path(100))).status,404);
+ }
+ const c=client();await login(c,'approved@example.invalid');
+ assert.equal((await c(path(999))).status,404);
+ assert.equal((await c(path(100),{method:'HEAD'})).status,405);
+ assert.equal((await c('/media/photo/not-a-uuid')).status,404);
+ assert.equal(fixture.counts['bucket.get']||0,count);
+});
+test('approved photo through actual Worker and real quota reservation',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const count=fixture.counts['bucket.get']||0;const reserved=Number(await fixture.stage.reservations()||0);
+ const calls={...fixture.counts};
+ const r=await c(path(100));assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/webp');assert.match(r.headers.get('cache-control'),/private, no-store/);
+ assert.equal(r.headers.get('cross-origin-resource-policy'),'same-origin');
+ const bytes=Buffer.from(await r.arrayBuffer());assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.toString('ascii',8,12),'WEBP');
+ assert.equal(fixture.counts['bucket.get'],count+1);
+ // One worker auth call, one RLS post query, one real quota RPC, one R2 GET.
+ for(const route of ['/auth/v1/user','/rest/v1/posts','/rest/v1/rpc/fam_reserve_r2'])assert.equal(fixture.counts[route]-(calls[route]||0),1,route);
+ assert.ok(Number(await fixture.stage.reservations())>reserved);
+ const other=client();await login(other,'second@example.invalid');
+ assert.equal((await other(path(100))).status,404);
+});
+test('media quota protection prevents automatic photo requests and denies direct object read',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const count=fixture.counts['bucket.get']||0;
+ await fixture.stage.setMediaMode(4);
+ try{
+  const feed=await (await c('/feed')).text();assert.match(feed,/Muat foto/);assert.doesNotMatch(feed,/src="\/media\/photo\//);
+  assert.equal((await c(path(100))).status,503);assert.equal(fixture.counts['bucket.get']||0,count);
+ }finally{await fixture.stage.setMediaMode(0);}
+ const restored=await (await c('/feed')).text();assert.match(restored,/src="\/media\/photo\//);
+});
+test('community quota disables feed without extra post query; logout invalidates photo',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ await fixture.stage.setQuotaMode(4);
+ try{const before=fixture.counts['/rest/v1/posts']||0;const html=await (await c('/feed')).text();assert.match(html,/sementara dibatasi/);assert.equal(fixture.counts['/rest/v1/posts']||0,before);}
+ finally{await fixture.stage.setQuotaMode(0);}
+ await c('/logout',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:''});
+ assert.equal((await c(path(100))).status,401);
+});
+test('unblocked approved alumni can view another alumni photo; revoked identity cannot',async()=>{
+ const c=client();assert.equal((await login(c,'friend@example.invalid')).status,303);
+ const photo=await c(path(100));assert.equal(photo.status,200);
+ const count=fixture.counts['bucket.get']||0;fixture.revoke('friend@example.invalid');
+ assert.equal((await c(path(100))).status,401);
+ assert.equal((await c('/feed')).status,303);
+ assert.equal(fixture.counts['bucket.get']||0,count);
+});
