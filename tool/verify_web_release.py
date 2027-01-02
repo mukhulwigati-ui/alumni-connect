@@ -50,6 +50,13 @@ def verify(revision: str, fetch=download) -> str:
         raise RuntimeError("Public entrypoints do not reference the verified bundle")
     if f'<link rel="preload" as="script" href="{manifest["main"]}">' not in index:
         raise RuntimeError("Public HTML does not preload the verified main entrypoint")
+    if "web_font_manifest_sha256" in manifest:
+        expected = manifest["web_font_manifest_sha256"]
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise RuntimeError("Invalid web font manifest fingerprint")
+        fonts = fetch(urljoin(ORIGIN, "assets/FontManifest.json"))
+        if hashlib.sha256(fonts).hexdigest() != expected:
+            raise RuntimeError("Public font manifest differs from verified release")
     return f"Public FAMEDIA HTML, bootstrap and main bundle verified for {revision}"
 
 
