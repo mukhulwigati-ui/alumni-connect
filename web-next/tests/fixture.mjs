@@ -108,6 +108,12 @@ export async function startFixture(port=0) {
     if(Object.keys(body).length)return send(400,{message:'No claim arguments allowed'});
     return send(200,(await stage.asUser(x.id,'select public.fam_claim_imported_alumni() as value'))[0].value);
    }
+   if(route==='/rest/v1/rpc/fam_web_notifications'){
+    return send(200,(await stage.asUser(x.id,'select public.fam_web_notifications($1::uuid,$2::integer,$3::boolean) as value',[body.sid,body.page_offset??0,body.badge_only??false]))[0].value);
+   }
+   if(route==='/rest/v1/rpc/fam_web_open_notification'){
+    return send(200,(await stage.asUser(x.id,'select public.fam_web_open_notification($1::uuid,$2::text,$3::uuid) as value',[body.sid,body.notice_kind,body.notice_id]))[0].value);
+   }
    if(route==='/rest/v1/rpc/fam_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_quota_mode() as value'))[0].value);
    if(route==='/rest/v1/rpc/fam_media_quota_mode')return send(200,(await stage.asUser(x.id,'select public.fam_media_quota_mode($1::boolean) as value',[body.writing===true]))[0].value);
    if(route==='/rest/v1/rpc/fam_terms_receipt'){

@@ -37,7 +37,7 @@ test('real email rejected before upstream auth',async()=>{
 });
 test('approved feed isolated, HTTP-only session cookie, bounded calls',async()=>{
  const c=client();const r=await login(c,'approved@example.invalid');assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/feed');assert.match(r.headers.getSetCookie().join(';'),/HttpOnly/i);assert.match(r.headers.getSetCookie().join(';'),/SameSite=Lax/i);assert.match(r.headers.get('cache-control'),/no-store/);
- const counts={...fixture.counts};const feed=await c('/feed');assert.equal(feed.status,200);privateHeaders(feed);const html=await feed.text();assert.match(html,/Data khusus pengujian Amin/);assert.doesNotMatch(html,/Data khusus pengujian Salim|refresh_token|access_token|sb_publishable_fixture_test/);const delta=Object.entries(fixture.counts).reduce((n,[k,v])=>n+v-(counts[k]||0),0);assert.ok(delta<=7, 'upstream calls: '+delta);
+ const counts={...fixture.counts};const feed=await c('/feed');assert.equal(feed.status,200);privateHeaders(feed);const html=await feed.text();assert.match(html,/Data khusus pengujian Amin/);assert.doesNotMatch(html,/Data khusus pengujian Salim|refresh_token|access_token|sb_publishable_fixture_test/);const delta=Object.entries(fixture.counts).reduce((n,[k,v])=>n+v-(counts[k]||0),0);assert.ok(delta<=8, 'upstream calls: '+delta);
  const second=client();assert.equal((await login(second,'second@example.invalid')).status,303);const html2=await (await second('/feed')).text();assert.match(html2,/Data khusus pengujian Salim/);assert.doesNotMatch(html2,/Data khusus pengujian Amin/);
 });
 test('pending member cannot fetch timeline',async()=>{
@@ -969,4 +969,52 @@ test('member routes never consume public aliases; direct hard reload and legacy 
  for(const suffix of ['?post=bad','?post='+id+'&post='+id,'?post='+id+'&status=1000000000','?status=9999999999999999999','?post=https%3A%2F%2Fbad.example.invalid']){
   assert.equal((await approved('/'+suffix)).headers.get('location'),'/feed');
  }
+});
+
+test('notifications use actual reply/mention triggers, recipient-only, bounded unread and explicit read',async()=>{
+ const owner=client(),friend=client(),blocked=client(),pending=client(),outside=client();
+ await login(owner,'approved@example.invalid');await login(friend,'friend@example.invalid');await login(blocked,'second@example.invalid');await login(pending,'pending@example.invalid');await login(outside,'outside@example.invalid');
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',operation=op();
+ assert.equal((await publish(owner,{body:'Postingan notifikasi sintetis',operation,terms:'yes'})).status,303);
+ const id=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[operation]))[0].id;
+ const handle=(await fixture.stage.asUser(memberId(11),'select mention_handle from public.memberships where school_id=$1 and user_id=$2',[sid,memberId(11)]))[0].mention_handle;
+ const message='Notifikasi spesifik sintetis @'+handle,reply=op();
+ assert.equal((await comment(friend,id,{body:message,operation:reply,terms:'yes'})).status,303);
+ const get=async(who)=>(await fixture.stage.asUser(memberId(who),'select public.fam_web_notifications($1,0,false) value',[sid]))[0].value;
+ const mentionOp=op();assert.equal((await publish(friend,{body:'Sapaan berbeda sintetis @'+handle,operation:mentionOp,terms:'yes'})).status,303);
+ const mentionPost=(await fixture.stage.asUser(memberId(15),'select id from public.posts where web_submission_id=$1',[mentionOp]))[0].id;
+ const data=await get(11),r=data.rows.find(n=>n.kind==='reply'&&n.post_id===id),m=data.rows.find(n=>n.kind==='mention'&&n.post_id===mentionPost);
+ assert.ok(r&&m);assert.equal(data.rows.some(n=>n.kind==='mention'&&n.post_id===id),false,'reply+mention deduplicated by existing trigger');assert.equal(r.read_at,null);assert.equal(m.read_at,null);
+ const html=await(await owner('/notifications')).text();assert.match(html,/Notifikasi spesifik sintetis/);assert.match(html,/menyebut Anda/);assert.match(html,/Belum dibaca/);assert.doesNotMatch(html,/recipient_id|actor_id|applicant_id|access_token/);
+ assert.equal((await get(11)).rows.find(n=>n.id===r.id).read_at,null);
+ assert.equal((await pending('/notifications')).status,403);assert.equal((await outside('/notifications')).status,403);assert.equal((await client()('/notifications')).status,303);
+ assert.doesNotMatch(await(await blocked('/notifications')).text(),/Notifikasi spesifik sintetis/);
+ assert.equal((await submit(blocked,'/notifications?/open',{kind:'reply',id:r.id,recipient_id:memberId(11)})).status,404);
+ assert.equal((await submit(friend,'/notifications?/open',{kind:'mention',id:m.id})).status,404);
+ assert.equal((await submit(owner,'/notifications?/open',{kind:'reply',id:r.id},{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await get(11)).rows.find(n=>n.id===r.id).read_at,null);
+ const read=await submit(owner,'/notifications?/open',{kind:'reply',id:r.id,post_id:'forged'});assert.equal(read.status,303);assert.equal(read.headers.get('location'),'/app/post/'+id+'#comment-'+r.comment_id);
+ assert.ok((await get(11)).rows.find(n=>n.id===r.id).read_at);
+ assert.equal((await submit(owner,'/notifications?/open',{kind:'mention',id:m.id})).status,303);
+ assert.ok((await get(11)).rows.find(n=>n.id===m.id).read_at);
+ assert.match(await(await owner('/feed')).text(),/Notifikasi/);
+ await assert.rejects(fixture.stage.asUser(memberId(13),'select public.fam_web_notifications($1,0,false)',[sid]),/Not available/);
+ // An already-existing reply is now hidden by a newly asserted block.
+ await fixture.stage.asUser(memberId(11),"insert into public.member_preferences(school_id,target_id,kind) values($1,$2,'block')",[sid,memberId(15)]);
+ try{assert.doesNotMatch(await(await owner('/notifications')).text(),/Notifikasi spesifik sintetis/);assert.equal((await submit(owner,'/notifications?/open',{kind:'reply',id:r.id})).status,404);}
+ finally{await fixture.stage.asUser(memberId(11),"delete from public.member_preferences where school_id=$1 and user_id=$2 and target_id=$3 and kind='block'",[sid,memberId(11),memberId(15)]);}
+ fixture.revoke('friend@example.invalid');assert.equal((await friend('/notifications')).status,303);
+});
+test('registration alerts are generic, scoped to owner and live administrator role',async()=>{
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',superAdmin=client(),admin=client(),mod=client();
+ await login(superAdmin,'directory0@example.invalid');await login(admin,'directory1@example.invalid');await login(mod,'directory2@example.invalid');
+ const get=async(id)=>(await fixture.stage.asUser(memberId(id),'select public.fam_web_notifications($1,0,false) value',[sid]))[0].value;
+ const alerts=(await get(1001)).rows.filter(n=>n.kind==='registration');assert.ok(alerts.length);
+ const own=alerts[0];assert.doesNotMatch(await(await admin('/notifications')).text(),/applicant_id|applicant@example.invalid/);
+ assert.doesNotMatch(await(await mod('/notifications')).text(),/Pendaftaran anggota baru|Alumni baru bergabung/);
+ assert.equal((await submit(superAdmin,'/notifications?/open',{kind:'registration',id:own.id})).status,404);
+ const q=await submit(admin,'/notifications?/open',{kind:'registration',id:own.id});assert.equal(q.status,303);assert.equal(q.headers.get('location'),'/admin?view=pending');
+ assert.equal((await submit(superAdmin,'/admin?/act',{kind:'roles',id:memberId(1001),decision:'member',reason:'Uji pencabutan hak notifikasi',confirm:'yes'})).status,303);
+ try{assert.equal((await get(1001)).rows.filter(n=>n.kind==='registration').length,0);assert.equal((await submit(admin,'/notifications?/open',{kind:'registration',id:own.id})).status,404);}
+ finally{assert.equal((await submit(superAdmin,'/admin?/act',{kind:'roles',id:memberId(1001),decision:'admin',reason:'Pulihkan hak sintetis uji',confirm:'yes'})).status,303);}
 });

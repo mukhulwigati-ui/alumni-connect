@@ -1,5 +1,6 @@
 <script lang="ts">
  import {enhance} from '$app/forms';
+ import {notificationLabel} from '#lib/notifications.ts';
  import {preparePhotoForm} from '#lib/client/photo-form.ts';
  import PollCard from '#lib/PollCard.svelte';
  import OriginalCard from '#lib/OriginalCard.svelte';
@@ -19,7 +20,7 @@
  <aside><h2>FAMEDIA</h2><p class="muted">Pratinjau beranda · data sintetis</p><a class="nav-link" href="/feed">Beranda</a><p class="small muted">Fitur lain masih menggunakan versi resmi.</p><a href="https://famedia.web.id/?app=web">Buka aplikasi resmi ↗</a></aside>
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
- <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href="/konsul">Konsul</a><a href="/umkm">UMKM</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
+ <p class="muted">Selamat datang, {data.name}.</p><nav class="profile-tabs"><a href="/directory">Teman Alumni</a><a href="/konsul">Konsul</a><a href="/umkm">UMKM</a><a href={"/profile/"+data.viewerId}>Profil Saya</a><a href="/saved">Tersimpan</a><a href="/inbox">Inbox</a><a href="/notifications">Notifikasi{#if data.notificationCount&&data.notificationCount>0} <span class="badge">({notificationLabel(data.notificationCount)})</span>{/if}</a><a href="/bulletin/announcement">Pengumuman</a><a href="/bulletin/agenda">Agenda Alumni</a></nav>
  <nav class="profile-tabs feed-sort"><a href="/feed?mode=ranked" aria-current={data.mode==='ranked'&&!data.term?'page':undefined}>Untuk Anda</a><a href="/feed" aria-current={data.mode==='latest'&&!data.term?'page':undefined}>Terbaru</a></nav>
  <form method="GET" action="/feed" class="feed-search"><label for="post-search" class="small">Cari postingan atau #tagar</label><div><input id="post-search" name="q" maxlength="100" value={data.term} placeholder="Cari di FAMEDIA"/><button class="secondary compact" type="submit">Cari</button></div></form>
  {#if data.term}<p class="muted">Hasil untuk “{data.term}” · <a href="/feed">Hapus pencarian</a></p>{:else if data.rankingFailed}<p class="notice">Peringkat belum tersedia. Menampilkan postingan terbaru.</p>{/if}
