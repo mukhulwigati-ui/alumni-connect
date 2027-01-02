@@ -852,3 +852,50 @@ test('signup and email request are synthetic-only, no enumeration or supplied re
  assert.equal(a.status,200);assert.equal(b.status,200);
  assert.match(await a.text(),/Jika email dapat digunakan/);assert.match(await b.text(),/Jika email dapat digunakan/);
 });
+
+test('recovery changes only verified synthetic account, no normal session and local-only signout',async()=>{
+ const email='recover-synthetic@example.invalid',registration=client(),anonymous=client();
+ assert.equal((await submit(registration,'/',{email,password:'synthetic-only',operation:'signup'})).status,200);
+ assert.equal((await submit(registration,'/auth/confirm',{type:'signup',token:fixture.confirmation(email)})).status,303);
+ const count=fixture.activeSessions(email);assert.equal(count,1);
+ assert.equal((await submit(anonymous,'/',{email,operation:'recover'})).status,200);
+ const code=fixture.confirmation(email);assert.ok(code);
+ const verifyCalls=fixture.counts['/auth/v1/verify']||0;
+ assert.equal((await submit(anonymous,'/auth/confirm',{type:'recovery',token:code,password:'short',confirmation:'short'})).status,400);
+ assert.equal((await submit(anonymous,'/auth/confirm',{type:'recovery',token:code,password:'new-password-uji',confirmation:'different-password'})).status,400);
+ assert.equal((await submit(registration,'/auth/confirm',{type:'recovery',token:code,password:'new-password-uji',confirmation:'new-password-uji'})).status,409);
+ assert.equal((await submit(anonymous,'/auth/confirm',{type:'recovery',token:code,password:'new-password-uji',confirmation:'new-password-uji'},{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal(fixture.counts['/auth/v1/verify']||0,verifyCalls);
+ const r=await submit(anonymous,'/auth/confirm',{type:'recovery',token:code,password:'new-password-uji',confirmation:'new-password-uji',user_id:'forged',redirect:'https://bad.example.invalid'});
+ assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/done');assert.doesNotMatch(r.headers.getSetCookie().join(';'),/fam-preview-auth=base64/);
+ assert.equal(fixture.activeSessions(email),count);
+ assert.equal((await anonymous('/feed')).status,303);assert.equal((await anonymous('/admin')).status,303);
+ assert.equal((await login(anonymous,email)).status,401);
+ assert.equal((await login(anonymous,email,{fields:{password:'new-password-uji'}})).status,303);
+ assert.equal((await submit(client(),'/auth/confirm',{type:'recovery',token:code,password:'other-password',confirmation:'other-password'})).status,400);
+});
+test('invite has no automatic session and expired or type-confused token never updates password',async()=>{
+ const email='invite-synthetic@example.invalid',c=client();
+ await fixture.stage.seedImport(email,990002);
+ const code=await fixture.invite(email);assert.ok(code);
+ const before=fixture.counts['/auth/v1/user']||0;
+ assert.equal((await submit(c,'/auth/confirm',{type:'recovery',token:code,password:'new-password-uji',confirmation:'new-password-uji'})).status,400);
+ assert.equal(fixture.counts['/auth/v1/user']||0,before);
+ assert.equal((await submit(c,'/auth/confirm',{type:'invite',token:code,password:'new-password-uji',confirmation:'new-password-uji'})).status,303);
+ assert.equal(fixture.activeSessions(email),0);assert.equal((await c('/feed')).status,303);
+ assert.equal((await login(c,email,{fields:{password:'new-password-uji'}})).status,303);
+ assert.match(await (await c('/feed')).text(),/Selamat datang, Import sintetis/);
+ const expired='expired-invite@example.invalid',expiredCode=await fixture.invite(expired);fixture.expireConfirmation(expired);
+ const r=await submit(client(),'/auth/confirm',{type:'invite',token:expiredCode,password:'new-password-uji',confirmation:'new-password-uji'});
+ assert.equal(r.status,400);assert.equal(fixture.activeSessions(expired),0);
+ assert.equal((await login(client(),expired,{fields:{password:'new-password-uji'}})).status,401);
+});
+
+test('password-update failure never leaves a logged-in recovery session or password echoed',async()=>{
+ const c=client(),email='failed-invite@example.invalid',code=await fixture.invite(email);
+ fixture.failPassword(email);
+ const r=await submit(c,'/auth/confirm',{type:'invite',token:code,password:'synthetic-password-error',confirmation:'synthetic-password-error'});
+ assert.equal(r.status,400);const html=await r.text();assert.match(html,/Kata sandi belum berhasil disimpan/);assert.doesNotMatch(html,/synthetic-password-error|access_token|refresh_token/);
+ assert.equal(fixture.activeSessions(email),0);assert.equal((await c('/feed')).status,303);
+ assert.equal((await login(c,email,{fields:{password:'synthetic-password-error'}})).status,401);
+});

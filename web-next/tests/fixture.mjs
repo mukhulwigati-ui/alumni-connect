@@ -10,9 +10,9 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function user(x){return {id:x.id,email:x.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:'2000-01-01T00:00:00Z'};}
 export async function startFixture(port=0) {
  const stage=await startStageDb();
- const secret=randomBytes(32), sessions=new Map(), counts={}, newAccounts=new Map(), confirmations=new Map();
+ const secret=randomBytes(32), sessions=new Map(), counts={}, newAccounts=new Map(), confirmations=new Map(), passwordFailures=new Set();
  let nextAccount=20000;
- const createConfirmation=(x,type)=>{const code=randomBytes(32).toString('base64url');confirmations.set(x.email,{code,type,x});return code;};
+ const createConfirmation=(x,type)=>{const code=randomBytes(32).toString('base64url');confirmations.set(x.email,{code,type,x,expires:Date.now()+600000});return code;};
  const session=x=>({access_token:token(x),refresh_token:randomBytes(24).toString('hex'),expires_in:3600,token_type:'bearer',user:user(x)});
  const media=new Map(),profiles=new Map();
  // Real image files are synthetic, held privately in a fake R2 binding.
@@ -51,7 +51,7 @@ export async function startFixture(port=0) {
   counts[route]=(counts[route]||0)+1;
   const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
   try {
-   let body={};if((req.method==='POST'||req.method==='PATCH')&&!(req.method==='POST'&&route.startsWith('/storage/v1/object/fam-avatars/'))){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
+   let body={};if((req.method==='POST'||req.method==='PATCH'||req.method==='PUT'&&route==='/auth/v1/user')&&!(req.method==='POST'&&route.startsWith('/storage/v1/object/fam-avatars/'))){try{let raw='';for await(const chunk of req){if(raw.length>65536)throw Error('large');raw+=chunk;}body=JSON.parse(raw||'{}');}catch{return send(400,{message:'bad fixture request'});}}
    if((route.startsWith('/media/photos/')||route.startsWith('/media/bulletin-photos/')||route.startsWith('/media/comment-photos/'))&&['GET','PUT'].includes(req.method)){
     let bytes;if(req.method==='PUT'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2*1024*1024)return send(413,{message:'Exceeded cap'});chunks.push(chunk);}bytes=Buffer.concat(chunks);}
     const response=await handleMedia(new Request(url+req.url,{method:req.method,headers:{authorization:req.headers.authorization||'',...(bytes?{'content-type':req.headers['content-type']||'','content-length':String(bytes.length)}:{})},body:bytes}),{
@@ -71,7 +71,7 @@ export async function startFixture(port=0) {
     const x=newAccounts.get(body.email);if(x&&(route.endsWith('/recover')?x.confirmed:!x.confirmed))createConfirmation(x,route.endsWith('/recover')?'recovery':'signup');return send(200,{});
    }
    if(route==='/auth/v1/verify'){
-    const found=[...confirmations.values()].find(v=>v.code===body.token_hash&&v.type===body.type);
+    const found=[...confirmations.values()].find(v=>v.code===body.token_hash&&v.type===body.type&&v.expires>Date.now());
     if(!found)return send(400,{code:'otp_expired',message:'Invalid code'});
     confirmations.delete(found.x.email);found.x.confirmed=true;await stage.confirmAuth(found.x.id);return send(200,session(found.x));
    }
@@ -83,8 +83,13 @@ export async function startFixture(port=0) {
    const auth=(req.headers.authorization||'').replace(/^Bearer /,'');
    const x=sessions.get(auth);
    if(!x) return send(401,{message:'Unauthorized'});
+   if(route==='/auth/v1/user'&&req.method==='PUT'){
+    if(passwordFailures.has(x.email))return send(400,{code:'weak_password',message:'Fixture rejected password'});
+    if(!newAccounts.has(x.email)||typeof body.password!=='string'||body.password.length<10||Object.keys(body).some(k=>!['password','code_challenge','code_challenge_method'].includes(k))||body.code_challenge!=null||body.code_challenge_method!=null)return send(400,{code:'validation_failed',message:'Fixture password rejected'});
+    x.password=body.password;return send(200,user(x));
+   }
    if(route==='/auth/v1/user')return send(200,user(x));
-   if(route==='/auth/v1/logout'){sessions.delete(auth);return send(200,{});}
+   if(route==='/auth/v1/logout'){const scope=u.searchParams.get('scope');if(scope!=='local')return send(400,{message:'Only local logout in fixture'});sessions.delete(auth);return send(200,{});}
    if(route==='/rest/v1/rpc/fam_claim_imported_alumni'){
     if(Object.keys(body).length)return send(400,{message:'No claim arguments allowed'});
     return send(200,(await stage.asUser(x.id,'select public.fam_claim_imported_alumni() as value'))[0].value);
@@ -397,6 +402,9 @@ export async function startFixture(port=0) {
   }
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
- return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};
+ return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
+  if(!email.endsWith('@example.invalid')||newAccounts.has(email))throw Error('Invalid fixture invitation');
+  const x={id:postId(nextAccount++),email,password:randomBytes(32).toString('hex'),confirmed:false};newAccounts.set(email,x);await stage.createAuth(x.id,x.email);return createConfirmation(x,'invite');
+ },failPassword:email=>passwordFailures.add(email),activeSessions:email=>[...sessions.values()].filter(x=>x.email===email).length,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};
 }
 if(process.argv[1]?.endsWith('/fixture.mjs')){const f=await startFixture(Number(process.argv[2]||4311));console.log(f.url+' migrations='+f.stage.migrationCount);}
