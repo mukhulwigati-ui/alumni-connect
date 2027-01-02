@@ -45,7 +45,17 @@ class SEOTest(unittest.TestCase):
             self.assertNotIn('fam-public-intro', home)
             self.assertNotIn('fam-public-startup', home)
             self.assertNotIn('Memuat FAMEDIA', home)
-            self.assertNotIn('flutter-first-frame', home)
+            self.assertIn('<main id="fam-app-loading">', home)
+            self.assertIn('Membuka aplikasi FAMEDIA', home)
+            self.assertIn('src="/images/fam_logo_ui.png"', home)
+            self.assertIn('flutter-first-frame', home)
+            self.assertIn("performance.mark('fam_flutter_first_frame')", home)
+            self.assertIn('name="viewport"', home)
+            self.assertNotIn('fam-app-loading', fallback)
+            self.assertNotIn('flutter-first-frame', fallback)
+            lifecycle = home.split('<script id="fam-loading-lifecycle">')[1].split('</script>')[0]
+            for forbidden in ('localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'location.', 'fetch('):
+                self.assertNotIn(forbidden, lifecycle)
             schema = json.loads(home.split('<script type="application/ld+json">')[1].split('</script>')[0])
             self.assertEqual([v['@type'] for v in schema['@graph']], ['WebSite', 'Organization'])
             website = schema['@graph'][0]

@@ -36,6 +36,7 @@ class WebReleaseTest(unittest.TestCase):
             self.assertEqual(json.loads((root / "release.json").read_text()), result)
             index = (root / "index.html").read_text()
             self.assertIn(result["bootstrap"], index)
+            self.assertEqual(index.count(f'<link rel="preload" as="script" href="{result["main"]}">'), 1)
             self.assertIn(f'name="fam-release" content="{REVISION}"', index)
             bootstrap = (root / result["bootstrap"]).read_text()
             self.assertIn(result["main"], bootstrap)

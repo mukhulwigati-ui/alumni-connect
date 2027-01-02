@@ -18,6 +18,71 @@ LOGO = Path(__file__).resolve().parents[1] / 'assets/images/fam_logo.png'
 
 
 class PublicAboutBrowserTest(unittest.TestCase):
+    def test_loading_status_is_replaced_by_first_frame_without_navigation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            (web / 'index.html').write_text(
+                '<!doctype html><html><head><title>Scaffold</title></head><body>'
+                '<script src="/bootstrap.js" async></script><button id="app-control" hidden>Masuk</button>'
+                '</body></html>', encoding='utf-8')
+            (web / 'manifest.json').write_text('{"name":"scaffold"}', encoding='utf-8')
+            # Simulate Flutter's asynchronous loader and actual first-frame
+            # DOM event without loading an authenticated application in CI.
+            (web / 'bootstrap.js').write_text(
+                "window.loaderStarted = true; window.testFrame = () => {"
+                "document.querySelector('#app-control').hidden = false;"
+                "window.dispatchEvent(new Event('flutter-first-frame'));};", encoding='utf-8')
+            install(web, LOGO)
+            prepare(web)
+
+            class Handler(SimpleHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=tmp))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            origin = f'http://127.0.0.1:{server.server_port}'
+            try:
+                with sync_playwright() as playwright:
+                    chrome = shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+                    options = {'executable_path': chrome} if chrome else {}
+                    browser = playwright.chromium.launch(headless=True, **options)
+                    try:
+                        for width in (320, 390, 1440):
+                            with self.subTest(width=width):
+                                page = browser.new_page(viewport={'width': width, 'height': 850})
+                                try:
+                                    address = origin + '/?app=web#fixture'
+                                    page.goto(address)
+                                    self.assertTrue(page.locator('#fam-app-loading').is_visible())
+                                    self.assertTrue(page.get_by_role('status').is_visible())
+                                    self.assertTrue(page.evaluate('window.loaderStarted'))
+                                    self.assertEqual(page.evaluate("document.querySelector('#fam-app-loading img').naturalWidth"), 320)
+                                    self.assertFalse(page.locator('#app-control').is_visible())
+                                    page.evaluate('window.testFrame()')
+                                    self.assertEqual(page.locator('#fam-app-loading').count(), 0)
+                                    self.assertTrue(page.get_by_role('button', name='Masuk').is_visible())
+                                    page.get_by_role('button', name='Masuk').click()
+                                    self.assertEqual(page.url, address)
+                                    self.assertEqual(page.evaluate("performance.getEntriesByName('fam_flutter_first_frame').length"), 1)
+                                finally:
+                                    page.close()
+
+                        page = browser.new_page(java_script_enabled=False)
+                        try:
+                            page.goto(origin + '/')
+                            self.assertFalse(page.locator('#fam-app-loading').is_visible())
+                            self.assertTrue(page.get_by_role('link', name='Tentang FAMEDIA', exact=True).is_visible())
+                        finally:
+                            page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
     def test_responsive_information_and_existing_app_navigation(self):
         with tempfile.TemporaryDirectory() as tmp:
             web = Path(tmp)

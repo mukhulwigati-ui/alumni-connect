@@ -101,7 +101,11 @@ def prepare(directory: Path, revision: str) -> dict[str, str]:
     if script_count != 1 or html.count("</head>") != 1:
         raise ValueError("Unexpected Flutter HTML entrypoint")
     watcher = Path(__file__).with_name("web_update.js").read_text(encoding="utf-8")
-    html = html.replace("</head>", f'<meta name="fam-release" content="{revision}">\n'
+    # The Flutter loader appends the entrypoint script only after bootstrap.
+    # Start the exact, same-origin script download during HTML parsing; no
+    # extra evaluation, stale alias, or different credential modes.
+    html = html.replace("</head>", f'<link rel="preload" as="script" href="{main_name}">\n'
+                        f'<meta name="fam-release" content="{revision}">\n'
                         f'<script id="fam-update">{watcher}</script>\n</head>')
     manifest = {
         "commit": revision,

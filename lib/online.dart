@@ -916,7 +916,7 @@ class _OnlineHomeState extends State<OnlineHome> {
     width: size, height: size,
     padding: EdgeInsets.all(size * .08),
     decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-    child: Image.asset('assets/images/fam_logo.png', fit: BoxFit.contain, semanticLabel: 'Logo FAMEDIA'),
+    child: Image.asset('assets/images/fam_logo_ui.png', fit: BoxFit.contain, semanticLabel: 'Logo FAMEDIA'),
   );
 
   Widget searchModeSelector() => Padding(
