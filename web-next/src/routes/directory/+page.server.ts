@@ -1,0 +1,26 @@
+import {error,redirect} from '@sveltejs/kit';
+import type {PageServerLoad} from './$types';
+import {school} from '#lib/server/feed.ts';
+import {approvedAccess,directoryFilter,listFields,safeRole,availableProfileMedia} from '#lib/server/members.ts';
+const pageSize=20;
+export const load:PageServerLoad=async({locals,url})=>{
+ const user=await locals.verifiedUser();const db=locals.supabase;
+ if(!user||!db)redirect(303,'/');
+ const access=await approvedAccess(db,user);
+ if(access.status!==200)error(access.status===403?403:503,'Direktori belum dapat diakses.');
+ const q=url.searchParams.get('q')||'',filter=url.searchParams.get('filter')||'all',rawPage=url.searchParams.get('page')||'0';
+ const page=/^\d{1,3}$/.test(rawPage)?Number(rawPage):-1;if(page<0||page>500)error(400,'Halaman tidak valid');
+ const input=directoryFilter(q,filter);
+ if(!input)return {members:[],q,filter,page,more:false,invalid:true};
+ let query=db.from('memberships').select(listFields).eq('school_id',school).eq('status','approved');
+ if(input.handle)query=query.eq('mention_handle',input.handle);
+ else if(input.type==='cohort')query=query.eq('cohort_number',input.number!);
+ else if(input.type==='graduation')query=query.eq('graduation_year',input.number!);
+ else if(input.or)query=query.or(input.or);
+ const result=await query.order('display_name').order('user_id').range(page*pageSize,page*pageSize+pageSize);
+ if(result.error)error(503,'Direktori belum dapat dimuat.');
+ const rows=(result.data||[]).slice(0,pageSize);
+ const [roles,available]=await Promise.all([rows.length?db.rpc('fam_feed_management_badges',{sid:school,target_ids:rows.map(row=>row.user_id)}):Promise.resolve({data:[],error:null}),availableProfileMedia(db,rows.map(row=>row.user_id+'/avatar'))]);
+ const labels=new Map((roles.error?[]:roles.data||[]).map((r:{user_id:string,management_role:string})=>[r.user_id,safeRole(r.management_role)]));
+ return {members:rows.map(row=>({...row,role:labels.get(row.user_id)||null,hasAvatar:available?available.has(row.user_id+'/avatar'):undefined})),q,filter,page,more:(result.data||[]).length>pageSize,invalid:false};
+};
