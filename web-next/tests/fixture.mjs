@@ -50,7 +50,7 @@ export async function startFixture(port=0) {
  }
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
- const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id'];
+ const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id','status_id'];
  const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
@@ -329,6 +329,11 @@ export async function startFixture(port=0) {
      }
      if(Object.keys(body).join(',')!=='photo_attached'||body.photo_attached!==true)return send(400,{message:'Invalid attachment'});
      return respondRows(req,send,await stage.asUser(x.id,'update public.posts set photo_attached=true where id=$1 returning '+columns,[eq(u.searchParams,'id')]));
+    }
+    if(u.searchParams.has('status_id')){
+     const value=u.searchParams.get('status_id')||'';
+     if(!/^eq\.[1-9][0-9]{0,18}$/.test(value))return send(400,{message:'Invalid status ID'});
+     return respondRows(req,send,await stage.asUser(x.id,'select '+columns+' from public.posts where school_id=$1 and status_id=$2::bigint limit 1',[eq(u.searchParams,'school_id'),value.slice(3)]));
     }
     const idFilter=u.searchParams.get('id')||'';
     if(idFilter.startsWith('in.(')&&idFilter.endsWith(')')){

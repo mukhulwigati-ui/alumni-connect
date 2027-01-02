@@ -16,7 +16,7 @@
  <p class="preview-label">Pratinjau lokal · akun uji saja</p>
  <h2>Masuk ke FAM FAALUJA</h2>
  <p class="muted">Terhubung kembali dengan keluarga Alumni Almuttaqin.</p>
- {#if data.linked}<p class="notice">Tautan postingan belum didukung oleh pratinjau ini. Gunakan aplikasi yang sekarang.</p>{/if}
+ {#if data.linked}<p class="notice">Masuk untuk membuka postingan jika Anda memiliki akses.</p>{/if}
  <form method="POST" use:enhance={() => { busy=true; return async ({update}) => { try {await update();} finally {busy=false;} };}}>
   <label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="off" placeholder="Email pengujian" maxlength="254" disabled={!data.enabled}/>
   <label for="password">Kata sandi</label><div class="password-wrap"><input id="password" name="password" type={show?'text':'password'} required autocomplete="off" placeholder="Kata sandi pengujian" maxlength="256" disabled={!data.enabled}/><button type="button" class="eye" onclick={()=>show=!show}>{show?'Sembunyikan':'Lihat'}</button></div>

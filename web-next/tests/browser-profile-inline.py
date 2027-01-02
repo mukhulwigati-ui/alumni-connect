@@ -16,14 +16,14 @@ with sync_playwright() as p:
  visitor=login('friend@example.invalid');visitor.goto(origin+'/profile/'+aid)
  post=visitor.locator('article.post').filter(has_text='Data khusus pengujian Amin').first
  post.get_by_role('link',name='Komentar dan balasan').click()
- inline=visitor.locator('.inline-discussion');expect(inline).to_be_visible();assert '/profile/'+aid in visitor.url and '/post/' not in visitor.url
+ inline=visitor.locator('.inline-discussion');expect(inline).to_be_visible();assert '/profile/'+aid in visitor.url and '/app/post/' not in visitor.url
  editor=inline.locator('form.reply-form').first;editor.locator('textarea').fill('Komentar langsung di profil')
  editor.get_by_role('button',name='Kirim komentar').click();inline.get_by_text('Setujui ketentuan layanan sebelum mengirim.').wait_for()
  editor.locator('input[name=terms]').check();editor.get_by_role('button',name='Kirim komentar').click();inline.get_by_text('Komentar langsung di profil',exact=True).wait_for();assert '/profile/'+aid in visitor.url
  c=inline.locator('article.comment').filter(has_text='Komentar langsung di profil');c.get_by_text('Balas',exact=True).first.click()
  reply=c.locator('.reply-form').first;reply.locator('input[type=file]').set_input_files(str(src));reply.get_by_role('button',name='Kirim balasan').click()
  img=inline.locator('.thread-reply img');expect(img).to_be_visible();img.evaluate('(i)=>i.decode()');assert img.evaluate('(i)=>i.naturalWidth===480&&i.naturalHeight===480')
- assert '/profile/'+aid in visitor.url and '/post/' not in visitor.url
+ assert '/profile/'+aid in visitor.url and '/app/post/' not in visitor.url
  owner=login('approved@example.invalid');owner.goto(visitor.url)
  owner.locator('.inline-discussion').get_by_text('Komentar langsung di profil',exact=True).wait_for();owner.locator('.inline-discussion .thread-reply img').evaluate('(i)=>i.decode()')
  visitor.screenshot(path=str(out/'inline.png'),full_page=False)

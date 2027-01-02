@@ -22,7 +22,7 @@ with sync_playwright() as p:
  form.get_by_role('button',name='Posting (uji)').click();a.get_by_text('Setujui ketentuan layanan sebelum mengirim.').wait_for();form.locator('input[name=terms]').check();form.get_by_role('button',name='Posting (uji)').click()
  a.locator('article.post').filter(has_text='Kelola postingan browser #kelola').wait_for()
  a.locator('#post-search').fill('#kelola');a.get_by_role('button',name='Cari',exact=True).click();expect(a.locator('article.post')).to_have_count(1)
- a.locator('article.post').get_by_role('link',name='Opsi',exact=True).click();a.wait_for_url('**/post/*');url=a.url.split('#')[0]
+ a.locator('article.post').get_by_role('link',name='Opsi',exact=True).click();a.wait_for_url('**/app/post/*');url=a.url.split('#')[0]
  opts=a.locator('#post-options');edit=opts.locator('details').filter(has_text='Edit postingan');edit.locator('summary').click();edit.locator('textarea').fill('Tulisan diperbarui browser #kelola');edit.get_by_role('button',name='Simpan perubahan').click()
  a.get_by_text('Tulisan diperbarui browser #kelola',exact=True).first.wait_for()
  audience=opts.locator('details').filter(has_text='Ubah audiens');audience.locator('summary').click();audience.locator('input[name=publicConsent]').check();audience.get_by_role('button',name='Jadikan publik').click();a.get_by_text('Publik (uji)',exact=True).wait_for()

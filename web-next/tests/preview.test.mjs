@@ -115,7 +115,7 @@ test('unblocked approved alumni can view another alumni photo; revoked identity 
 });
 
 const op=()=>crypto.randomUUID();
-const postPath=id=>'/post/'+id;
+const postPath=id=>'/app/post/'+id;
 const uuidPost=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const submit=(c,path,fields,extra={})=>c(path,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...extra},body:new URLSearchParams(fields)});
 const publish=(c,fields,extra={})=>submit(c,'/feed?/publish',{audience:'private',...fields},extra);
@@ -515,18 +515,18 @@ test('post photo-only and comment photo reply through actual immutable media Wor
  assert.equal((await put(a,media,otherPhoto)).status,409);
  await fixture.stage.setQuotaMode(3);try{assert.equal((await put(a,media)).status,429);}finally{await fixture.stage.setQuotaMode(0);}
  const parent=op(),comment=op();
- assert.equal((await submit(a,'/post/'+id+'?/comment',{operation:parent,parent:'',body:'Komentar induk uji',terms:'yes'})).status,303);
+ assert.equal((await submit(a,'/app/post/'+id+'?/comment',{operation:parent,parent:'',body:'Komentar induk uji',terms:'yes'})).status,303);
  const commentFields={operation:comment,parent,body:'',terms:'yes'};
  const cBefore=fixture.counts['bucket.put'];
- assert.equal((await multipart(friend,'/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
- assert.equal((await multipart(friend,'/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
+ assert.equal((await multipart(friend,'/app/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
+ assert.equal((await multipart(friend,'/app/post/'+id+'?/comment',commentFields,otherPhoto)).status,303);
  assert.equal(fixture.counts['bucket.put'],cBefore+1);
  const cRow=(await fixture.stage.asUser(memberId(15),'select id,parent_id,body,photo_attached from public.post_comments where id=$1',[comment]))[0];
  assert.equal(cRow.parent_id,parent);assert.equal(cRow.body,'📷 Foto belum tersedia');assert.equal(cRow.photo_attached,true);
  const photoPath='/media/comment/'+comment;assert.equal((await blocked(photoPath)).status,404);
  const cr=await a(photoPath);assert.equal(cr.status,200);assert.deepEqual(Buffer.from(await cr.arrayBuffer()),otherPhoto);
  assert.equal((await put(a,photoPath,otherPhoto)).status,403);
- const html=await(await a('/post/'+id)).text();assert.match(html,new RegExp(photoPath));assert.doesNotMatch(html,/Foto komentar masih dalam tahap integrasi/);
+ const html=await(await a('/app/post/'+id)).text();assert.match(html,new RegExp(photoPath));assert.doesNotMatch(html,/Foto komentar masih dalam tahap integrasi/);
  const pending=client();await login(pending,'pending@example.invalid');assert.equal((await pending(photoPath)).status,404);
  const outside=client();await login(outside,'outside@example.invalid');assert.equal((await outside(photoPath)).status,404);
  assert.equal((await client()(photoPath)).status,401);
@@ -626,7 +626,7 @@ test('post management own edit, consent and private transition; report/admin mod
  const admin=client();await login(admin,'directory1@example.invalid');
  const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',operation=op();
  assert.equal((await submit(a,'/feed?/publish',{operation,body:'Postingan kelola sintetis',audience:'private',terms:'yes'})).status,303);
- const row=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[operation]))[0],id=row.id,path='/post/'+id+'?/manage';
+ const row=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[operation]))[0],id=row.id,path='/app/post/'+id+'?/manage';
  const dbRows=()=>fixture.stage.asUser(memberId(11),'select body,is_public from public.posts where id=$1',[id]);
  const publicRows=()=>fixture.stage.asUser(memberId(15),'select * from public.fam_public_post($1)',[id]);
  assert.equal((await publicRows()).length,0);
@@ -645,12 +645,12 @@ test('post management own edit, consent and private transition; report/admin mod
  assert.equal((await submit(friend,path,{kind:'delete',confirm:'yes'})).status,403);
  assert.equal((await submit(a,path,{kind:'delete'})).status,400);assert.equal((await dbRows()).length,1);
  assert.equal((await submit(admin,path,{kind:'delete',confirm:'yes'})).status,303);assert.equal((await dbRows()).length,0);
- const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await submit(blocked,'/post/'+memberId(100)+'?/manage',{kind:'report',reason:'blocked'})).status,404);
+ const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await submit(blocked,'/app/post/'+memberId(100)+'?/manage',{kind:'report',reason:'blocked'})).status,404);
 });
 
 test('visibility change never reactivates an old private photo preview consent',async()=>{
  const a=client();await login(a,'approved@example.invalid');
- const id=memberId(100),path='/post/'+id+'?/manage';
+ const id=memberId(100),path='/app/post/'+id+'?/manage';
  const [post]=await fixture.stage.asUser(memberId(11),'select status_id,photo_attached,is_public from public.posts where id=$1',[id]);
  assert.equal(post.photo_attached,true);assert.equal(post.is_public,false);
  const status=String(post.status_id);
@@ -682,7 +682,7 @@ test('poll create, exact retry, one vote per member, expired and restricted vote
  const rows=await fixture.stage.asUser(memberId(11),'select id,poll_options from public.posts where web_submission_id=$1',[operation]);assert.equal(rows.length,1);const id=rows[0].id;
  assert.deepEqual(rows[0].poll_options,['Jepara','Banyumas']);
  assert.match(await(await friend('/feed')).text(),/Polling sintetis/);
- const vote='/post/'+id+'?/vote';
+ const vote='/app/post/'+id+'?/vote';
  assert.equal((await submit(blocked,vote,{choice:'1'})).status,404);
  for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await submit(c,vote,{choice:'1'})).status,404);}
  assert.equal((await submit(friend,vote,{choice:'3'})).status,400);
@@ -693,11 +693,11 @@ test('poll create, exact retry, one vote per member, expired and restricted vote
  const mine=await result(15);assert.equal(mine.length,1);assert.equal(Number(mine[0].choice),2);assert.equal(Number(mine[0].total),1);assert.equal(mine[0].selected,true);
  assert.equal((await result(11))[0].selected,false);
  assert.equal((await result(12)).length,0);
- assert.match(await(await friend('/post/'+id)).text(),/100%/);
+ assert.match(await(await friend('/app/post/'+id)).text(),/100%/);
  await fixture.stage.setQuotaMode(3);try{assert.equal((await submit(a,vote,{choice:'1'})).status,429);}finally{await fixture.stage.setQuotaMode(0);}
  await fixture.stage.expirePoll(id);
  assert.equal((await submit(a,vote,{choice:'1'})).status,409);
- assert.match(await(await a('/post/'+id)).text(),/Selesai/);
+ assert.match(await(await a('/app/post/'+id)).text(),/Selesai/);
 });
 test('repost and quote private original guarded, no duplicate repost/quote, deleted original tombstone',async()=>{
  const a=client();await login(a,'approved@example.invalid');
@@ -706,7 +706,7 @@ test('repost and quote private original guarded, no duplicate repost/quote, dele
  const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',operation=op();
  assert.equal((await submit(a,'/feed?/publish',{operation,body:'Asli privat sintetis istimewa',audience:'private',terms:'yes'})).status,303);
  const id=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[operation]))[0].id;
- const path='/post/'+id+'?/share',repostOp=op(),quoteOp=op();
+ const path='/app/post/'+id+'?/share',repostOp=op(),quoteOp=op();
  assert.equal((await submit(blocked,path,{operation:op(),kind:'repost',terms:'yes'})).status,404);
  assert.equal((await submit(friend,path,{operation:op(),kind:'repost',terms:'yes'},{origin:'https://bad.example.invalid'})).status,403);
  const r=await submit(friend,path,{operation:repostOp,kind:'repost',terms:'yes'});assert.equal(r.status,303);const repost=r.headers.get('location').split('/').at(-1);
@@ -716,18 +716,18 @@ test('repost and quote private original guarded, no duplicate repost/quote, dele
  assert.equal((await submit(friend,path,{operation:quoteOp,kind:'quote',body:'Kutipan diganti',terms:'yes'})).status,409);
  const rows=await fixture.stage.asUser(memberId(15),'select id,is_repost,body,is_public from public.posts where original_post_id=$1 and author_id=$2',[id,memberId(15)]);
  assert.equal(rows.length,2);assert.ok(rows.every(r=>r.is_public===false));assert.ok(rows.some(r=>r.is_repost&&r.body===''));
- const own=await(await friend('/post/'+repost)).text();assert.match(own,/Asli privat sintetis istimewa/);
- const denied=await(await blocked('/post/'+repost)).text();assert.match(denied,/Postingan asli tidak tersedia/);assert.doesNotMatch(denied,/Asli privat sintetis istimewa/);
+ const own=await(await friend('/app/post/'+repost)).text();assert.match(own,/Asli privat sintetis istimewa/);
+ const denied=await(await blocked('/app/post/'+repost)).text();assert.match(denied,/Postingan asli tidak tersedia/);assert.doesNotMatch(denied,/Asli privat sintetis istimewa/);
  assert.match(await(await friend('/profile/'+memberId(15)+'?tab=reposts')).text(),/Asli privat sintetis istimewa/);
- assert.equal((await submit(a,'/post/'+id+'?/manage',{kind:'delete',confirm:'yes'})).status,303);
- const tomb=await(await friend('/post/'+repost)).text();assert.match(tomb,/Postingan asli tidak tersedia/);assert.doesNotMatch(tomb,/Asli privat sintetis istimewa/);
- assert.equal((await submit(friend,'/post/'+repost+'?/share',{operation:op(),kind:'repost',terms:'yes'})).status,404);
+ assert.equal((await submit(a,'/app/post/'+id+'?/manage',{kind:'delete',confirm:'yes'})).status,303);
+ const tomb=await(await friend('/app/post/'+repost)).text();assert.match(tomb,/Postingan asli tidak tersedia/);assert.doesNotMatch(tomb,/Asli privat sintetis istimewa/);
+ assert.equal((await submit(friend,'/app/post/'+repost+'?/share',{operation:op(),kind:'repost',terms:'yes'})).status,404);
 });
 
 test('original photo in repost never bypasses viewer-specific block, scoped feed batches',async()=>{
  const a=client();await login(a,'friend@example.invalid');
  const b=client();await login(b,'second@example.invalid');
- const id=memberId(100),r=await submit(a,'/post/'+id+'?/share',{operation:op(),kind:'repost',terms:'yes'});
+ const id=memberId(100),r=await submit(a,'/app/post/'+id+'?/share',{operation:op(),kind:'repost',terms:'yes'});
  assert.equal(r.status,303);const linked=r.headers.get('location');
  const own=await(await a(linked)).text(),media='/media/photo/'+id;
  assert.match(own,new RegExp(media));assert.equal((await a(media)).status,200);
@@ -805,7 +805,7 @@ test('UMKM private contact consent, native format, owner CAS edit/status and blo
  assert.match(await(await friend('/umkm')).text(),/Rp75.000/);
  assert.equal((await fixture.stage.asUser(memberId(15),'select * from public.fam_public_story($1,null)',[id])).length,0);
  assert.match(await(await friend('/konsul?city=jepara&tab=umkm')).text(),/Produk uji sintetis/);
- assert.equal((await submit(a,'/post/'+id+'?/manage',{kind:'visibility',audience:'public',publicConsent:'yes'})).status,403);
+ assert.equal((await submit(a,'/app/post/'+id+'?/manage',{kind:'visibility',audience:'public',publicConsent:'yes'})).status,403);
  for(const email of ['pending@example.invalid','outside@example.invalid']){const c=client();await login(c,email);assert.equal((await c('/umkm')).status,403);}
 });
 
@@ -943,4 +943,30 @@ test('PKCE type confusion and expired code fail closed with no ordinary auth coo
  const p=fixture.pkce(expired);assert.ok(p);fixture.expireConfirmation(expired);
  assert.equal((await submit(c,'/auth/confirm',{type:'pkce-signup',token:p.code,flowId:p.flowId})).status,400);
  assert.equal(fixture.activeSessions(expired),0);assert.equal((await c('/feed')).status,303);
+});
+
+test('member routes never consume public aliases; direct hard reload and legacy root links obey RLS',async()=>{
+ const id=uuidPost(100),old='/post/'+id,detail='/app/post/'+id;
+ const guest=client(),approved=client(),blocked=client(),pending=client();
+ await login(approved,'approved@example.invalid');await login(blocked,'second@example.invalid');await login(pending,'pending@example.invalid');
+ for(const c of [guest,approved,blocked,pending]){
+  for(const path of [old,'/post/alumni/'+id,'/alumni_test/status/1000000000']){
+   const r=await c(path);assert.equal(r.status,404);privateHeaders(r);assert.doesNotMatch(await r.text(),/Data khusus pengujian Amin/);
+  }
+ }
+ const a=await approved(detail);assert.equal(a.status,200);privateHeaders(a);assert.match(await a.text(),/Data khusus pengujian Amin/);
+ const g=await guest(detail);assert.equal(g.status,303);assert.equal(g.headers.get('location'),'/?post='+id);
+ assert.equal((await blocked(detail)).status,404);assert.equal((await pending(detail)).status,404);
+ assert.equal((await approved(path(100))).status,200);
+ const p=(await fixture.stage.asUser(memberId(11),'select status_id::text as status from public.posts where id=$1',[id]))[0].status;
+ for(const suffix of ['?post='+id,'?status='+p]){
+  assert.equal((await approved('/'+suffix)).headers.get('location'),detail);
+  assert.equal((await blocked('/'+suffix)).headers.get('location'),'/feed');
+  assert.equal((await pending('/'+suffix)).headers.get('location'),'/feed');
+ }
+ const loginLink=client(),r=await submit(loginLink,'/?post='+id,{email:'friend@example.invalid',password:'synthetic-only'});
+ assert.equal(r.status,303);assert.equal(r.headers.get('location'),detail);
+ for(const suffix of ['?post=bad','?post='+id+'&post='+id,'?post='+id+'&status=1000000000','?status=9999999999999999999','?post=https%3A%2F%2Fbad.example.invalid']){
+  assert.equal((await approved('/'+suffix)).headers.get('location'),'/feed');
+ }
 });

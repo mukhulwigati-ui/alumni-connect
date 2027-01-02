@@ -22,14 +22,14 @@ with sync_playwright() as p:
  fcard.get_by_role('button',name='Simpan',exact=True).click();fcard.get_by_role('button',name='Tersimpan',exact=True).wait_for();
  fcard.get_by_role('button',name='Banyumas',exact=True).click();fcard.get_by_text('100%',exact=True).wait_for();assert '/feed' in friend.url
  friend.screenshot(path=str(out/'poll.png'),full_page=False)
- friend.goto(origin+'/post/'+id);friend.get_by_text('100%',exact=True).wait_for()
+ friend.goto(origin+'/app/post/'+id);friend.get_by_text('100%',exact=True).wait_for()
  share=friend.locator('#post-options details').filter(has_text='Repost atau kutip');share.locator('summary').click();share.get_by_role('button',name='Repost',exact=True).click()
  share.get_by_text('Setujui ketentuan layanan sebelum mengirim.').wait_for();share.locator('form').first.locator('input[name=terms]').check();share.get_by_role('button',name='Repost',exact=True).click()
  friend.get_by_text('Memposting ulang',exact=True).wait_for();friend.locator('.original-card').get_by_text('Polling browser tempat reuni',exact=True).wait_for()
  repost_url=friend.url
- friend.goto(origin+'/post/'+id);share=friend.locator('#post-options details').filter(has_text='Repost atau kutip');share.locator('summary').click();share.locator('textarea').fill('Kutipan browser');share.get_by_role('button',name='Kutip postingan',exact=True).click();friend.get_by_text('Kutipan browser',exact=True).wait_for();friend.locator('.original-card').get_by_text('Polling browser tempat reuni',exact=True).wait_for()
+ friend.goto(origin+'/app/post/'+id);share=friend.locator('#post-options details').filter(has_text='Repost atau kutip');share.locator('summary').click();share.locator('textarea').fill('Kutipan browser');share.get_by_role('button',name='Kutip postingan',exact=True).click();friend.get_by_text('Kutipan browser',exact=True).wait_for();friend.locator('.original-card').get_by_text('Polling browser tempat reuni',exact=True).wait_for()
  blocked=login('second@example.invalid');blocked.goto(repost_url);blocked.get_by_text('Postingan asli tidak tersedia.',exact=True).wait_for();assert blocked.get_by_text('Polling browser tempat reuni',exact=True).count()==0
- a.goto(origin+'/post/'+id);delete=a.locator('#post-options details').filter(has_text='Hapus postingan');delete.locator('summary').click();delete.locator('input[name=confirm]').check();delete.get_by_role('button',name='Hapus postingan',exact=True).click();a.wait_for_url('**/feed')
+ a.goto(origin+'/app/post/'+id);delete=a.locator('#post-options details').filter(has_text='Hapus postingan');delete.locator('summary').click();delete.locator('input[name=confirm]').check();delete.get_by_role('button',name='Hapus postingan',exact=True).click();a.wait_for_url('**/feed')
  friend.goto(repost_url);friend.get_by_text('Postingan asli tidak tersedia.',exact=True).wait_for()
  friend.screenshot(path=str(out/'original-unavailable.png'),full_page=False)
  assert not errors,errors

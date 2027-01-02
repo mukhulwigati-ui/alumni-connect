@@ -8,8 +8,8 @@ const pageSize=30;
 const postFields='id,author_id,body,created_at,photo_attached,is_public,is_repost,original_post_id,poll_options,poll_closes_at';
 export const load:PageServerLoad=async({locals,params,url})=>{
  const user=await locals.verifiedUser();const db=locals.supabase;
- if(!user||!db)redirect(303,'/');
  if(!uuid.test(params.id))error(404,'Postingan tidak tersedia');
+ if(!user||!db)redirect(303,'/?post='+params.id);
  const quota=await db.rpc('fam_quota_mode');
  if(quota.error||typeof quota.data!=='number'||quota.data<0||quota.data>4||!Number.isInteger(quota.data))error(503,'Beranda belum dapat dimuat');
  if(quota.data>=4)error(503,'Komunitas sedang dibatasi');
@@ -47,14 +47,14 @@ export const actions:Actions={
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const f=await request.formData(),r=await votePoll(db,user,params.id,Number(f.get('choice')));
   if(r.status!==200)return fail(r.status,{voteError:r.message});
-  redirect(303,'/post/'+params.id+'#poll');
+  redirect(303,'/app/post/'+params.id+'#poll');
  },
  share:async({locals,params,request})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const f=await request.formData(),operation=String(f.get('operation')||''),kind=String(f.get('kind')||''),body=String(f.get('body')||'').trim();
   const r=await createReference(db,user,params.id,operation,kind,body,f.get('terms')==='yes');
   if(r.status!==200)return fail(r.status,{shareError:r.message,shareDraft:{operation,kind,body},shareTerms:r.needsTerms||false});
-  redirect(303,'/post/'+r.id);
+  redirect(303,'/app/post/'+r.id);
  },
 
  manage:async({locals,params,request})=>{
@@ -89,7 +89,7 @@ export const actions:Actions={
    if(access.status!==200)return reject(access.status,access.error||'Akses ditolak.',access.needsTerms||false,body);
    const r=await db.rpc('fam_manage_post',{pid:params.id,action:'edit',new_body:body});
    if(r.error)return reject(r.error.code==='42501'?403:409,'Perubahan belum terkonfirmasi.',false,body);
-   redirect(303,'/post/'+params.id+'#post-options');
+   redirect(303,'/app/post/'+params.id+'#post-options');
   }
   const desired=f.get('audience');
   if(desired!=='private'&&desired!=='public')return reject(400,'Audiens tidak valid.');
@@ -104,7 +104,7 @@ export const actions:Actions={
   // database triggers revoke cached cards and photo-preview consent on change.
   const r=await db.from('posts').update({is_public:publicPost}).eq('school_id',school).eq('author_id',user.id).eq('id',params.id).eq('is_repost',false).select('is_public').single();
   if(r.error||r.data?.is_public!==publicPost)return reject(409,'Perubahan audiens belum terkonfirmasi.');
-  redirect(303,'/post/'+params.id+'#post-options');
+  redirect(303,'/app/post/'+params.id+'#post-options');
  },
 
  reaction:async({locals,params,request})=>{
@@ -131,7 +131,7 @@ export const actions:Actions={
     if(removed.error)return fail(503,{message:'Tindakan belum berhasil. Coba lagi.',reactionError:true});
    }
   }catch{return fail(503,{message:'Tindakan belum berhasil. Coba lagi.',reactionError:true});}
-  redirect(303,'/post/'+params.id);
+  redirect(303,'/app/post/'+params.id);
  },
  comment:async({locals,params,request})=>{
   const user=await locals.verifiedUser();const db=locals.supabase;
@@ -152,6 +152,6 @@ export const actions:Actions={
    id=result.id;
    if(photo){const status=await uploadDiscussionPhoto(db,'comment',id,photo);if(status!==200&&status!==201)return fail(status===409?409:503,{message:'Komentar tersimpan. Periksa foto atau unggah kembali pada komentar yang sama.',draft,existingId:id});}
   }catch{return fail(503,{message:'Belum dapat memastikan pengiriman. Coba lagi dengan draf yang sama.',draft});}
-  redirect(303,'/post/'+params.id+'#comment-'+id);
+  redirect(303,'/app/post/'+params.id+'#comment-'+id);
  }
 };

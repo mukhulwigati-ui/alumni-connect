@@ -26,7 +26,7 @@
   {#if data.view==='approved'}<a href={'/profile/'+val(row.user_id)}>Buka profil</a>{/if}
  {:else if data.view==='alerts'}<strong>Pendaftaran {row.registration_status==='pending'?'menunggu pemeriksaan':'terverifikasi'}</strong><p class="muted">{val(row.created_at)} · {row.read_at?'Dibaca':'Baru'}</p><a href="?view=pending">Tinjau pendaftaran</a>
  {:else if data.view==='audit'}<strong>{roleLabels[val(row.previous_role)]??'—'} → {roleLabels[val(row.new_role)]??'—'}</strong><p>{val(row.reason)}</p><small>{val(row.changed_at)} · Pelaku {val(row.actor_id)} · Target {val(row.target_id)}</small>
- {:else}<p class="post-body">{val(row.body)}</p>{#if row.reason}<p><strong>Alasan:</strong> {val(row.reason)}</p>{/if}{#if data.view==='recent'||data.view==='resolved'}<a href={'/post/'+val(data.view==='recent'?row.id:row.post_id)}>Lihat postingan</a>{/if}{/if}
+ {:else}<p class="post-body">{val(row.body)}</p>{#if row.reason}<p><strong>Alasan:</strong> {val(row.reason)}</p>{/if}{#if data.view==='recent'||data.view==='resolved'}<a href={'/app/post/'+val(data.view==='recent'?row.id:row.post_id)}>Lihat postingan</a>{/if}{/if}
  {#if data.view==='pending'||data.view==='roles'||isQueue(data.view)||data.view==='alerts'&&!row.read_at}
  <form method="POST" action="?/act" class="admin-action">
   <input type="hidden" name="kind" value={data.view}/><input type="hidden" name="id" value={val(row.user_id??row.id)}/>

@@ -20,11 +20,11 @@ with sync_playwright() as p:
  form.locator('input[name=terms]').check();form.get_by_role('button',name='Posting (uji)').click()
  post=a.locator('article.post').filter(has_text='Foto').filter(has=a.locator('img.post-photo')).first
  post.locator('img.post-photo').evaluate('(i)=>i.decode()');assert post.locator('img.post-photo').evaluate('(i)=>i.naturalWidth===480&&i.naturalHeight===800')
- post.get_by_role('link',name='Komentar dan balasan').click();a.wait_for_url('**/post/*')
+ post.get_by_role('link',name='Komentar dan balasan').click();a.wait_for_url('**/app/post/*')
  pid=a.url.split('/')[-1]
  form=a.locator('.reply-form').first;form.locator('textarea[name=body]').fill('Komentar induk browser')
  form.get_by_role('button',name='Kirim komentar (uji)').click();a.get_by_text('Komentar induk browser',exact=True).wait_for()
- u=login('friend@example.invalid');u.goto(origin+'/post/'+pid)
+ u=login('friend@example.invalid');u.goto(origin+'/app/post/'+pid)
  node=u.locator('article.comment').filter(has_text='Komentar induk browser');node.get_by_text('Balas',exact=True).first.click();reply=node.locator('.reply-form').first
  reply.locator('input[type=file]').set_input_files(str(square));reply.get_by_role('button',name='Kirim balasan (uji)').click()
  u.get_by_text('Setujui ketentuan layanan sebelum mengirim.',exact=True).wait_for()

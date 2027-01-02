@@ -37,5 +37,5 @@
  {/snippet}
  {#each tree.roots as root (root.id)}{@render node(root,0)}{:else}<p class="muted">Belum ada komentar.</p>{/each}
  {#if more}<a class="secondary compact" href={more}>Komentar lebih lama</a>{/if}
- <a class="small" href={'/post/'+discussion.id}>Buka diskusi lengkap</a>
+ <a class="small" href={'/app/post/'+discussion.id}>Buka diskusi lengkap</a>
 </section>

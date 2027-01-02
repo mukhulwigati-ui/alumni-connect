@@ -1,8 +1,10 @@
+import {linkedPost,memberDestination} from '#lib/server/linked-post.ts';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({locals,url}) => {
- if (await locals.verifiedUser()) redirect(303, '/feed');
- return { enabled: Boolean(locals.supabase), linked: Boolean(url.searchParams.get('post') || url.searchParams.get('status')) };
+ const user=await locals.verifiedUser(),target=linkedPost(url);
+ if(user&&locals.supabase)redirect(303,await memberDestination(locals.supabase,user,target));
+ return { enabled:Boolean(locals.supabase),linked:Boolean(target) };
 };
 export const actions: Actions = {
  default: async ({request, locals,url}) => {
@@ -12,7 +14,8 @@ export const actions: Actions = {
   const password = String(data.get('password') || '');
   const operation=String(data.get('operation')||'login');
   if(!['login','signup','resend','recover'].includes(operation))return fail(400,{message:'Permintaan tidak valid.'});
-  if(await locals.verifiedUser())redirect(303,'/feed');
+  const current=await locals.verifiedUser();
+  if(current)redirect(303,await memberDestination(locals.supabase,current,linkedPost(url)));
   // This first candidate uses synthetic users only. Never collect real credentials.
   if (!email.endsWith('@example.invalid') || email.length > 254 || (['login','signup'].includes(operation)&&(!password || password.length > 256))) return fail(400,{message:'Gunakan akun pengujian sintetis saja.'});
   const guidance='Jika email dapat digunakan, periksa kotak masuk dan spam untuk tautan terbaru. Ini hanya simulasi, tidak ada email sungguhan.';
@@ -37,10 +40,12 @@ export const actions: Actions = {
     return {message:guidance};
    }catch{return fail(503,{message:'Layanan tidak dapat dihubungi. Coba lagi.'});}
   }
+  let destination='/feed';
   try {
    const { error, data: auth } = await locals.supabase.auth.signInWithPassword({email,password});
    if (error || !auth.user || !auth.session) return fail(401, {message:'Email atau kata sandi pengujian tidak sesuai.'});
+   destination=await memberDestination(locals.supabase,auth.user,linkedPost(url));
   } catch { return fail(503,{message:'Layanan tidak dapat dihubungi. Coba lagi.'}); }
-  redirect(303, '/feed');
+  redirect(303,destination);
  }
 };

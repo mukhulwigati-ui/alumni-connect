@@ -9,6 +9,6 @@
  {#if original}
  <a href={'/profile/'+original.authorId}><strong>{original.author}</strong></a>
  {#if original.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(original.body)} id={original.id} body={original.body} photo={original.photo_attached} {manual}/>{:else}<p class="post-body">{original.body}</p>{#if original.photo_attached}<PrivatePhoto id={original.id} {manual}/>{/if}{/if}
- <a class="small" href={'/post/'+original.id}>Buka postingan asli</a>
+ <a class="small" href={'/app/post/'+original.id}>Buka postingan asli</a>
  {:else}<p class="muted small">Postingan asli tidak tersedia.</p>{/if}
 </div>

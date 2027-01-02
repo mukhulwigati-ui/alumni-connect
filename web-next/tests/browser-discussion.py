@@ -14,7 +14,7 @@ with sync_playwright() as p:
  assert page.locator('#post-text').input_value()=='Postingan browser uji 😀'
  page.locator('input[name=terms]').check();page.get_by_role('button',name='Posting (uji)').click();page.get_by_text('Postingan browser uji 😀',exact=True).wait_for()
  article=page.locator('article.post').filter(has_text='Postingan browser uji 😀');assert article.get_by_text('Khusus FAM').count()==1
- article.get_by_role('link',name='Komentar dan balasan').click();page.wait_for_url('**/post/*');page.get_by_text('Diskusi alumni').wait_for()
+ article.get_by_role('link',name='Komentar dan balasan').click();page.wait_for_url('**/app/post/*');page.get_by_text('Diskusi alumni').wait_for()
  page.locator('form.reply-form textarea').fill('Komentar browser pertama');page.get_by_role('button',name='Kirim komentar (uji)').click();page.get_by_text('Komentar browser pertama',exact=True).wait_for()
  root=page.locator('article.comment').filter(has_text='Komentar browser pertama')
  root.locator('summary').click();root.locator('textarea').fill('Balasan browser pertama');root.get_by_role('button',name='Kirim balasan (uji)').click()
