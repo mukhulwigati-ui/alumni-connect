@@ -1,4 +1,5 @@
 <script lang="ts">
+ import LinkedText from '#lib/LinkedText.svelte';
  import type {Original} from '#lib/server/interactions.ts';
  import {parsePromotion,promotionPrefix} from '#lib/promotion.ts';
  import PromotionCard from '#lib/PromotionCard.svelte';
@@ -8,7 +9,7 @@
 <div class="original-card">
  {#if original}
  <a href={'/profile/'+original.authorId}><strong>{original.author}</strong></a>
- {#if original.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(original.body)} id={original.id} body={original.body} photo={original.photo_attached} {manual}/>{:else}<p class="post-body">{original.body}</p>{#if original.photo_attached}<PrivatePhoto id={original.id} {manual}/>{/if}{/if}
+ {#if original.body.startsWith(promotionPrefix)}<PromotionCard info={parsePromotion(original.body)} id={original.id} body={original.body} photo={original.photo_attached} {manual}/>{:else}<LinkedText body={original.body}/>{#if original.photo_attached}<PrivatePhoto id={original.id} {manual}/>{/if}{/if}
  <a class="small" href={'/app/post/'+original.id}>Buka postingan asli</a>
  {:else}<p class="muted small">Postingan asli tidak tersedia.</p>{/if}
 </div>

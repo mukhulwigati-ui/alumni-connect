@@ -1,4 +1,5 @@
 <script lang="ts">
+ import LinkedText from '#lib/LinkedText.svelte';
  import type {ProfileDiscussion} from '#lib/server/profile-discussion.ts';
  import MentionEditor from '#lib/MentionEditor.svelte';
  import {enhance} from '$app/forms';
@@ -30,7 +31,7 @@
  {#snippet node(c:Comment,depth:number)}
  <article class={['comment',depth>0&&'thread-reply']} id={'inline-comment-'+c.id}>
   <div class="post-head"><span class="avatar small-avatar">{c.author.slice(0,1)}</span><div><strong>{c.author}</strong><time>{c.created_at.slice(0,10)}</time></div></div>
-  {#if c.body!=='📷 Foto belum tersedia'||!c.photo_attached}<p class="post-body">{c.body}</p>{/if}
+  {#if c.body!=='📷 Foto belum tersedia'||!c.photo_attached}<LinkedText body={c.body}/>{/if}
   {#if c.photo_attached&&c.body!=='[Komentar dihapus oleh pengelola]'}<PrivatePhoto kind="comment" id={c.id} manual={mediaMode>=4}/>{:else if c.own&&c.body!=='[Komentar dihapus oleh pengelola]'&&quota<3}<details><summary>Tambahkan foto</summary><DiscussionPhotoUpload kind="comment" id={c.id}/></details>{/if}
   {#if quota<3&&c.body!=='[Komentar dihapus oleh pengelola]'}<details open={match(c.id)}><summary>Balas</summary>{@render editor(c.id,discussion.replyOps[c.id])}</details>{/if}
   {#if depth<29}{#each tree.children.get(c.id)||[] as child (child.id)}{@render node(child,depth+1)}{/each}{/if}

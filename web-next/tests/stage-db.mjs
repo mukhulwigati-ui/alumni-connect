@@ -95,6 +95,7 @@ export async function startStageDb(){
    });
   }
   return {asUser,quotaSecret,
+   asAnon:async(sql,args=[])=>db.transaction(async tx=>{await tx.exec('set local role anon');return (await tx.query(sql,args)).rows;}),
    createAuth:async(id,email)=>db.query('insert into auth.users(id,email) values($1,$2)',[id,email]),
    confirmAuth:async(id)=>db.query('update auth.users set email_confirmed_at=now() where id=$1',[id]),
    seedImport:async(email,row)=>db.query("insert into public.fam_alumni_import_20261222(source_row,email,display_name,nickname,state) values($1,$2,'Import sintetis','Import','ready')",[row,email]),migrationCount:migrations.length,

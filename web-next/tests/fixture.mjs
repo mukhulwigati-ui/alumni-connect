@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes,createHmac,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {validPhoto,handleMedia} from '../../cloudflare/media.mjs';
+import {handlePublicSharing} from '../../cloudflare/public-sharing.mjs';
 import {startStageDb,school,identities,managementIdentities,postId} from './stage-db.mjs';
 
 const password='synthetic-only';
@@ -10,6 +11,28 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function user(x){return {id:x.id,email:x.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:'2000-01-01T00:00:00Z'};}
 export async function startFixture(port=0) {
  const stage=await startStageDb();
+ const originalFetch=globalThis.fetch,originalCaches=globalThis.caches,publicCache=new Map();
+ let linkMode='normal';
+ const syntheticPublisher='https://radio-public.example.org',syntheticDb='https://fixture-db.example.org';
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+ globalThis.caches={default:{match:async key=>publicCache.get(key.url)?.clone(),put:async(key,value)=>publicCache.set(key.url,value.clone())}};
+ globalThis.fetch=async(target,options={})=>{
+  const dest=new URL(target instanceof Request?target.url:target);
+  if(dest.protocol==='http:'&&dest.hostname==='127.0.0.1')return originalFetch(target,options);
+  if(dest.origin===syntheticDb&&dest.pathname==='/rest/v1/rpc/fam_public_post'){
+   counts['link.public_rpc']=(counts['link.public_rpc']||0)+1;
+   const f=JSON.parse(options.body||'{}');
+   if(!uuid.test(f.post_id)||Object.keys(f).length!==1||options.headers.Authorization)throw Error('Invalid public fixture request');
+   return Response.json(await stage.asAnon('select * from public.fam_public_post($1::uuid)',[f.post_id]));
+  }
+  if(dest.origin===syntheticPublisher){
+   counts['link.external']=(counts['link.external']||0)+1;
+   const headers=new Headers(options.headers);if(['authorization','cookie','referer','apikey'].some(k=>headers.has(k))||options.redirect!=='manual')throw Error('Credentialed fixture publisher request');
+   if(dest.pathname==='/news')return new Response('<html><head><meta content="Radio &amp; kajian sintetis" property="og:title"><meta property="og:image" content="/thumb.png"></head></html>',{headers:{'content-type':'text/html; charset=utf-8'}});
+   if(dest.pathname==='/thumb.png')return new Response(png,{headers:{'content-type':'image/png'}});
+  }
+  throw Error('Synthetic fixture refused all other network targets');
+ };
  const secret=randomBytes(32), sessions=new Map(), counts={}, newAccounts=new Map(), confirmations=new Map(), passwordFailures=new Set();
  let nextAccount=20000;
  const createConfirmation=(x,type,challenge,redirectTo)=>{
@@ -66,6 +89,16 @@ export async function startFixture(port=0) {
     const response=await handleMedia(new Request(url+req.url,{method:req.method,headers:{authorization:req.headers.authorization||'',...(bytes?{'content-type':req.headers['content-type']||'','content-length':String(bytes.length)}:{})},body:bytes}),{
      MEDIA_BUCKET:bucket,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_test',MEDIA_QUOTA_SECRET:stage.quotaSecret,MEDIA_QUOTA_MODE:'normal',MEDIA_UPLOADS:'true'
     });
+    res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
+   }
+   if(route.startsWith('/link-preview/')&&req.method==='GET'){
+    counts['link.worker']=(counts['link.worker']||0)+1;
+    if(req.headers.authorization||req.headers.cookie||u.search)return send(400,{message:'Unexpected link credentials'});
+    if(linkMode==='oversize')return send(200,{payload:'x'.repeat(540000)});
+    if(linkMode==='wrong-target')return send(200,{url:'https://evil.example.org/',host:'evil.example.org',title:'Forged'});
+    if(linkMode==='bad-image')return send(200,{url:syntheticPublisher+'/news',host:'radio-public.example.org',title:'Title only',image:Buffer.from('<svg onload=alert(1)>').toString('base64')});
+    const response=await handlePublicSharing(new Request('https://fam-media-api.mukhulwigati.workers.dev'+route),{FAM_PUBLIC_SHARING:'true',SUPABASE_URL:syntheticDb,SUPABASE_PUBLISHABLE_KEY:'synthetic-public-key',MEDIA_QUOTA_MODE:linkMode==='limited'?'limited':'normal'});
+    if(!response)return send(404,{message:'Unavailable'});
     res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
    }
    if(route==='/auth/v1/signup'){
@@ -430,9 +463,9 @@ export async function startFixture(port=0) {
   }
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
- return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,pkce:email=>{const v=confirmations.get(email)?.pkce;return v?{code:v.code,flowId:v.flowId}:null;},expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
+ return {url,counts,stage,setLinkMode:mode=>{linkMode=mode;},confirmation:email=>confirmations.get(email)?.code,pkce:email=>{const v=confirmations.get(email)?.pkce;return v?{code:v.code,flowId:v.flowId}:null;},expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
   if(!email.endsWith('@example.invalid')||newAccounts.has(email))throw Error('Invalid fixture invitation');
   const x={id:postId(nextAccount++),email,password:randomBytes(32).toString('hex'),confirmed:false};newAccounts.set(email,x);await stage.createAuth(x.id,x.email);return createConfirmation(x,'invite');
- },failPassword:email=>passwordFailures.add(email),activeSessions:email=>[...sessions.values()].filter(x=>x.email===email).length,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};
+ },failPassword:email=>passwordFailures.add(email),activeSessions:email=>[...sessions.values()].filter(x=>x.email===email).length,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}};
 }
 if(process.argv[1]?.endsWith('/fixture.mjs')){const f=await startFixture(Number(process.argv[2]||4311));console.log(f.url+' migrations='+f.stage.migrationCount);}

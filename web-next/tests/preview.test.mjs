@@ -278,7 +278,7 @@ test('own profile edit and pin enforce terms, identity, badge and DB constraints
  assert.equal((await submit(c,profilePath(11)+'?/pin',{id:uuidPost(200)})).status,403);
  assert.equal((await submit(c,profilePath(11)+'?/pin',{id:uuidPost(100)})).status,303);
  const page=await(await c(profilePath(11))).text();assert.match(page,/Disematkan/);
- assert.equal((page.match(/<p class="post-body">Data khusus pengujian Amin \(uji\)<\/p>/g)||[]).length,1);
+ assert.equal((page.replace(/<!--[\s\S]*?-->/g,'').match(/<p class="post-body(?: [^"]*)?">Data khusus pengujian Amin \(uji\)<\/p>/g)||[]).length,1);
  assert.equal((await submit(c,profilePath(11)+'?/pin',{id:''})).status,303);
  assert.doesNotMatch(await(await c(profilePath(11))).text(),/📌 Disematkan/);
 });
@@ -1037,4 +1037,41 @@ test('mention search is explicit, minimal projected, recipient scoped and capped
  await fixture.stage.setQuotaMode(3);
  try{assert.equal((await owner('/api/mentions?q=Alumni')).status,429);}finally{await fixture.stage.setQuotaMode(0);}
  fixture.revoke('friend@example.invalid');assert.equal((await friend('/api/mentions?q=Alumni')).status,401);
+});
+
+test('link card requires current member and public RLS, actual Worker checks public view before cached metadata',async()=>{
+ const a=client(),friend=client(),blocked=client(),pending=client();
+ await login(a,'approved@example.invalid');await login(friend,'friend@example.invalid');await login(blocked,'second@example.invalid');await login(pending,'pending@example.invalid');
+ const body='Radio sintetis https://radio-public.example.org/news',operation=op(),privateOp=op();
+ assert.equal((await publish(a,{body,operation,audience:'public',publicConsent:'yes',terms:'yes'})).status,303);
+ assert.equal((await publish(a,{body,operation:privateOp,terms:'yes'})).status,303);
+ const getId=async op=>(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[op]))[0].id;
+ const id=await getId(operation),privateId=await getId(privateOp),endpoint='/api/link-preview/'+id;
+ const worker=()=>fixture.counts['link.worker']||0,external=()=>fixture.counts['link.external']||0,rpc=()=>fixture.counts['link.public_rpc']||0;
+ const before=worker();
+ assert.equal((await client()(endpoint)).status,401);assert.equal((await blocked(endpoint)).status,404);assert.equal((await pending(endpoint)).status,403);
+ assert.equal((await a('/api/link-preview/'+privateId)).status,404);assert.equal((await a(endpoint+'?url=https://bad.example.invalid')).status,404);
+ assert.equal(worker(),before);
+ const html=await(await a('/feed')).text();assert.match(html,/Tampilkan pratinjau tautan/);assert.equal(worker(),before);
+ const n=external(),p=rpc();
+ const cold=await friend(endpoint);assert.equal(cold.status,200);assert.match(cold.headers.get('cache-control'),/private, no-store/);const card=await cold.json();
+ assert.equal(card.title,'Radio & kajian sintetis');assert.equal(card.url,'https://radio-public.example.org/news');assert.match(card.image,/^data:image\/png;base64,/);
+ assert.equal(external(),n+2);assert.equal(rpc(),p+1);
+ assert.equal((await friend(endpoint)).status,200);assert.equal(external(),n+2);assert.equal(rpc(),p+2);
+ fixture.setLinkMode('oversize');try{assert.equal((await friend(endpoint)).status,404);}finally{fixture.setLinkMode('normal');}
+ fixture.setLinkMode('wrong-target');try{assert.equal((await friend(endpoint)).status,404);}finally{fixture.setLinkMode('normal');}
+ fixture.setLinkMode('bad-image');try{const r=await friend(endpoint);assert.equal(r.status,200);assert.equal((await r.json()).image,null);}finally{fixture.setLinkMode('normal');}
+ await fixture.stage.setMediaMode(4);try{const c=worker();assert.equal((await friend(endpoint)).status,429);assert.equal(worker(),c);}finally{await fixture.stage.setMediaMode(0);}
+ const manage='/app/post/'+id+'?/manage',old=worker();
+ assert.equal((await submit(a,manage,{kind:'visibility',audience:'private'})).status,303);
+ assert.equal((await friend(endpoint)).status,404);assert.equal(worker(),old);assert.equal(external(),n+2);
+ // Actual old public Worker also denies after database revocation, independent of proxy.
+ const direct=await fetch(fixture.url+'/link-preview/'+id);assert.equal(direct.status,404);assert.equal(external(),n+2);
+ const bad=op();assert.equal((await publish(a,{body:'https://radio-public.example.org/reset?token=secret',operation:bad,audience:'public',publicConsent:'yes',terms:'yes'})).status,303);
+ const badId=await getId(bad),after=worker();assert.equal((await a('/api/link-preview/'+badId)).status,404);assert.equal(worker(),after);
+ const gone=op();assert.equal((await publish(a,{body,operation:gone,audience:'public',publicConsent:'yes',terms:'yes'})).status,303);const goneId=await getId(gone);
+ assert.equal((await submit(a,'/app/post/'+goneId+'?/manage',{kind:'delete',confirm:'yes'})).status,303);
+ assert.equal((await friend('/api/link-preview/'+goneId)).status,404);assert.equal(worker(),after);
+ const mix=op();assert.equal((await publish(a,{body:'https://youtu.be/abcdefghijk '+body,operation:mix,audience:'public',publicConsent:'yes',terms:'yes'})).status,303);
+ assert.equal((await a('/api/link-preview/'+await getId(mix))).status,404);assert.equal(worker(),after);
 });
