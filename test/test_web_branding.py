@@ -9,11 +9,11 @@ from threading import Thread
 import unittest
 from urllib.request import Request, urlopen
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 from tool.install_web_branding import (
     install, SOCIAL_PATH, PREVIOUS_SOCIAL_PATH, SOCIAL_WIDTH, SOCIAL_HEIGHT, SOCIAL_MAX_BYTES,
-    FALLBACK_TITLE, FALLBACK_DESCRIPTION,
+    FALLBACK_TITLE, FALLBACK_DESCRIPTION, UI_LOGO_PATH, UI_LOGO_EDGE, UI_LOGO_MAX_BYTES,
 )
 from tool.public_home_seo import prepare, PRIVATE, PUBLIC, TITLE, DESCRIPTION, ABOUT_PATH
 from tool.verify_public_seo import (
@@ -36,6 +36,20 @@ class BrandingTest(unittest.TestCase):
             (web / 'manifest.json').write_text('{"name":"scaffold"}', encoding='utf-8')
             install(web, LOGO)
             self.assertEqual((web / 'images/fam_logo.png').read_bytes(), LOGO.read_bytes())
+            generated = web / UI_LOGO_PATH
+            app_logo = LOGO.with_name('fam_logo_ui.png')
+            for path in (generated, app_logo):
+                self.assertLessEqual(path.stat().st_size, UI_LOGO_MAX_BYTES)
+                with Image.open(path) as compact:
+                    self.assertEqual(compact.format, 'PNG')
+                    self.assertEqual(compact.mode, 'RGBA')
+                    self.assertLessEqual(max(compact.size), UI_LOGO_EDGE)
+            with Image.open(generated) as expected, Image.open(app_logo) as actual:
+                self.assertEqual(expected.size, actual.size)
+                # The UI mark is the preserved source artwork at the actual
+                # display size, not an unrelated or flattened substitute.
+                self.assertLess(max(ImageStat.Stat(ImageChops.difference(expected, actual)).mean), 1.0)
+            self.assertLess(app_logo.stat().st_size, LOGO.stat().st_size * .05)
             self.assertTrue((web / 'images/fam_logo_social_v2.png').exists())
             self.assertLessEqual((web / 'images/fam_logo_social_v2.png').stat().st_size, SOCIAL_MAX_BYTES)
             self.assertTrue((web / 'favicon.ico').exists())

@@ -276,6 +276,9 @@ def verify(fetch=get, require_about_sitemap=True):
     assert 'FAMEDIA – Forum Alumni Al Muttaqin Jepara' in home
     assert '<html lang="id"' in home
     assert 'application/ld+json' in home
+    assert '<main id="fam-app-loading">' in home and 'Membuka aplikasi FAMEDIA' in home
+    assert "performance.mark('fam_flutter_first_frame')" in home
+    assert 'src="/images/fam_logo_ui.png"' in home
     root_schema = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', home, re.S)[1])
     website = next(row for row in root_schema['@graph'] if row['@type'] == 'WebSite')
     assert website['name'] == 'FAMEDIA' and website['alternateName'] == 'FAM FAALUJA' and website['url'] == ORIGIN
@@ -286,7 +289,7 @@ def verify(fetch=get, require_about_sitemap=True):
     assert status == 200 and '--ink:' in css, 'About page stylesheet unavailable'
     status, robots, fallback = fetch('404.html')
     assert status in (200, 404) and 'name="robots" content="noindex, nofollow, noarchive, nosnippet"' in fallback
-    assert 'fam-public-intro' not in fallback
+    assert 'fam-public-intro' not in fallback and 'fam-app-loading' not in fallback
     require_social_metadata(fallback, FALLBACK_TITLE, FALLBACK_DESCRIPTION)
     status, robots, private = fetch('post/00000000-0000-0000-0000-000000000000')
     assert status == 404 and 'noindex' in robots.lower(), 'Private/unknown post not protected'

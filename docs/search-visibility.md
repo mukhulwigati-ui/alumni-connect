@@ -42,3 +42,25 @@ Referensi Google Search Central:
 - [Tautan yang dapat di-crawl](https://developers.google.com/search/docs/crawling-indexing/links-crawlable)
 - [Nama situs](https://developers.google.com/search/docs/appearance/site-names)
 - [Structured data Organization](https://developers.google.com/search/docs/appearance/structured-data/organization)
+
+## Kecepatan mulai aplikasi web
+
+Beranda tetap membuka aplikasi Flutter tanpa klik tambahan atau pengalihan.
+Selama mesin aplikasi dan kode sedang dimuat, HTML menampilkan merek dan
+status pembukaan yang ringan. Status dilepas pada peristiwa
+`flutter-first-frame` dari mesin Flutter yang dipakai rilis saat ini
+(3.35.7). Hanya beranda publik yang mendapat status ini; HTML fallback privat
+tidak berubah akibat langkah SEO tersebut. Jika pembukaan melewati 15 detik,
+teks memberi saran memuat ulang secara manual, tanpa mengubah tautan atau
+menghapus sesi.
+
+Logo UI transparan telah diperkecil menjadi 320 px dari master 1536 px
+(untuk tampilan hingga 76 logical px); master dan kartu sosial tetap
+dipertahankan. Unduhan kode aplikasi menggunakan preload dari fingerprint
+rilis yang benar, bukan nama file lama.
+
+Dalam audit kinerja, catat LCP HTML **dan** waktu `fam_flutter_first_frame`
+dari Navigation Start secara terpisah. LCP layar pembukaan bukan ukuran
+kesiapan aplikasi, autentikasi, maupun jaringan anggota. Jangan menunda
+Flutter, menonaktifkan gambar, atau mengubah akses anggota agar skor
+Lighthouse/GTmetrix tampak lebih baik.

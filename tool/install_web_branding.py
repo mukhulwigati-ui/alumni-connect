@@ -16,6 +16,9 @@ SOCIAL_URL = ORIGIN + SOCIAL_PATH
 SOCIAL_WIDTH = 1200
 SOCIAL_HEIGHT = 630
 SOCIAL_MAX_BYTES = 200_000
+UI_LOGO_PATH = 'images/fam_logo_ui.png'
+UI_LOGO_MAX_BYTES = 60_000
+UI_LOGO_EDGE = 320
 SOCIAL_ALT = 'Logo FAM FAALUJA'
 FALLBACK_TITLE = 'FAM FAALUJA | Forum Alumni Al Muttaqin'
 FALLBACK_DESCRIPTION = ('Jejaring sosial resmi Forum Alumni Al Muttaqin. '
@@ -44,6 +47,15 @@ def install(web: Path, source: Path) -> None:
     from shutil import copyfile
     (web / 'images').mkdir(exist_ok=True)
     copyfile(source, web / 'images/fam_logo.png')
+
+    # The full-resolution master stays intact for old links, the Android
+    # launcher and social artwork. Actual small UI marks use a compact,
+    # transparent PNG, matching the dimensions needed on high-DPI screens.
+    ui = image.copy()
+    ui.thumbnail((UI_LOGO_EDGE, UI_LOGO_EDGE), Image.Resampling.LANCZOS)
+    ui.save(web / UI_LOGO_PATH, optimize=True)
+    if (web / UI_LOGO_PATH).stat().st_size > UI_LOGO_MAX_BYTES:
+        raise ValueError('UI logo exceeds its transfer budget')
 
     # Preserve the smaller legacy brand asset used by existing references and schema.
     social = image.copy()

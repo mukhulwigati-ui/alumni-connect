@@ -27,6 +27,57 @@ SCHEMA = {"@context": "https://schema.org", "@graph": [
      "url": ORIGIN, "logo": ORIGIN + "images/fam_logo_social_v2.png",
      "description": "Forum alumni Al Muttaqin, Jepara, untuk silaturahmi dan informasi komunitas."}
 ]}
+# A small, real loading state only while the usual application opens. It
+# neither delays the Flutter loader nor covers rendered Flutter controls.
+# The startup mark is explicitly the first Flutter frame, not the HTML
+# loading state's earlier paint. No app session or URL state is touched.
+LOADING_HEAD = '''<style id="fam-loading-style">
+body:has(>#fam-app-loading){margin:0}
+#fam-app-loading{box-sizing:border-box;min-height:100vh;min-height:100svh;
+  display:grid;place-content:center;justify-items:center;padding:1.25rem;
+  gap:.6rem;text-align:center;background:#fff;color:#202c27;
+  font-family:system-ui,sans-serif;line-height:1.55}
+#fam-app-loading img{display:block;width:128px;max-width:100%;height:auto}
+#fam-app-loading h1{margin:0;font-size:1.45rem;line-height:1.25;color:#146049}
+#fam-app-loading p{margin:0;max-width:32rem;color:#53645d}
+#fam-app-loading a{color:#146049;text-underline-offset:.2em}
+@media(prefers-color-scheme:dark){
+  #fam-app-loading{background:#121b17;color:#e8f1ec}
+  #fam-app-loading h1,#fam-app-loading a{color:#93d7b6}
+  #fam-app-loading p{color:#b7c8bf}
+  #fam-app-loading img{background:#fff;border-radius:.5rem}
+}
+</style>
+<noscript><style>#fam-app-loading{display:none}</style></noscript>
+<script id="fam-loading-lifecycle">
+(() => {
+  const node = () => document.getElementById('fam-app-loading');
+  const remove = () => node()?.remove();
+  const slow = setTimeout(() => {
+    const status = document.getElementById('fam-loading-message');
+    if (status) status.textContent = 'FAMEDIA masih memuat. Jika belum terbuka, coba muat ulang halaman.';
+  }, 15000);
+  window.addEventListener('flutter-first-frame', () => {
+    clearTimeout(slow);
+    performance.mark('fam_flutter_first_frame');
+    remove();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', remove, {once:true});
+    }
+  }, {once:true});
+})();
+</script>
+'''
+LOADING_BODY = '''<main id="fam-app-loading">
+  <img src="/images/fam_logo_ui.png" alt="" width="128" height="85" fetchpriority="high">
+  <h1>FAMEDIA</h1>
+  <p>Forum Alumni Al Muttaqin Jepara</p>
+  <p id="fam-loading-message" role="status">Membuka aplikasi FAMEDIA…</p>
+  <a href="/tentang/">Informasi tentang FAMEDIA</a>
+</main>
+'''
+
+
 def home_language(match):
     # Only the public root gets an explicit language; leave the private
     # fallback byte-for-byte as provided by the app build.
@@ -63,10 +114,15 @@ def prepare(directory: Path) -> None:
                       lambda m: m[1] + value + m[2], home, count=1)
     markup = ('<link rel="canonical" href="' + ORIGIN + '">\n'
               '<script type="application/ld+json">' + json.dumps(SCHEMA, ensure_ascii=False) + '</script>\n')
-    home = home.replace("</head>", markup + "</head>", 1)
-    # This is a genuine fallback for browsers where JavaScript is disabled,
-    # not a startup overlay or content hidden from users. JS-enabled browsers
-    # still enter the normal Flutter login/app immediately.
+    if not re.search(r'<meta\s+name=["\']viewport["\']', home, re.I):
+        markup += '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+    home = home.replace("</head>", markup + LOADING_HEAD + "</head>", 1)
+    home, n = re.subn(r"<body\b[^>]*>", lambda m: m[0] + "\n" + LOADING_BODY, home, count=1, flags=re.I)
+    if n != 1:
+        raise ValueError("Missing body element")
+    # Genuine fallback for browsers where JavaScript is disabled. Enabled
+    # browsers enter the same Flutter login/app immediately; the initial
+    # status above is not a navigation gate or an added waiting period.
     no_script = (
         '<noscript><main><h1>FAMEDIA — Forum Alumni Al Muttaqin Jepara</h1>'
         '<p>Aktifkan JavaScript untuk menggunakan aplikasi FAMEDIA (FAM FAALUJA). '

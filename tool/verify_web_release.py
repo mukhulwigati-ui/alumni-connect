@@ -48,6 +48,8 @@ def verify(revision: str, fetch=download) -> str:
         files[key] = data
     if f'src="{manifest["bootstrap"]}"' not in index or manifest["main"].encode() not in files["bootstrap"]:
         raise RuntimeError("Public entrypoints do not reference the verified bundle")
+    if f'<link rel="preload" as="script" href="{manifest["main"]}">' not in index:
+        raise RuntimeError("Public HTML does not preload the verified main entrypoint")
     return f"Public FAMEDIA HTML, bootstrap and main bundle verified for {revision}"
 
 
