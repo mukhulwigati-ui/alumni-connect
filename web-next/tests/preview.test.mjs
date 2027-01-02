@@ -113,3 +113,107 @@ test('unblocked approved alumni can view another alumni photo; revoked identity 
  assert.equal((await c('/feed')).status,303);
  assert.equal(fixture.counts['bucket.get']||0,count);
 });
+
+const op=()=>crypto.randomUUID();
+const postPath=id=>'/post/'+id;
+const uuidPost=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const submit=(c,path,fields,extra={})=>c(path,{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded',...extra},body:new URLSearchParams(fields)});
+const publish=(c,fields,extra={})=>submit(c,'/feed?/publish',{audience:'private',...fields},extra);
+const comment=(c,id,fields,extra={})=>submit(c,postPath(id)+'?/comment',{parent:'',...fields},extra);
+
+test('posting requires explicit current terms, private default and duplicate-safe submission',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const body='Pesan pribadi alumni uji 😀',operation=op();
+ const before=fixture.counts['/rest/v1/posts']||0;
+ const noTerms=await publish(c,{body,operation});assert.equal(noTerms.status,428);assert.match(await noTerms.text(),/Setujui ketentuan layanan/);
+ const attempt=await publish(c,{body,operation,terms:'yes'});assert.equal(attempt.status,303);
+ const results=await Promise.all([publish(c,{body,operation}),publish(c,{body,operation})]);
+ for(const r of results)assert.equal(r.status,303);
+ const rows=await fixture.stage.asUser('00000000-0000-4000-8000-000000000011','select id,body,is_public from public.posts where web_submission_id=$1',[operation]);
+ assert.equal(rows.length,1);assert.equal(rows[0].body,body);assert.equal(rows[0].is_public,false);
+ const changed=await publish(c,{body:'Berubah',operation});assert.equal(changed.status,409);
+ const feed=await (await c('/feed')).text();assert.match(feed,/Pesan pribadi alumni uji 😀/);assert.doesNotMatch(feed,new RegExp(operation));
+});
+
+test('public audience needs explicit confirmation, and invalid/forged form is rejected or harmless',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const operation=op(),body='Publik sintetis saja';
+ assert.equal((await publish(c,{body,operation,audience:'public'})).status,400);
+ assert.equal((await publish(c,{body,operation,audience:'public',publicConsent:'yes'})).status,303);
+ const rows=await fixture.stage.asUser('00000000-0000-4000-8000-000000000011','select body,is_public,author_id from public.posts where web_submission_id=$1',[operation]);
+ assert.equal(rows.length,1);assert.equal(rows[0].is_public,true);
+ const spoof=op();assert.equal((await publish(c,{body:'Tidak boleh memalsukan penulis',operation:spoof,author_id:'00000000-0000-4000-8000-000000000012',school_id:'10000000-0000-0000-0000-000000000002'})).status,303);
+ const written=await fixture.stage.asUser('00000000-0000-4000-8000-000000000011','select author_id,school_id from public.posts where web_submission_id=$1',[spoof]);
+ assert.deepEqual(written,[{author_id:'00000000-0000-4000-8000-000000000011',school_id:'7612b62c-9db4-46a8-8fb2-77be080e25d1'}]);
+ assert.equal((await publish(c,{body:'x',operation:op(),audience:'unknown'})).status,400);
+ assert.equal((await publish(c,{body:'x'.repeat(2001),operation:op()})).status,400);
+});
+
+test('pending, outside, revoked, and cross-origin cannot post; database quota blocks direct writes',async()=>{
+ for(const email of ['pending@example.invalid','outside@example.invalid']){
+  const c=client();await login(c,email);assert.equal((await publish(c,{body:'Ditolak',operation:op(),terms:'yes'})).status,403);
+ }
+ const c=client();await login(c,'approved@example.invalid');
+ assert.equal((await publish(c,{body:'CSRF',operation:op()},{origin:'https://bad.example.invalid'})).status,403);
+ await fixture.stage.setQuotaMode(3);
+ try{
+  assert.equal((await publish(c,{body:'Kuota penuh',operation:op()})).status,429);
+  await assert.rejects(fixture.stage.asUser('00000000-0000-4000-8000-000000000011',"insert into public.posts(school_id,body) values('7612b62c-9db4-46a8-8fb2-77be080e25d1','quota denied')"),/Community quota limited/);
+ }finally{await fixture.stage.setQuotaMode(0);}
+ fixture.revoke('approved@example.invalid');assert.equal((await publish(c,{body:'Expired',operation:op()})).status,303);
+ const own='00000000-0000-4000-8000-000000000011';
+ await assert.rejects(fixture.stage.asUser(own,"insert into public.posts(school_id,author_id,body) values('7612b62c-9db4-46a8-8fb2-77be080e25d1','00000000-0000-4000-8000-000000000012','forged')"),/permission denied/i);
+});
+
+test('nested comments: actual RLS, parent relationship, idempotent reply and visible hierarchy',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const pid=uuidPost(100),root=op(),reply=op(),child=op();
+ const rootResponse=await comment(c,pid,{body:'Komentar utama uji',operation:root});
+ assert.equal(rootResponse.status,303);assert.equal(rootResponse.headers.get('location'),postPath(pid)+'#comment-'+root);
+ const friend=client();await login(friend,'friend@example.invalid');
+ assert.equal((await comment(friend,pid,{body:'Balasan teman uji',operation:reply,parent:root,terms:'yes'})).status,303);
+ assert.equal((await comment(friend,pid,{body:'Balasan teman uji',operation:reply,parent:root})).status,303);
+ assert.equal((await comment(c,pid,{body:'Balasan tingkat kedua',operation:child,parent:reply})).status,303);
+ const html=await(await c(postPath(pid))).text();assert.match(html,/Komentar utama uji/);assert.match(html,/Balasan teman uji/);assert.match(html,/Balasan tingkat kedua/);
+ for(const x of [root,reply,child])assert.match(html,new RegExp('id="comment-'+x+'"'));
+ const rows=await fixture.stage.asUser('00000000-0000-4000-8000-000000000011','select id,parent_id from public.post_comments where post_id=$1',[pid]);
+ assert.ok(rows.some(r=>r.id===reply&&r.parent_id===root));assert.ok(rows.some(r=>r.id===child&&r.parent_id===reply));assert.equal(rows.filter(r=>r.id===reply).length,1);
+ assert.equal((await comment(c,uuidPost(102),{body:'Parent bukan pada post ini',operation:op(),parent:root})).status,404);
+ const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await blocked(postPath(pid))).status,404);
+ assert.equal((await comment(blocked,pid,{body:'Tidak boleh',operation:op(),terms:'yes'})).status,404);
+ const pending=client();await login(pending,'pending@example.invalid');assert.equal((await comment(pending,pid,{body:'Pending',operation:op(),terms:'yes'})).status,404);
+ assert.equal((await comment(c,pid,{body:'CSRF',operation:op()},{origin:'https://bad.example.invalid'})).status,403);
+});
+
+test('comment pagination is bounded, stable and does not expose blocked parents',async()=>{
+ const approved='00000000-0000-4000-8000-000000000011',pid=uuidPost(103);
+ for(let i=0;i<33;i++)await fixture.stage.asUser(approved,'insert into public.post_comments(id,post_id,body) values($1,$2,$3)',[op(),pid,'Halaman komentar '+i]);
+ const c=client();await login(c,'approved@example.invalid');
+ const page=await c(postPath(pid));assert.equal(page.status,200);
+ const html=await page.text();assert.equal((html.match(/id="comment-/g)||[]).length,30);
+ const older=html.match(/href="(\?before=[^"]+)"[^>]*>Muat komentar lebih lama/);assert.ok(older);
+ const next=await c(postPath(pid)+older[1].replaceAll('&amp;','&'));assert.equal(next.status,200);
+ const beforeIds=new Set([...html.matchAll(/id="comment-([0-9a-f-]+)"/g)].map(x=>x[1]));
+ const afterIds=[...(await next.text()).matchAll(/id="comment-([0-9a-f-]+)"/g)].map(x=>x[1]);assert.equal(afterIds.length,3);assert.ok(afterIds.every(id=>!beforeIds.has(id)));
+});
+
+test('like and bookmark desired state idempotent, scoped to user, protected by quota/RLS',async()=>{
+ const c=client();await login(c,'approved@example.invalid');const pid=uuidPost(100);
+ const react=(client,kind,desired,extra={})=>submit(client,postPath(pid)+'?/reaction',{kind,desired},extra);
+ assert.equal((await react(c,'like','yes')).status,303);assert.equal((await react(c,'like','yes')).status,303);
+ assert.equal((await react(c,'bookmark','yes')).status,303);assert.equal((await react(c,'bookmark','yes')).status,303);
+ const own='00000000-0000-4000-8000-000000000011';
+ const ownMetrics=async()=> (await fixture.stage.asUser(own,'select * from public.fam_post_metrics($1::uuid[])',[[pid]]))[0];
+ let metric=await ownMetrics();assert.equal(Number(metric.likes),1);assert.equal(metric.liked,true);assert.equal(metric.bookmarked,true);
+ const friend=client();await login(friend,'friend@example.invalid');
+ assert.equal((await react(friend,'like','no')).status,303);assert.equal((await react(friend,'bookmark','no')).status,303);
+ metric=await ownMetrics();assert.equal(metric.liked,true);assert.equal(metric.bookmarked,true);
+ const friendMetrics=(await fixture.stage.asUser('00000000-0000-4000-8000-000000000015','select * from public.fam_post_metrics($1::uuid[])',[[pid]]))[0];
+ assert.equal(friendMetrics.liked,false);assert.equal(friendMetrics.bookmarked,false);
+ const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await react(blocked,'like','yes')).status,404);
+ const pending=client();await login(pending,'pending@example.invalid');assert.equal((await react(pending,'bookmark','yes')).status,404);
+ await fixture.stage.setQuotaMode(3);
+ try{assert.equal((await react(friend,'like','yes')).status,429);assert.equal((await react(c,'like','no')).status,303);}finally{await fixture.stage.setQuotaMode(0);}
+ assert.equal((await react(c,'bookmark','no')).status,303);metric=await ownMetrics();assert.equal(metric.liked,false);assert.equal(metric.bookmarked,false);
+ assert.equal((await react(c,'bookmark','yes',{origin:'https://bad.example.invalid'})).status,403);
+});

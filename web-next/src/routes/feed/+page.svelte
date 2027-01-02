@@ -1,6 +1,6 @@
 <script lang="ts">
  import PrivatePhoto from '#lib/PrivatePhoto.svelte';
- let {data} = $props();
+ let {data,form} = $props();
 </script>
 <svelte:head><title>Beranda uji | FAMEDIA</title><meta name="robots" content="noindex,nofollow,noarchive,nosnippet"/></svelte:head>
 <header class="topbar"><a href="/feed" class="brand"><img src="/img/fam.png" width="48" height="48" alt="FAM"/> FAMEDIA</a><form method="POST" action="/logout"><button class="secondary compact">Keluar</button></form></header>
@@ -9,8 +9,20 @@
  <section class="timeline"><h1>Beranda</h1>
  {#if data.state==='approved'}
  <p class="muted">Selamat datang, {data.name}.</p>
+ {#if data.quotaMode<3}
+ <form class="composer" method="POST" action="?/publish">
+  <label for="post-text">Buat postingan</label>
+  <textarea id="post-text" name="body" placeholder="Apa kabar, Alumni?" maxlength="2000" required rows="3" value={form?.draft?.body??''}></textarea>
+  <input type="hidden" name="operation" value={form?.draft?.operation??data.operation}/>
+  <label for="audience">Audiens</label><select id="audience" name="audience" value={form?.draft?.isPublic?'public':'private'}><option value="private">Khusus FAM</option><option value="public">Publik</option></select>
+  <label class="check-label"><input type="checkbox" name="publicConsent" value="yes"/> Jika memilih Publik, saya memahami siapa pun dapat melihat isi postingan dan mesin pencari dapat menyimpannya.</label>
+  {#if form&&'needsTerms' in form&&form.needsTerms}<label class="check-label"><input type="checkbox" name="terms" value="yes" required/> Saya menyetujui <a href="https://famedia.web.id/ketentuan/" target="_blank" rel="noreferrer">ketentuan layanan</a>.</label>{/if}
+  {#if form?.message}<p role="alert" class="notice">{form.message}</p>{/if}
+  <button class="primary compact" type="submit">Posting (uji)</button>
+ </form>
+ {:else}<p class="notice">Pengiriman dibatasi sementara untuk menjaga kuota.</p>{/if}
  {#each data.posts as post (post.id)}
- <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><strong>{post.author}</strong><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}</article>
+ <article class="post"><div class="post-head"><span class="avatar" aria-hidden="true">{post.author?.slice(0,1)||'A'}</span><div><strong>{post.author}</strong><time datetime={post.created_at}>{new Date(post.created_at).toISOString().slice(0,10)}</time></div></div><p class="post-body">{post.body}</p>{#if post.photo_attached}<PrivatePhoto id={post.id} manual={data.mediaMode>=4}/>{/if}<p class="small muted">{post.is_public?"Publik (uji)":"Khusus FAM"}</p><a class="post-action" href={"/post/"+post.id}>Komentar dan balasan</a></article>
  {:else}<p>Belum ada postingan.</p>{/each}
  {:else if data.state==='pending'}<p class="notice">Keanggotaan belum terverifikasi. Beranda tidak dapat diakses.</p>
  {:else if data.state==='maintenance'}<p class="notice">Komunitas sementara dibatasi untuk menjaga kuota.</p>
