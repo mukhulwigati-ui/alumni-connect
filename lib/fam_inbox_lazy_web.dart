@@ -34,29 +34,41 @@ class FamInboxPage extends StatefulWidget {
 }
 
 class _FamInboxPageState extends State<FamInboxPage> {
-  late Future<void> module;
+  late Future<bool> module;
   @override
   void initState() {
     super.initState();
     module = load();
   }
 
-  Future<void> load() async {
-    if (!widget.isCurrent()) return;
-    await widget.beforeModuleLoad?.call();
-    if (!widget.isCurrent()) return;
-    await inbox.loadLibrary();
+  Future<bool> load() async {
+    // Convert load errors into UI state immediately. The retry can resolve
+    // before FutureBuilder subscribes on its next frame; never leave an
+    // unhandled deferred-load exception in that window.
+    try {
+      if (!mounted || !widget.isCurrent()) return false;
+      await widget.beforeModuleLoad?.call();
+      if (!mounted || !widget.isCurrent()) return false;
+      await inbox.loadLibrary();
+      return mounted && widget.isCurrent();
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<void>(
+  Widget build(BuildContext context) => FutureBuilder<bool>(
     future: module,
     builder: (context, snapshot) {
       if (!widget.isCurrent()) {
         return Scaffold(appBar: AppBar(title: const Text('Inbox')),
           body: const Center(child: Text('Halaman tidak tersedia.')));
       }
-      if (snapshot.hasError) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return Scaffold(appBar: AppBar(title: const Text('Inbox')),
+          body: const Center(child: CircularProgressIndicator()));
+      }
+      if (snapshot.hasError || snapshot.data != true) {
         return Scaffold(appBar: AppBar(title: const Text('Inbox')),
           body: Center(child: Padding(padding: const EdgeInsets.all(24),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -70,10 +82,6 @@ class _FamInboxPageState extends State<FamInboxPage> {
               }, child: const Text('Coba lagi')),
             ]),
           )));
-      }
-      if (snapshot.connectionState != ConnectionState.done) {
-        return Scaffold(appBar: AppBar(title: const Text('Inbox')),
-          body: const Center(child: CircularProgressIndicator()));
       }
       // Re-check on every rebuild, including after the module's asynchronous
       // load. The original RPC callbacks also check the session before/after

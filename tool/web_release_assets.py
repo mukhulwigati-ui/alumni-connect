@@ -38,7 +38,9 @@ def bundle(directory: Path, main: bytes, compact_fonts: bytes | None) -> tuple[s
              for p in sorted((directory / "assets").rglob("*")) if p.is_file()}
     if compact_fonts is not None:
         files["assets/FontManifest.json"] = compact_fonts
-    parts = sorted(directory.glob("main.dart.js_*.part.js"))
+    parts = sorted(directory.rglob("*.part.js"))
+    if any(p.parent != directory or not re.fullmatch(r"main\.dart\.js_[0-9]+\.part\.js", p.name) for p in parts):
+        raise ValueError("Unsupported compiler deferred chunk layout")
     files.update({p.name: p.read_bytes() for p in parts})
     files[f"main.{digest(main)[:20]}.dart.js"] = main
     fingerprints = {name: digest(value) for name, value in files.items()}
