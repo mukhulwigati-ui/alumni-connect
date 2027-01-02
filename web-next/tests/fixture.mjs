@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {randomBytes,createHmac} from 'node:crypto';
+import {randomBytes,createHmac,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {validPhoto,handleMedia} from '../../cloudflare/media.mjs';
 import {startStageDb,school,identities,managementIdentities,postId} from './stage-db.mjs';
@@ -12,7 +12,16 @@ export async function startFixture(port=0) {
  const stage=await startStageDb();
  const secret=randomBytes(32), sessions=new Map(), counts={}, newAccounts=new Map(), confirmations=new Map(), passwordFailures=new Set();
  let nextAccount=20000;
- const createConfirmation=(x,type)=>{const code=randomBytes(32).toString('base64url');confirmations.set(x.email,{code,type,x,expires:Date.now()+600000});return code;};
+ const createConfirmation=(x,type,challenge,redirectTo)=>{
+  const code=randomBytes(32).toString('base64url');
+  let pkce=null;
+  if(challenge?.code_challenge&&typeof redirectTo==='string'){
+   const u=new URL(redirectTo),flowId=u.searchParams.get('sb_flow_id');
+   if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||u.pathname!=='/auth/confirm'||u.searchParams.get('purpose')!==type||!/^[A-Za-z0-9_-]{8,64}$/.test(flowId||'')||challenge.code_challenge_method!=='s256'||!/^[A-Za-z0-9_-]{43}$/.test(challenge.code_challenge))throw Error('Invalid PKCE challenge');
+   pkce={code:randomBytes(24).toString('base64url'),flowId,challenge:challenge.code_challenge};
+  }
+  confirmations.set(x.email,{code,type,x,expires:Date.now()+600000,pkce});return code;
+ };
  const session=x=>({access_token:token(x),refresh_token:randomBytes(24).toString('hex'),expires_in:3600,token_type:'bearer',user:user(x)});
  const media=new Map(),profiles=new Map();
  // Real image files are synthetic, held privately in a fake R2 binding.
@@ -63,16 +72,21 @@ export async function startFixture(port=0) {
     if(typeof body.email!=='string'||!body.email.endsWith('@example.invalid')||typeof body.password!=='string'||body.password.length<10)return send(400,{code:'validation_failed',message:'Invalid fixture account'});
     if(!newAccounts.has(body.email)&&![...identities,...managementIdentities].some(a=>a.email===body.email)){
      const x={id:postId(nextAccount++),email:body.email,password:body.password,confirmed:false};newAccounts.set(x.email,x);
-     await stage.createAuth(x.id,x.email);createConfirmation(x,'signup');return send(200,user(x));
+     await stage.createAuth(x.id,x.email);createConfirmation(x,'signup',body,u.searchParams.get('redirect_to'));return send(200,user(x));
     }
     return send(400,{code:'user_already_exists',message:'Account exists'});
    }
    if(route==='/auth/v1/resend'||route==='/auth/v1/recover'){
-    const x=newAccounts.get(body.email);if(x&&(route.endsWith('/recover')?x.confirmed:!x.confirmed))createConfirmation(x,route.endsWith('/recover')?'recovery':'signup');return send(200,{});
+    const x=newAccounts.get(body.email);if(x&&(route.endsWith('/recover')?x.confirmed:!x.confirmed))createConfirmation(x,route.endsWith('/recover')?'recovery':'signup',body,u.searchParams.get('redirect_to'));return send(200,{});
    }
    if(route==='/auth/v1/verify'){
     const found=[...confirmations.values()].find(v=>v.code===body.token_hash&&v.type===body.type&&v.expires>Date.now());
     if(!found)return send(400,{code:'otp_expired',message:'Invalid code'});
+    confirmations.delete(found.x.email);found.x.confirmed=true;await stage.confirmAuth(found.x.id);return send(200,session(found.x));
+   }
+   if(route==='/auth/v1/token'&&u.searchParams.get('grant_type')==='pkce'){
+    const found=[...confirmations.values()].find(v=>v.pkce?.code===body.auth_code&&v.expires>Date.now());
+    if(!found||typeof body.code_verifier!=='string'||createHash('sha256').update(body.code_verifier).digest('base64url')!==found.pkce.challenge)return send(400,{code:'bad_code_verifier',message:'Invalid PKCE proof'});
     confirmations.delete(found.x.email);found.x.confirmed=true;await stage.confirmAuth(found.x.id);return send(200,session(found.x));
    }
    if(route==='/auth/v1/token'&&u.searchParams.get('grant_type')==='password') {
@@ -402,7 +416,7 @@ export async function startFixture(port=0) {
   }
  });
  await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));url='http://127.0.0.1:'+server.address().port;
- return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
+ return {url,counts,stage,confirmation:email=>confirmations.get(email)?.code,pkce:email=>{const v=confirmations.get(email)?.pkce;return v?{code:v.code,flowId:v.flowId}:null;},expireConfirmation:email=>{const c=confirmations.get(email);if(c)c.expires=0;},invite:async email=>{
   if(!email.endsWith('@example.invalid')||newAccounts.has(email))throw Error('Invalid fixture invitation');
   const x={id:postId(nextAccount++),email,password:randomBytes(32).toString('hex'),confirmed:false};newAccounts.set(email,x);await stage.createAuth(x.id,x.email);return createConfirmation(x,'invite');
  },failPassword:email=>passwordFailures.add(email),activeSessions:email=>[...sessions.values()].filter(x=>x.email===email).length,revoke(email){for(const [token,x] of sessions)if(x.email===email)sessions.delete(token);},close:async()=>{await new Promise(resolve=>server.close(resolve));await stage.close();}};

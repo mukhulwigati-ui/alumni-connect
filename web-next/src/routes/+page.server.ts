@@ -19,7 +19,7 @@ export const actions: Actions = {
   if(operation==='signup'&&password.length<10)return fail(400,{message:'Kata sandi minimal 10 karakter.'});
   if(operation!=='login'){
    // Redirect only to this loopback preview; never accept a target supplied by a form.
-   const emailRedirectTo=url.origin+'/auth/confirm';
+   const emailRedirectTo=url.origin+'/auth/confirm?purpose='+(operation==='recover'?'recovery':'signup');
    try{
     const auth=locals.supabase.auth;
     if(operation==='signup'){

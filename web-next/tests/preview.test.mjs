@@ -899,3 +899,48 @@ test('password-update failure never leaves a logged-in recovery session or passw
  assert.equal(fixture.activeSessions(email),0);assert.equal((await c('/feed')).status,303);
  assert.equal((await login(c,email,{fields:{password:'synthetic-password-error'}})).status,401);
 });
+
+test('PKCE returns only to the originating flow, explicit confirmation, multiple slots remain independent',async()=>{
+ const c=client(),wrong=client(),a='pkce-alpha@example.invalid',b='pkce-beta@example.invalid';
+ assert.equal((await submit(c,'/',{email:a,password:'synthetic-only',operation:'signup'})).status,200);
+ assert.equal((await submit(c,'/',{email:b,password:'synthetic-only',operation:'signup'})).status,200);
+ const p1=fixture.pkce(a),p2=fixture.pkce(b);assert.ok(p1&&p2);assert.notEqual(p1.flowId,p2.flowId);
+ const calls=fixture.counts['/auth/v1/token']||0;
+ const r=await c('/auth/confirm?purpose=signup&sb_flow_id='+p1.flowId+'&code='+p1.code);
+ assert.equal(r.status,200);assert.doesNotMatch(await r.text(),new RegExp(p1.code));assert.equal(fixture.counts['/auth/v1/token']||0,calls);
+ assert.equal((await submit(wrong,'/auth/confirm',{type:'pkce-signup',token:p1.code,flowId:p1.flowId})).status,400);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-signup',token:p1.code,flowId:p1.flowId},{origin:'https://bad.example.invalid'})).status,403);
+ const x=await submit(c,'/auth/confirm',{type:'pkce-signup',token:p1.code,flowId:p1.flowId});
+ assert.equal(x.status,303);assert.equal(x.headers.get('location'),'/auth/confirmed');assert.equal(fixture.activeSessions(a),0);assert.equal((await c('/feed')).status,303);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-signup',token:p1.code,flowId:p1.flowId})).status,400);
+ const y=await submit(c,'/auth/confirm',{type:'pkce-signup',token:p2.code,flowId:p2.flowId});
+ assert.equal(y.status,303);assert.equal(fixture.activeSessions(b),0);
+ assert.equal((await login(c,b)).status,303);
+});
+test('PKCE recovery demands correct verifier and original intent, never creates a normal session',async()=>{
+ const a='pkce-recovery@example.invalid',setup=client(),c=client();
+ assert.equal((await submit(setup,'/',{email:a,password:'synthetic-only',operation:'signup'})).status,200);
+ assert.equal((await submit(setup,'/auth/confirm',{type:'signup',token:fixture.confirmation(a)})).status,303);
+ assert.equal((await submit(c,'/',{email:a,operation:'recover'})).status,200);
+ const proof=fixture.pkce(a);assert.ok(proof);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-recovery',token:proof.code,flowId:proof.flowId,password:'short',confirmation:'short'})).status,400);
+ assert.equal((await submit(setup,'/auth/confirm',{type:'pkce-recovery',token:proof.code,flowId:proof.flowId,password:'new-synthetic-password',confirmation:'new-synthetic-password'})).status,409);
+ const wrong=client();assert.equal((await submit(wrong,'/',{email:a,operation:'recover'})).status,200);const newer=fixture.pkce(a);assert.ok(newer);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-recovery',token:newer.code,flowId:proof.flowId,password:'new-synthetic-password',confirmation:'new-synthetic-password'})).status,400);
+ const r=await submit(wrong,'/auth/confirm',{type:'pkce-recovery',token:newer.code,flowId:newer.flowId,password:'new-synthetic-password',confirmation:'new-synthetic-password'});
+ assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/auth/done');assert.equal(fixture.activeSessions(a),1);
+ assert.equal((await wrong('/feed')).status,303);assert.equal((await login(wrong,a)).status,401);
+ assert.equal((await login(wrong,a,{fields:{password:'new-synthetic-password'}})).status,303);
+});
+test('PKCE type confusion and expired code fail closed with no ordinary auth cookie',async()=>{
+ const email='pkce-expired@example.invalid',c=client();
+ assert.equal((await submit(c,'/',{email,password:'synthetic-only',operation:'signup'})).status,200);
+ const proof=fixture.pkce(email);assert.ok(proof);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-recovery',token:proof.code,flowId:proof.flowId,password:'new-synthetic-password',confirmation:'new-synthetic-password'})).status,400);
+ assert.equal(fixture.activeSessions(email),0);assert.equal((await c('/feed')).status,303);
+ const expired='pkce-expired2@example.invalid';
+ assert.equal((await submit(c,'/',{email:expired,password:'synthetic-only',operation:'signup'})).status,200);
+ const p=fixture.pkce(expired);assert.ok(p);fixture.expireConfirmation(expired);
+ assert.equal((await submit(c,'/auth/confirm',{type:'pkce-signup',token:p.code,flowId:p.flowId})).status,400);
+ assert.equal(fixture.activeSessions(expired),0);assert.equal((await c('/feed')).status,303);
+});

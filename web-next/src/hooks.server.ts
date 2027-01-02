@@ -13,7 +13,7 @@ export const handle: Handle = async ({ event, resolve }) => {
    }
   },
   // A single client per HTTP request, never shared across users.
-  auth: { autoRefreshToken: false }
+  auth: { autoRefreshToken: false, experimental:{appendPkceFlowIdToRedirects:true} }
  }) : null;
  let userPromise: ReturnType<App.Locals['verifiedUser']> | undefined;
  event.locals.verifiedUser = () => userPromise ??= (async () => {
