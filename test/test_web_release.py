@@ -5,13 +5,13 @@ import shutil
 import subprocess
 import unittest
 
-from tool.prepare_web_release import CACHE_NAMES, prepare
+from tool.prepare_web_release import CACHE_NAMES, FONT_MANIFEST_PATH, UNUSED_FA_FONTS, compact_font_manifest, prepare
 from tool.verify_web_release import verify
 from urllib.parse import urlsplit
 
 REVISION = "1" * 40
 BOOTSTRAP = """// Flutter loader
-_flutter.buildConfig = {"builds":[{"compileTarget":"dart2js","mainJsPath":"main.dart.js"},{}]};
+_flutter.buildConfig = {"builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}]};
 
 _flutter.loader.load({
   serviceWorkerSettings: {
@@ -28,6 +28,114 @@ class WebReleaseTest(unittest.TestCase):
         (root / "flutter_bootstrap.js").write_text(BOOTSTRAP)
         (root / "flutter_service_worker.js").write_text("old cache-first worker")
 
+    def font_fixture(self, root):
+        path = root / FONT_MANIFEST_PATH
+        path.parent.mkdir(exist_ok=True)
+        rows = [
+            {"family": "MaterialIcons", "fonts": [{"asset": "fonts/MaterialIcons-Regular.otf"}]},
+            {"family": "packages/font_awesome_flutter/FontAwesomeBrands",
+             "fonts": [{"weight": 400, "asset": "packages/font_awesome_flutter/lib/fonts/fa-brands-400.ttf"}]},
+            *[{"family": family, "fonts": [font]} for family, font in UNUSED_FA_FONTS.items()],
+            {"family": "OtherFamily", "fonts": [{"asset": "other.ttf"}]},
+        ]
+        path.write_text(json.dumps(rows))
+        for font in UNUSED_FA_FONTS.values():
+            asset = path.parent / font["asset"]
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_bytes(b"non-served synthetic font")
+        return rows
+
+    def dual_fixture(self, root, main=b"JS fallback fixture", wasm=b"\x00asm\x01\x00\x00\x00"):
+        self.fixture(root, main)
+        self.font_fixture(root)
+        (root / "main.dart.wasm").write_bytes(wasm)
+        (root / "main.dart.mjs").write_bytes(b"export function compile() {}")
+        bootstrap = BOOTSTRAP.replace('{"compileTarget":"dart2js"',
+            '{"compileTarget":"dart2wasm","renderer":"skwasm","mainWasmPath":"main.dart.wasm","jsSupportRuntimePath":"main.dart.mjs"},{"compileTarget":"dart2js"')
+        (root / "flutter_bootstrap.js").write_text(bootstrap)
+
+    def test_dual_targets_are_versioned_together_and_never_preloaded(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.dual_fixture(root)
+            result = prepare(root, REVISION)
+            index = (root / "index.html").read_text()
+            bootstrap = (root / result["bootstrap"]).read_text()
+            for key in ("main", "wasm", "wasm_runtime"):
+                self.assertTrue(result[key].startswith(result["asset_base"]))
+                self.assertIn(result[key], bootstrap)
+                self.assertNotIn(result[key], index)  # no preloading either target
+                self.assertIn(result[key], result["release_files"])
+            self.assertNotIn("web_font_manifest_sha256", result)
+            self.assertEqual((root / result["asset_base"] / FONT_MANIFEST_PATH).read_bytes(),
+                             (root / FONT_MANIFEST_PATH).read_bytes())
+            def fetch(url):
+                return (root / (urlsplit(url).path.lstrip("/") or "index.html")).read_bytes()
+            self.assertIn(REVISION, verify(REVISION, fetch))
+            (root / result["wasm"]).write_bytes(b"wrong")
+            with self.assertRaisesRegex(RuntimeError, "Dual-target artifact differs"):
+                verify(REVISION, fetch)
+
+    def test_dual_build_rejects_incomplete_pair_before_release_mutation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.dual_fixture(root)
+            (root / "main.dart.mjs").unlink()
+            with self.assertRaisesRegex(ValueError, "Incomplete WebAssembly"):
+                prepare(root, REVISION)
+            self.assertFalse((root / "release.json").exists())
+            self.assertFalse((root / "releases").exists())
+
+    def test_compact_only_unused_web_font_declarations_and_verify_hash(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            main = b'compiled "FontAwesomeBrands","font_awesome_flutter"'
+            self.fixture(root, main)
+            rows = self.font_fixture(root)
+            result = prepare(root, REVISION)
+            data = (root / result["asset_base"] / FONT_MANIFEST_PATH).read_bytes()
+            self.assertEqual(json.loads((root / FONT_MANIFEST_PATH).read_bytes()), rows)
+            self.assertEqual(json.loads(data), [row for row in rows if row["family"] not in UNUSED_FA_FONTS])
+            self.assertEqual(result["web_font_manifest_sha256"], sha256(data).hexdigest())
+            for font in UNUSED_FA_FONTS.values():
+                self.assertEqual((root / "assets" / font["asset"]).read_bytes(), b"non-served synthetic font")
+            def fetch(url):
+                return (root / (urlsplit(url).path.lstrip("/") or "index.html")).read_bytes()
+            self.assertIn(REVISION, verify(REVISION, fetch))
+            (root / result["asset_base"] / FONT_MANIFEST_PATH).write_text(json.dumps(rows))
+            with self.assertRaisesRegex(RuntimeError, "Public font manifest"):
+                verify(REVISION, fetch)
+
+    def test_referenced_font_in_main_or_deferred_part_preserves_full_versioned_manifest(self):
+        for filename in ("main.dart.js", "main.dart.js_1.part.js"):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                main = b'compiled "FontAwesomeBrands","font_awesome_flutter"'
+                self.fixture(root, main)
+                self.font_fixture(root)
+                path = root / FONT_MANIFEST_PATH
+                before = path.read_bytes()
+                (root / filename).write_bytes(b'compiled "FontAwesomeSolid","font_awesome_flutter"')
+                result = prepare(root, REVISION)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual((root / result["asset_base"] / FONT_MANIFEST_PATH).read_bytes(), before)
+                self.assertNotIn("web_font_manifest_sha256", result)
+
+    def test_unrecognized_font_layout_and_wasm_are_not_pruned(self):
+        main = b'compiled "FontAwesomeBrands","font_awesome_flutter"'
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rows = self.font_fixture(root)
+            path = root / FONT_MANIFEST_PATH
+            rows[2]["fonts"][0] = {"weight": 401, "asset": "changed-package-font.ttf"}
+            # Simulate a new package font layout without changing the checked-in mapping.
+            path.write_text(json.dumps(rows))
+            self.assertIsNone(compact_font_manifest(root, main))
+            self.font_fixture(root)
+            (root / "main.dart.wasm").write_bytes(b"wasm synthetic")
+            self.assertIsNone(compact_font_manifest(root, main))
+
     def test_versioned_entrypoints_and_legacy_cleanup(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -41,7 +149,7 @@ class WebReleaseTest(unittest.TestCase):
             bootstrap = (root / result["bootstrap"]).read_text()
             self.assertIn(result["main"], bootstrap)
             self.assertNotIn("serviceWorkerSettings", bootstrap)
-            self.assertIn("_flutter.loader.load();", bootstrap)
+            self.assertIn(f'assetBase:"/{result["asset_base"]}"', bootstrap)
             self.assertIn("registration.scope === scope", bootstrap)
             self.assertIn("registration.unregister()", bootstrap)
             self.assertEqual((root / result["main"]).read_bytes(), (root / "main.dart.js").read_bytes())

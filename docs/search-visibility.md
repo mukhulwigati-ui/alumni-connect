@@ -64,3 +64,54 @@ dari Navigation Start secara terpisah. LCP layar pembukaan bukan ukuran
 kesiapan aplikasi, autentikasi, maupun jaringan anggota. Jangan menunda
 Flutter, menonaktifkan gambar, atau mengubah akses anggota agar skor
 Lighthouse/GTmetrix tampak lebih baik.
+
+### Eksperimen renderer WebAssembly (belum untuk produksi)
+
+Migrasi dua adapter browser (encoder gambar WebP dan iframe YouTube
+privacy-enhanced) dari dart:html ke package:web 1.1.1 dan dart:js_interop
+menggunakan versi package yang sebelumnya sudah dikunci. Resolusi, batas
+ukuran, kualitas, bentuk foto, URL iframe yang diizinkan, dan fallback format
+lama tetap sama. Tidak mengubah adapter Android.
+
+Workflow eksperimen membangun dart2js dan dual-target Wasm dari kode yang sama,
+menggunakan versi Flutter yang sama dan server loopback, tanpa mengakses sesi
+atau anggota produksi. Pengujian Chrome --wasm menjalankan codec foto sintetis,
+validasi URL dan fixture autentikasi. Browser memeriksa jalur Wasm yang benar
+(kegagalan beralih ke fallback tidak dihitung sebagai uji Wasm), lalu menguji
+fallback CanvasKit secara eksplisit. Dua pengukuran mobile dingin per renderer
+mencatat waktu frame Flutter sebenarnya, Lighthouse (LCP status pembukaan
+terpisah dari frame Flutter), TBT dan transfer. Ini belum pengujian CDN
+produksi atau dukungan semua browser. Perubahan renderer produksi memerlukan
+validasi plugin, browser fallback, dan mekanisme fingerprint/cache rilis
+Wasm sendiri; tidak mengubah header COOP/COEP atau menonaktifkan fitur.
+
+### Kandidat penerapan dua target, belum disetujui untuk produksi
+
+Kompilasi eksperimen #116 membuktikan 39 uji Chrome Wasm lulus, termasuk
+encoding/decoding foto sintetis 1440×1080, feed, akses anggota dan administrator,
+Inbox privat, logout, serta tautan aktivasi. Render pertama yang benar di
+jaringan lambat lab turun 31,67 → 27,32 detik (13,8%); TBT Lighthouse
+701,5 → 183 ms (73,9%). Skor Wasm tidak tersedia karena Chrome tidak
+mengambil tangkapan layar Speed Index, bukan skor A yang sah.
+
+Kandidat penerapan menyimpan JS fallback, Wasm dan modul MJS bersama dalam
+direktori berbasis fingerprint isi, mempertahankan nama asli compiler,
+manifest font lengkap untuk Wasm dan maksimal dua snapshot lama publik.
+Tidak mem-preload salah satu target dalam rilis ganda; loader Flutter
+memilih renderer yang sesuai browser. Verifier memeriksa SHA-256, ukuran
+artefak, MIME application/wasm serta MIME JavaScript modul. Tidak mengubah
+COOP/COEP, browser session, data alumni, Android maupun Alpha. Input
+`dual_target` pada workflow deploy tetap false secara default dan hanya dapat
+dipakai jika rilis tersebut secara eksplisit telah disetujui. Rollback juga
+memakai workflow dengan retensi, tidak menggunakan workflow lama.
+
+Gate baru (belum dijalankan): build JS dari commit produksi df8f76c dan build
+dual-target dari kandidat dengan konfigurasi sintetik yang sama, retensi
+snapshot publik lama, server lokal gzip/Brotli dengan MIME dan Content-Encoding
+sebenarnya, dua pengukuran mobile dingin per encoding/renderer, frame nyata
+desktop, Lighthouse yang menyimpan skor null bila metrik tidak sah, sesi
+anggota disetujui sintetis untuk cold/warm Inbox, fallback CanvasKit eksplisit,
+dan tab versi N−1 terbuka ketika direktori terlayani diganti. Seluruh tes
+otorisasi/admin/privasi dan media Chrome JS/Wasm harus tetap lulus. Uji
+browser/perangkat lain dan pemeriksaan staging/rollback masih wajib sebelum
+publikasi apa pun; tidak ada Grade A yang dijamin.

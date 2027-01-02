@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'fam_youtube_player_stub.dart'
-    if (dart.library.html) 'fam_youtube_player_web.dart';
+    if (dart.library.js_interop) 'fam_youtube_player_web.dart';
 
 /// Accept only actual YouTube video URLs, not arbitrary iframe HTML or hosts.
 String? youtubeVideoId(String text) {
