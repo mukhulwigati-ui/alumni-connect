@@ -73,7 +73,7 @@ export async function startFixture(port=0) {
  }
  // Deliberately small REST contract. Projection identifiers are selected from
  // fixed allowlists; all values, filters and writes are bound SQL parameters.
- const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id','status_id'];
+ const postColumns=['id','author_id','body','created_at','photo_attached','is_public','is_repost','original_post_id','poll_options','poll_closes_at','school_id','web_submission_id','status_id','view_count'];
  const commentColumns=['id','post_id','parent_id','author_id','body','created_at','photo_attached','photo_key'];
  const projection=(u,allowed)=>{const list=(u.searchParams.get('select')||'id').split(',');if(list.some(v=>!allowed.includes(v)))throw Error('Invalid projection');return list.join(',');};
  const respondRows=(req,send,rows,status=200)=>send(status,(req.headers.accept||'').includes('application/vnd.pgrst.object+json')?rows[0]??null:rows);
@@ -170,6 +170,12 @@ export async function startFixture(port=0) {
    }
    if(route==='/rest/v1/rpc/fam_profile_management_badge'){
     return send(200,(await stage.asUser(x.id,'select public.fam_profile_management_badge($1::uuid,$2::uuid) as value',[body.sid,body.target_id]))[0].value);
+   }
+   if(route==='/rest/v1/rpc/fam_web_feed_authors'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_web_feed_authors($1::uuid,$2::uuid[])',[body.sid,body.target_ids]));
+   }
+   if(route==='/rest/v1/rpc/fam_web_record_views'){
+    return send(200,await stage.asUser(x.id,'select * from public.fam_web_record_views($1::uuid,$2::uuid[])',[body.sid,body.ids]));
    }
    if(route==='/rest/v1/rpc/fam_feed_management_badges'){
     return send(200,await stage.asUser(x.id,'select * from public.fam_feed_management_badges($1::uuid,$2::uuid[])',[body.sid,body.target_ids]));

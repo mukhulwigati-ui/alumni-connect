@@ -1138,3 +1138,39 @@ test('mute hides content and notifications but preserves profile and own control
  try{assert.equal((await submit(a,target,{kind:'block',confirm:'yes'})).status,503);}finally{await fixture.stage.setQuotaMode(0);}
  fixture.revoke('friend@example.invalid');assert.equal((await submit(friend,profilePath(11)+'?/safety',{kind:'block',confirm:'yes'})).status,303);
 });
+
+test('feed author badge is verified, RLS-bounded and does not add an upstream request',async()=>{
+ const a=client();await login(a,'approved@example.invalid');
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1';
+ const rows=await fixture.stage.asUser(memberId(11),'select * from public.fam_web_feed_authors($1::uuid,$2::uuid[])',[sid,[memberId(1000),memberId(11),memberId(12),memberId(14)]]);
+ assert.equal(rows.find(x=>x.user_id===memberId(1000))?.management_role,'super_admin');
+ assert.equal(rows.find(x=>x.user_id===memberId(11))?.management_role,null);
+ assert.ok(rows.every(x=>![memberId(12),memberId(14)].includes(x.user_id)));
+ assert.equal((await fixture.stage.asUser(memberId(13),'select * from public.fam_web_feed_authors($1::uuid,$2::uuid[])',[sid,[memberId(1000)]])).length,0);
+ await assert.rejects(fixture.stage.asAnon('select * from public.fam_web_feed_authors($1::uuid,$2::uuid[])',[sid,[memberId(1000)]]));
+ const before=fixture.counts['/rest/v1/rpc/fam_web_feed_authors']||0;
+ await a('/feed');assert.equal(fixture.counts['/rest/v1/rpc/fam_web_feed_authors'],before+1);
+});
+
+test('post impressions: POST only, deduplicated daily, no own, blocked, muted, outside, pending or quota writes',async()=>{
+ const sid='7612b62c-9db4-46a8-8fb2-77be080e25d1',id=memberId(100),own=memberId(11),viewer=memberId(1000);
+ const c=client();await login(c,'directory0@example.invalid');
+ const post=(ids,headers={})=>c('/api/views',{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify({ids})});
+ const old=Number((await fixture.stage.asUser(own,'select view_count from public.posts where id=$1',[id]))[0].view_count);
+ assert.equal((await c('/api/views')).status,405);
+ assert.equal((await post([id],{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await post(Array(21).fill(id))).status,400);
+ assert.equal((await post(['invalid'])).status,400);
+ for(let i=0;i<2;i++){const r=await post([id,id,memberId(400)]);assert.equal(r.status,200);assert.deepEqual((await r.json()).rows,[{id,views:old+1}]);}
+ const a=client();await login(a,'approved@example.invalid');
+ const aResponse=await a('/api/views',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({ids:[id,memberId(200),memberId(400)]})});
+ assert.equal(aResponse.status,200);assert.deepEqual((await aResponse.json()).rows,[]);
+ const pending=client();await login(pending,'pending@example.invalid');
+ assert.deepEqual((await(await pending('/api/views',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({ids:[id]})})).json()).rows,[]);
+ assert.equal((await submit(c,"/profile/"+own+"?/safety",{kind:"mute",confirm:"yes"})).status,200);
+ try{assert.deepEqual((await(await post([memberId(101)])).json()).rows,[]);}finally{assert.equal((await submit(c,"/inbox/preferences?/remove",{target:own,kind:"mute"})).status,303);}
+ await fixture.stage.setQuotaMode(2);try{const r=await post([memberId(101)]);assert.deepEqual((await r.json()).rows,[]);}finally{await fixture.stage.setQuotaMode(0);}
+ await assert.rejects(fixture.stage.asAnon('select * from public.fam_web_record_views($1::uuid,$2::uuid[])',[sid,[id]]));
+ assert.equal(Number((await fixture.stage.asUser(own,'select view_count from public.posts where id=$1',[id]))[0].view_count),old+1);
+ fixture.revoke('directory0@example.invalid');assert.equal((await post([id])).status,401);
+});
