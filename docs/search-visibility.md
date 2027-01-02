@@ -64,3 +64,41 @@ dari Navigation Start secara terpisah. LCP layar pembukaan bukan ukuran
 kesiapan aplikasi, autentikasi, maupun jaringan anggota. Jangan menunda
 Flutter, menonaktifkan gambar, atau mengubah akses anggota agar skor
 Lighthouse/GTmetrix tampak lebih baik.
+
+### Font web yang tidak dipakai
+
+Pada rilis `df8f76c`, seluruh referensi ikon Font Awesome di kode aplikasi
+adalah ikon merek (WhatsApp, Telegram, Facebook, dan X). Artefak Dart JS tidak
+memuat keluarga `FontAwesomeRegular` atau `FontAwesomeSolid`, namun mesin
+Flutter mengunduh keduanya dari manifest font (27,5 KB + 175,9 KB pada audit
+mobile, sekitar 203 KB transfer). Langkah persiapan rilis boleh menghapus hanya
+dua deklarasi ini dari manifest web bila nama keluarga, aset, bobot, dan hasil
+pemeriksaan kode kompilasi sesuai; font MaterialIcons, Brands, deklarasi lain,
+dan semua berkas font asli tetap dipertahankan. Android tidak berubah.
+
+Manifest font ringkas hanya ditempatkan dalam direktori aset yang telah
+diberi fingerprint isi (Flutter `assetBase`). Manifest global dan semua berkas
+font lama tetap lengkap. Jika sebuah kompilasi (termasuk bagian JS tertunda)
+merujuk keluarga yang sebelumnya dipangkas, manifest versi baru otomatis
+tetap lengkap, tanpa bergantung pada waktu habis cache browser.
+
+### Modul Inbox dan aset per versi
+
+Android menggunakan widget Inbox lama secara langsung; web memuat implementasi
+yang sama setelah pengguna memilih Inbox. Sebelum memuat dan setelah modul
+selesai, status sesi tetap diperiksa. Percobaan loading yang gagal menawarkan
+coba ulang dan saran menyimpan draf sebelum memuat ulang secara manual.
+Tidak ada pemaksaan refresh, penghapusan local storage, atau perubahan RPC.
+
+Setiap build memberi kode utama, bagian Dart JS, dan aset Flutter direktori
+fingerprint isi (peletakan modul mempertahankan nama compiler). Manifest rilis
+menyimpan ukuran dan SHA-256 berkas publik. Penerapan produksi GitHub Pages
+mengambil maksimal dua snapshot publik sebelumnya, memeriksa jalur, batas
+ukuran (50 MiB per snapshot), dan hash sebelum menyalinnya; tidak menyertakan
+data pengguna, unggahan, sesi atau API. Jika unduhan atau checksum gagal,
+penerapan harus dihentikan. Pemeriksaan pascarilis memastikan berkas lama
+tersebut tetap tersedia. Klien lebih tua dari dua snapshot mendapat kegagalan
+modul yang dapat dicoba ulang, bukan campuran bagian Dart dari versi lain.
+Rollback dilakukan dengan rilis yang dibangun kembali memakai konfigurasi
+retensi yang sama; jangan menjalankan workflow historis yang belum memiliki
+retensi. Untuk berubah ke compiler Wasm diperlukan pengujian terpisah.

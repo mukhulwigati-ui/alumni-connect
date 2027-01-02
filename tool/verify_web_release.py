@@ -9,6 +9,11 @@ import time
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
+try:
+    from tool.web_release_assets import validate_records
+except ModuleNotFoundError:
+    from web_release_assets import validate_records
+
 ORIGIN = "https://famedia.web.id/"
 
 
@@ -29,8 +34,11 @@ def verify(revision: str, fetch=download) -> str:
     manifest = json.loads(fetch(urljoin(ORIGIN, f"release.json?release={revision}")))
     if manifest.get("commit") != revision:
         raise RuntimeError("Public release manifest has not advanced")
+    prefix = manifest.get("asset_base", "")
+    if prefix and not re.fullmatch(r"releases/[0-9a-f]{64}/", prefix):
+        raise RuntimeError("Invalid versioned asset prefix")
     patterns = {
-        "main": r"main\.([0-9a-f]{20})\.dart\.js",
+        "main": re.escape(prefix) + r"main\.([0-9a-f]{20})\.dart\.js",
         "bootstrap": r"flutter_bootstrap\.([0-9a-f]{20})\.js",
     }
     files = {}
@@ -50,6 +58,25 @@ def verify(revision: str, fetch=download) -> str:
         raise RuntimeError("Public entrypoints do not reference the verified bundle")
     if f'<link rel="preload" as="script" href="{manifest["main"]}">' not in index:
         raise RuntimeError("Public HTML does not preload the verified main entrypoint")
+    if "web_font_manifest_sha256" in manifest:
+        expected = manifest["web_font_manifest_sha256"]
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise RuntimeError("Invalid web font manifest fingerprint")
+        fonts = fetch(urljoin(ORIGIN, prefix + "assets/FontManifest.json"))
+        if hashlib.sha256(fonts).hexdigest() != expected:
+            raise RuntimeError("Public font manifest differs from verified release")
+    if prefix:
+        if f'assetBase:"/{prefix}"'.encode() not in files["bootstrap"]:
+            raise RuntimeError("Public bootstrap assetBase differs")
+        snapshots = [manifest["release_files"], *manifest.get("retained", [])]
+        if len(snapshots) > 3:
+            raise RuntimeError("Too many retained releases")
+        for records in snapshots:
+            validate_records(records)
+            for name, record in records.items():
+                value = fetch(urljoin(ORIGIN, name))
+                if len(value) != record["size"] or hashlib.sha256(value).hexdigest() != record["sha256"]:
+                    raise RuntimeError("Public release artifact differs: " + name)
     return f"Public FAMEDIA HTML, bootstrap and main bundle verified for {revision}"
 
 

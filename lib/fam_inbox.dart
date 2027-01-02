@@ -4,12 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import 'fam_emoji.dart';
-
-class FamInboxPeer {
-  const FamInboxPeer(this.id, this.name);
-  final String id;
-  final String name;
-}
+import 'fam_inbox_peer.dart';
+export 'fam_inbox_peer.dart';
 
 /// All returned values come from participant-scoped RPCs. This page never
 /// stores messages in local preferences or fetches, parses, or embeds links.
