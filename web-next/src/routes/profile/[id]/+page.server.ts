@@ -1,3 +1,4 @@
+import {setMemberPreference,reportMemberProfile} from '#lib/server/safety.ts';
 import {error,redirect,fail} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
@@ -25,11 +26,12 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  if(tab==='media')query=query.eq('photo_attached',true);
  else query=query.eq('is_repost',tab==='reposts');
  if(pin&&tab!=='reposts')query=query.neq('id',pin);
- const [posts,pinned,role,media,available]=await Promise.all([
+ const [posts,pinned,role,media,available,preference]=await Promise.all([
   query.order('created_at',{ascending:false}).order('id',{ascending:false}).range(page*pageSize,page*pageSize+pageSize),
   pin&&page===0&&tab!=='reposts'?db.from('posts').select(postFields).eq('id',pin).eq('school_id',school).eq('author_id',params.id).eq('is_repost',false).maybeSingle():Promise.resolve({data:null,error:null}),
   db.rpc('fam_profile_management_badge',{sid:school,target_id:params.id}),
-  db.rpc('fam_media_quota_mode',{writing:false}),availableProfileMedia(db,[params.id+'/avatar',params.id+'/banner'])
+  db.rpc('fam_media_quota_mode',{writing:false}),availableProfileMedia(db,[params.id+'/avatar',params.id+'/banner']),
+  user.id!==params.id?db.from('member_preferences').select('kind').eq('school_id',school).eq('user_id',user.id).eq('target_id',params.id).eq('kind','mute').maybeSingle():Promise.resolve({data:null,error:null})
  ]);
  if(posts.error||pinned.error)error(503,'Postingan profil belum dapat dimuat');
  const discussionId=url.searchParams.get('discussion');
@@ -41,7 +43,7 @@ export const load:PageServerLoad=async({locals,params,url})=>{
  }
  const pagePosts=(posts.data||[]).slice(0,pageSize),extra=await loadExtras(db,[...pagePosts,...(pinned.data?[pinned.data]:[])]);
  const present=(x:any)=>({id:x.id,body:x.body,created_at:x.created_at,photo_attached:x.photo_attached,is_public:x.is_public,is_repost:x.is_repost,...extra[x.id]});
- return {discussion,profile:p,hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data?present(pinned.data):null,posts:pagePosts.map(present),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
+ return {discussion,profile:p,muted:!preference.error&&preference.data?.kind==='mute',hasAvatar:available?available.has(params.id+'/avatar'):undefined,hasBanner:available?available.has(params.id+'/banner'):undefined,own:user.id===params.id,role:role.error?null:safeRole(role.data),pin:pinned.data?present(pinned.data):null,posts:pagePosts.map(present),tab,page,more:(posts.data||[]).length>pageSize,quota:access.quota,mediaMode:media.error||typeof media.data!=='number'?4:media.data};
 };
 function optionalNumber(value:string,min:number,max:number){
  if(!value)return null;
@@ -57,6 +59,20 @@ function whatsapp(value:string){
  return normalized;
 }
 export const actions:Actions={
+ safety:async({locals,params,request})=>{
+  const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
+  const f=await request.formData(),kind=String(f.get('kind')||''),confirmed=f.get('confirm')==='yes';
+  if(kind==='report'){
+   const r=await reportMemberProfile(db,user,params.id,String(f.get('reason')||''),confirmed);
+   if(r.status!==200)return fail(r.status,{message:r.message,safetyError:true});
+   return {message:r.message,safetySuccess:true};
+  }
+  const r=await setMemberPreference(db,user,params.id,kind,confirmed);
+  if(r.status!==200)return fail(r.status,{message:r.message,safetyError:true});
+  if(kind==='block')redirect(303,'/inbox/preferences');
+  return {message:'Postingan, notifikasi, dan obrolan alumni ini dibisukan. Anda dapat membatalkan mute di preferensi.',safetySuccess:true};
+ },
+
  vote:async({locals,params,request,url})=>{
   const user=await locals.verifiedUser(),db=locals.supabase;if(!user||!db)redirect(303,'/');
   const f=await request.formData(),id=String(f.get('postId')||'');

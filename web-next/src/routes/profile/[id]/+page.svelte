@@ -27,7 +27,14 @@
  {#if p.bio}<p class="post-body">{p.bio}</p>{/if}
  <p class="muted small">{[p.city,p.profession,p.cohort_number?'Angkatan '+p.cohort_number:null,p.graduation_year?'Lulus '+p.graduation_year:null].filter(Boolean).join(' · ')}</p>
  {#if p.whatsapp_number}<p class="small">WhatsApp (khusus anggota): {p.whatsapp_number}</p>{/if}
- {#if !data.own}<a class="secondary compact" href={"/inbox/"+p.user_id}>Kirim pesan</a>{/if}
+ {#if !data.own}{#if data.muted}<p class="small muted">Alumni ini dibisukan. <a href="/inbox/preferences">Batalkan mute di preferensi</a>.</p>{:else}<a class="secondary compact" href={"/inbox/"+p.user_id}>Kirim pesan</a>{/if}
+ <details open={Boolean(form&&'safetyError' in form&&form.safetyError)}><summary>Kontrol interaksi</summary>
+ <div class="safety-controls">
+ <form method="POST" action="?/safety"><input type="hidden" name="kind" value="mute"/><label class="check-label"><input type="checkbox" name="confirm" value="yes" required/> Sembunyikan postingan, notifikasi, dan obrolan alumni ini dari Anda. Profil tetap dapat dibuka.</label><button class="secondary compact">Mute alumni</button></form>
+ <form method="POST" action="?/safety"><input type="hidden" name="kind" value="block"/><label class="check-label"><input type="checkbox" name="confirm" value="yes" required/> Blokir interaksi dan sembunyikan akun ini bagi kedua pihak.</label><button class="secondary compact">Blokir alumni</button></form>
+ <form method="POST" action="?/safety"><input type="hidden" name="kind" value="report"/><label>Alasan laporan profil<textarea name="reason" minlength="8" maxlength="500" required rows="3"></textarea></label><label class="check-label"><input type="checkbox" name="confirm" value="yes" required/> Kirim alasan ini hanya ke pengelola FAM.</label><button class="secondary compact">Laporkan profil</button></form>
+ </div></details>{/if}
+ {#if data.own}<p><a class="secondary compact" href="/inbox/preferences">Kelola blokir dan mute</a></p>{/if}
  {#if data.own&&data.role}<p><a class="secondary compact" href="/admin">Pusat Pengelolaan FAM</a></p>{/if}
  {#if data.own}<details open={Boolean(form&&'editError' in form&&form.editError)}><summary>Edit profil</summary>
   <form class="profile-edit" method="POST" action="?/edit">
@@ -57,3 +64,4 @@
  {#each data.posts as post (post.id)}{@render renderPost(post,false)}{:else}{#if !data.pin}<p class="muted">Belum ada postingan.</p>{/if}{/each}
  <nav class="page-links">{#if data.page>0}<a class="secondary" href={pageUrl(data.page-1)}>Sebelumnya</a>{/if}{#if data.more}<a class="secondary" href={pageUrl(data.page+1)}>Berikutnya</a>{/if}</nav>
  </section></main>
+<style>.safety-controls{display:grid;gap:10px}.safety-controls form{border:1px solid #dbe5de;border-radius:8px;padding:12px}.safety-controls textarea{display:block;width:100%;max-width:100%;margin:6px 0}</style>

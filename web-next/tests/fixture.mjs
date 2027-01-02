@@ -227,6 +227,7 @@ export async function startFixture(port=0) {
     fam_web_konsul_posts:['uuid,text,text,timestamptz,uuid',['sid','city_key','kind','before_time','before_id']],
     fam_manage_post:['uuid,text,text',['pid','action','new_body'],true],
     fam_report_post:['uuid,text',['pid','why'],true],
+    fam_report_profile:['uuid,uuid,text',['sid','target','why'],true],
     fam_management_summary:['uuid',['sid'],true],
     fam_pending:['uuid,int',['sid','page_offset']],
     fam_management_members:['uuid,int',['sid','page_offset']],
@@ -294,9 +295,15 @@ export async function startFixture(port=0) {
     return respondRows(req,send,await stage.asUser(x.id,sql+' order by '+field+' '+direction+',id '+direction+' limit $2 offset $3',args));
    }
    if(route==='/rest/v1/rpc/fam_member_preferences'){
-    return send(200,await stage.asUser(x.id,'select * from public.fam_member_preferences($1::uuid)',[body.sid]));
+    const offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')||31);
+    if(!Number.isInteger(offset)||offset<0||offset>9990||!Number.isInteger(limit)||limit<1||limit>31)return send(400,{message:'Invalid preference bounds'});
+    return send(200,await stage.asUser(x.id,'select * from public.fam_member_preferences($1::uuid) limit $2 offset $3',[body.sid,limit,offset]));
    }
    if(route==='/rest/v1/member_preferences'){
+    if(req.method==='GET'){
+     const kind=u.searchParams.get('kind')?.slice(3);if(!['block','mute'].includes(kind))return send(400,{message:'Invalid fixture kind'});
+     return respondRows(req,send,await stage.asUser(x.id,'select kind from public.member_preferences where school_id=$1 and user_id=$2 and target_id=$3 and kind=$4',[eq(u.searchParams,'school_id'),eq(u.searchParams,'user_id'),eq(u.searchParams,'target_id'),kind]));
+    }
     if(req.method==='POST'){
      if(Object.keys(body).some(k=>!['school_id','target_id','kind'].includes(k)))return send(400,{message:'Invalid fixture field'});
      await stage.asUser(x.id,'insert into public.member_preferences(school_id,target_id,kind) values($1,$2,$3)',[body.school_id,body.target_id,body.kind]);return send(201,[]);

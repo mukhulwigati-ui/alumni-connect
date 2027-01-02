@@ -1,3 +1,4 @@
+import {setMemberPreference} from '#lib/server/safety.ts';
 import {error,redirect,fail} from '@sveltejs/kit';
 import type {PageServerLoad,Actions} from './$types';
 import {school} from '#lib/server/feed.ts';
@@ -66,11 +67,9 @@ export const actions:Actions={
  },
  block:async({locals,params,request})=>{
   const viewer=await locals.verifiedUser(),db=locals.supabase;if(!viewer||!db)redirect(303,'/');
-  if(!uuid.test(params.peer)||params.peer===viewer.id)error(404,'Obrolan tidak tersedia');
-  const access=await approvedAccess(db,viewer);if(access.status!==200)return fail(access.status,{message:'Obrolan tidak tersedia.'});
-  const f=await request.formData();if(f.get('confirm')!=='yes')return fail(400,{message:'Konfirmasi blokir terlebih dahulu.'});
-  const r=await db.from('member_preferences').insert({school_id:school,target_id:params.peer,kind:'block'});
-  if(r.error&&r.error.code!=='23505')return fail(403,{message:'Blokir tidak dapat disimpan.'});
+  const f=await request.formData();
+  const r=await setMemberPreference(db,viewer,params.peer,'block',f.get('confirm')==='yes');
+  if(r.status!==200)return fail(r.status,{message:r.message});
   redirect(303,'/inbox/preferences');
  }
 };
