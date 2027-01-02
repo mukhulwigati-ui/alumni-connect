@@ -1,0 +1,50 @@
+name: Web Wasm compatibility experiment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/image_webp_browser.dart'
+      - 'lib/fam_youtube_player_web.dart'
+      - 'lib/post_photo.dart'
+      - 'lib/fam_youtube.dart'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'tool/benchmark_web_renderer.py'
+      - '.github/workflows/web-wasm-compatibility.yml'
+permissions:
+  contents: read
+concurrency:
+  group: wasm-experiment-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.35.7'
+          cache: false
+      - name: Prepare synthetic, nonproduction browser fixtures
+        run: |
+          flutter create . --platforms web --org id.alumniconnect --project-name alumni_connect --no-pub
+          if ! git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1; then rm -f test/widget_test.dart; fi
+          flutter pub get --enforce-lockfile
+          python3 -m pip install Pillow playwright
+      - name: Test browser APIs using actual Dart Wasm
+        run: |
+          flutter test --no-pub --platform chrome --wasm --dart-define=MEDIA_API_URL=https://media.example.invalid test/browser_webp_encoding_test.dart test/fam_youtube_test.dart test/fam_auth_links_test.dart test/login_compatibility_test.dart
+      - name: Build comparable JS and dual-target Wasm public shells
+        run: |
+          flutter build web --no-pub --release --base-href / --pwa-strategy=none --dart-define=SUPABASE_URL=https://synthetic.example.invalid --dart-define=SUPABASE_PUBLISHABLE_KEY=synthetic-key
+          mv build/web build/web-js-benchmark
+          flutter build web --no-pub --release --wasm --base-href / --pwa-strategy=none --dart-define=SUPABASE_URL=https://synthetic.example.invalid --dart-define=SUPABASE_PUBLISHABLE_KEY=synthetic-key
+          test -f build/web/main.dart.wasm
+          test -f build/web/main.dart.js
+          for path in build/web-js-benchmark build/web; do
+            python3 tool/install_web_branding.py --web "$path"
+            python3 tool/public_home_seo.py "$path"
+          done
+      - name: Repeat cold mobile renderer benchmarks and verify JS fallback
+        run: python3 tool/benchmark_web_renderer.py build/web-js-benchmark build/web

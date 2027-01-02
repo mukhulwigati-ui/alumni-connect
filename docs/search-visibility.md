@@ -64,3 +64,23 @@ dari Navigation Start secara terpisah. LCP layar pembukaan bukan ukuran
 kesiapan aplikasi, autentikasi, maupun jaringan anggota. Jangan menunda
 Flutter, menonaktifkan gambar, atau mengubah akses anggota agar skor
 Lighthouse/GTmetrix tampak lebih baik.
+
+### Eksperimen renderer WebAssembly (belum untuk produksi)
+
+Migrasi dua adapter browser (encoder gambar WebP dan iframe YouTube
+privacy-enhanced) dari dart:html ke package:web 1.1.1 dan dart:js_interop
+menggunakan versi package yang sebelumnya sudah dikunci. Resolusi, batas
+ukuran, kualitas, bentuk foto, URL iframe yang diizinkan, dan fallback format
+lama tetap sama. Tidak mengubah adapter Android.
+
+Workflow eksperimen membangun dart2js dan dual-target Wasm dari kode yang sama,
+menggunakan versi Flutter yang sama dan server loopback, tanpa mengakses sesi
+atau anggota produksi. Pengujian Chrome --wasm menjalankan codec foto sintetis,
+validasi URL dan fixture autentikasi. Browser memeriksa jalur Wasm yang benar
+(kegagalan beralih ke fallback tidak dihitung sebagai uji Wasm), lalu menguji
+fallback CanvasKit secara eksplisit. Dua pengukuran mobile dingin per renderer
+mencatat waktu frame Flutter sebenarnya, Lighthouse (LCP status pembukaan
+terpisah dari frame Flutter), TBT dan transfer. Ini belum pengujian CDN
+produksi atau dukungan semua browser. Perubahan renderer produksi memerlukan
+validasi plugin, browser fallback, dan mekanisme fingerprint/cache rilis
+Wasm sendiri; tidak mengubah header COOP/COEP atau menonaktifkan fitur.

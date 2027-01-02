@@ -1,4 +1,4 @@
-import 'image_webp_native.dart' if (dart.library.html) 'image_webp_browser.dart';
+import 'image_webp_native.dart' if (dart.library.js_interop) 'image_webp_browser.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
