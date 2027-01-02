@@ -133,7 +133,7 @@ export async function startFixture(port=0) {
    if(!x) return send(401,{message:'Unauthorized'});
    if(route==='/auth/v1/user'&&req.method==='PUT'){
     if(passwordFailures.has(x.email))return send(400,{code:'weak_password',message:'Fixture rejected password'});
-    if(!newAccounts.has(x.email)||typeof body.password!=='string'||body.password.length<10||Object.keys(body).some(k=>!['password','code_challenge','code_challenge_method'].includes(k))||body.code_challenge!=null||body.code_challenge_method!=null)return send(400,{code:'validation_failed',message:'Fixture password rejected'});
+    if((!newAccounts.has(x.email)&&body.current_password==null)||typeof body.password!=='string'||body.password.length<10||Object.keys(body).some(k=>!['password','current_password','code_challenge','code_challenge_method'].includes(k))||body.code_challenge!=null||body.code_challenge_method!=null||body.current_password!=null&&body.current_password!==(x.password||password))return send(400,{code:'validation_failed',message:'Fixture password rejected'});
     x.password=body.password;return send(200,user(x));
    }
    if(route==='/auth/v1/user')return send(200,user(x));

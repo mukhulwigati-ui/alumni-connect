@@ -1255,3 +1255,51 @@ test('manual upstream redirect is denied without forwarding a private token or f
  }finally{fixture.setProxyRedirect(false);}
  assert.equal((await c(path(100))).status,200);
 });
+
+test('eligible YouTube post renders a click-only player affordance; blocked and malformed links cannot embed',async()=>{
+ const c=client();await login(c,'approved@example.invalid');
+ const id='Abcdef123_-',operation=op();
+ assert.equal((await submit(c,'/feed?/publish',{operation,body:'Video sintetis https://www.youtube.com/watch?v='+id+'&autoplay=1',audience:'private',terms:'yes'})).status,303);
+ const post=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[operation]))[0].id;
+ const r=await c('/app/post/'+post);const html=await r.text();
+ assert.equal(r.status,200);assert.match(html,/Tampilkan video YouTube/);assert.doesNotMatch(html,/<iframe\b|Tampilkan pratinjau tautan/);
+ assert.match(r.headers.get('content-security-policy')||'',/frame-src https:\/\/www\.youtube-nocookie\.com/);
+ const blocked=client();await login(blocked,'second@example.invalid');assert.equal((await blocked('/app/post/'+post)).status,404);
+ assert.equal((await client()('/app/post/'+post)).status,303);
+ const bad=op();assert.equal((await submit(c,'/feed?/publish',{operation:bad,body:'Video palsu https://youtube.com.evil.invalid/watch?v='+id,audience:'private',terms:'yes'})).status,303);
+ const row=(await fixture.stage.asUser(memberId(11),'select id from public.posts where web_submission_id=$1',[bad]))[0].id;
+ assert.doesNotMatch(await(await c('/app/post/'+row)).text(),/Tampilkan video YouTube|<iframe\b/);
+});
+
+test('own password changes require current identity and password, use only isolated fresh session and never echo credentials',async()=>{
+ const c=client();await login(c,'friend@example.invalid');
+ const own='/profile/'+memberId(15)+'/password',other='/profile/'+memberId(11)+'/password';
+ const pw='AnotherSyntheticPassword2027!',fields={current:'synthetic-only',password:pw,confirmation:pw};
+ const ownScreen=await c(own);assert.equal(ownScreen.status,200);privateHeaders(ownScreen);
+ assert.match(await ownScreen.text(),/Kata sandi saat ini/);
+ assert.match(await(await c('/profile/'+memberId(15))).text(),/Ubah kata sandi/);
+ assert.doesNotMatch(await(await c('/profile/'+memberId(11))).text(),/Ubah kata sandi/);
+ const initial=fixture.counts['/auth/v1/user']||0;
+ assert.equal((await c(other)).status,404);
+ assert.equal((await submit(c,other,fields)).status,404);
+ assert.equal((await submit(client(),own,fields)).status,303);
+ const pending=client();await login(pending,'pending@example.invalid');
+ assert.equal((await submit(pending,'/profile/'+memberId(13)+'/password',fields)).status,404);
+ assert.equal((await submit(c,own,fields,{origin:'https://bad.example.invalid'})).status,403);
+ assert.equal((await submit(c,own,{...fields,user_id:memberId(11)})).status,400);
+ assert.equal((await submit(c,own,{...fields,confirmation:'different'})).status,400);
+ const sessions=fixture.activeSessions('friend@example.invalid');
+ let r=await submit(c,own,{...fields,current:'WrongSyntheticPass'});
+ assert.equal(r.status,400);assert.doesNotMatch(await r.text(),/WrongSyntheticPass|AnotherSyntheticPassword2027/);
+ assert.equal(fixture.activeSessions('friend@example.invalid'),sessions);
+ r=await submit(c,own,fields);assert.equal(r.status,200);privateHeaders(r);
+ const html=await r.text();assert.match(html,/Kata sandi berhasil diubah/);assert.doesNotMatch(html,/AnotherSyntheticPassword2027|synthetic-only|access_token|refresh_token/);
+ assert.equal(fixture.activeSessions('friend@example.invalid'),sessions);
+ assert.equal((await c('/feed')).status,200);
+ assert.equal((await login(client(),'friend@example.invalid')).status,401);
+ const fresh=client();assert.equal((await login(fresh,'friend@example.invalid',{fields:{password:pw}})).status,303);
+ assert.equal((await submit(fresh,own,{current:pw,password:'synthetic-only',confirmation:'synthetic-only'})).status,200);
+ assert.equal((await login(client(),'friend@example.invalid')).status,303);
+ fixture.revoke('friend@example.invalid');assert.equal((await submit(c,own,fields)).status,303);
+ assert.ok((fixture.counts['/auth/v1/user']||0)>initial);
+});
